@@ -289,51 +289,59 @@ export function useProjectData(
 
   const generating = isJobGenerating(activeJob);
 
+  const activeRevisionId =
+    scenario?.design_output_json?.editable_model_revision_id ?? null;
+
   const resolvedModels: ResolvedModelUrls = useMemo(
     () =>
       resolveModelUrls({
         activeJob,
         generating,
         scenarioId: scenario?.id ?? null,
+        revisionId: activeRevisionId,
         projectFiles: files,
         scenarioDetailFiles,
         activeSummary,
-        scenarioSummaries,
         scenarioDetailModelUrl,
       }),
     [
       activeJob,
       generating,
       scenario?.id,
+      activeRevisionId,
       files,
       scenarioDetailFiles,
       activeSummary,
-      scenarioSummaries,
       scenarioDetailModelUrl,
     ],
   );
 
-  const modelFile = useMemo((): GeneratedFileInfo | undefined => {
-    if (!resolvedModels.modelUrl) return undefined;
+  const scenarioId = scenario?.id;
+  const summaryCreatedAt = activeSummary?.created_at ?? "";
+
+  const modelFile = useMemo((): (GeneratedFileInfo & { model_revision_id?: number | null }) | undefined => {
+    if (!resolvedModels.modelUrl || scenarioId == null) return undefined;
     return {
       id: 0,
       file_type: "glb",
       file_url: resolvedModels.modelUrl,
-      scenario_id: scenario?.id ?? activeSummary?.scenario_id ?? null,
-      created_at: activeSummary?.created_at ?? "",
+      scenario_id: scenarioId,
+      model_revision_id: activeRevisionId,
+      created_at: summaryCreatedAt,
     };
-  }, [resolvedModels.modelUrl, scenario?.id, activeSummary]);
+  }, [resolvedModels.modelUrl, scenarioId, activeRevisionId, summaryCreatedAt]);
 
-  const excavationFile = useMemo((): GeneratedFileInfo | undefined => {
-    if (!resolvedModels.excavationUrl) return undefined;
+  const excavationFile = useMemo((): (GeneratedFileInfo & { model_revision_id?: number | null }) | undefined => {
+    if (!resolvedModels.excavationUrl || scenarioId == null) return undefined;
     return {
       id: 0,
       file_type: "glb-excavation",
       file_url: resolvedModels.excavationUrl,
-      scenario_id: scenario?.id ?? activeSummary?.scenario_id ?? null,
-      created_at: activeSummary?.created_at ?? "",
+      scenario_id: scenarioId,
+      model_revision_id: activeRevisionId,
+      created_at: summaryCreatedAt,
     };
-  }, [resolvedModels.excavationUrl, scenario?.id, activeSummary]);
+  }, [resolvedModels.excavationUrl, scenarioId, activeRevisionId, summaryCreatedAt]);
 
   useEffect(() => {
     if (!project || !resolvedModels.modelUrl) return;

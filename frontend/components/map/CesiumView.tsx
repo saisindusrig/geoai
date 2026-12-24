@@ -8,6 +8,7 @@ import { readUserPreferences, USER_PREFS_UPDATED_EVENT, type UserPreferences } f
 import { createTerrainReliefImageryProvider } from "@/lib/terrain-relief-provider";
 import { sunAnglesFromEnu } from "@/lib/sun-study";
 import { useProtectedFile } from "@/hooks/useProtectedFile";
+import { useDeviceDarkMode } from "@/hooks/useDeviceDarkMode";
 import { fillCanvasWhite, isCanvasBlankOrUniformlyDark } from "@/lib/site-assistant";
 import {structuralFitRange,layoutEngineeringLabels,engineeringLabelText} from "@/lib/structural-display";
 import {deformationPhase} from "@/lib/deformation-animation";
@@ -60,13 +61,18 @@ import { MAP_COLORS } from "@/lib/map-colors";
 import { designModelAnchor, alignmentBearing, modelLayerVisibility } from "@/lib/project-workflow";
 import { applyDesignMeshVisibilityWhenReady } from "@/lib/design-mesh-layers";
 import type { EditableModelComponent, EditableModelDocument, GeoJSONFeature, GeoJSONGeometry } from "@/lib/types";
+import type { Staged3DDiffSummary } from "@/stores/slices/draftWorkspaceSlice";
 import { isComponentDisplayVisible, useProjectStore } from "@/stores/projectStore";
+import { buildSelectionHierarchyPath } from "@/stores/slices/selectionSlice";
+import { CESIUM_SSE_BY_RESOLUTION, LOD_TIER_LABEL_BY_RESOLUTION } from "@/stores/slices/viewportLodSlice";
+import { isComponentVisibleInUnifiedLayers } from "@/lib/editable-model";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import SectionXrayPopover from "@/components/map/SectionXrayPopover";
-import { buildSandboxMapPrimitives } from "@/lib/sandbox-cesium";
+import { buildSandboxMapPrimitives, extractCesiumPickPayload, pickSandboxRay, type CesiumPickPayload, type SandboxPickIndex } from "@/lib/sandbox-cesium";
 import { measurementAreaError, type MeasurementPoint } from "@/lib/engineering-measurement";
-import type { AnalysisClip } from "@/lib/editor-clipping";
+import { computeCesiumSectionPlanes, namedSectionToCesiumPlane, obliqueNormalEnu, type AnalysisClip } from "@/lib/editor-clipping";
+export { computeCesiumSectionPlanes, namedSectionToCesiumPlane };
 import { installCesiumTransform } from "@/lib/cesium-transform";
 import EngineeringEvidencePanel from "@/components/map/EngineeringEvidencePanel";
 import SunStudyControls from "@/components/map/SunStudyControls";
@@ -80,6 +86,7 @@ import { useWorkspaceMap } from "@/components/layout/WorkspaceMapContext";
 interface CesiumViewProps {
   localSandbox?: boolean;
   projectId?: number;
+  scenarioId?: number | null;
   center: [number, number];
   boundary?: GeoJSONGeometry | null;
   alignment?: GeoJSONGeometry | null;
@@ -101,6 +108,8 @@ interface CesiumViewProps {
   selectedComponentIds?: string[];
   onSelectComponent?: (id: string | null, additive?: boolean) => void;
   fitRequest?: number;
+  isDraftPreviewActive?: boolean;
+  staged3dDiff?: Staged3DDiffSummary | null;
 }
 
 const LAYER_DS: Scene3DLayerKey[] = [
@@ -128,9 +137,177 @@ function destroyInputHandler(handler: CesiumInputHandler | null | undefined) {
   }
 }
 
+export interface SplitUniformState {
+  plane: { x: number; y: number; z: number; w: number };
+  active: number;
+}
+
+export function computeCesiumSplitPlanes(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  Cesium: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  scene: any,
+  splitRatio: number,
+  anchorLng: number,
+  anchorLat: number,
+  anchorElevM: number,
+) {
+  const ratio = Number.isFinite(splitRatio) ? Math.min(1, Math.max(0, splitRatio)) : 0.5;
+  const anchorOrigin = Cesium.Cartesian3.fromDegrees(anchorLng, anchorLat, anchorElevM);
+  const enuMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(anchorOrigin);
+  const enuInv = Cesium.Matrix4.inverse(enuMatrix, new Cesium.Matrix4());
+  const enuUp = Cesium.Cartesian3.normalize(
+    Cesium.Matrix4.multiplyByPointAsVector(enuMatrix, Cesium.Cartesian3.UNIT_Z, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3(),
+  );
+  const enuHorizPlane = Cesium.Plane.fromPointNormal(anchorOrigin, enuUp);
+
+  const canvasW = Math.max(1, scene?.canvas?.clientWidth || 800);
+  const canvasH = Math.max(1, scene?.canvas?.clientHeight || 600);
+  const splitX = ratio * canvasW;
+  const midY = 0.5 * canvasH;
+
+  let splitWorldPt = anchorOrigin;
+  try {
+    const ray = scene.camera.getPickRay(new Cesium.Cartesian2(splitX, midY));
+    if (ray) {
+      const hit = Cesium.IntersectionTests.rayPlane(ray, enuHorizPlane);
+      if (hit) splitWorldPt = hit;
+    }
+  } catch {
+    splitWorldPt = anchorOrigin;
+  }
+
+  const rawRight = scene.camera.rightWC ?? scene.camera.right ?? Cesium.Cartesian3.UNIT_X;
+  const camRight = Cesium.Cartesian3.normalize(Cesium.Cartesian3.clone(rawRight), new Cesium.Cartesian3());
+  const leftNormalWorld = Cesium.Cartesian3.negate(camRight, new Cesium.Cartesian3());
+  const rightNormalWorld = camRight;
+
+  const ptEnu = Cesium.Matrix4.multiplyByPoint(enuInv, splitWorldPt, new Cesium.Cartesian3());
+  const leftNormEnu = Cesium.Cartesian3.normalize(
+    Cesium.Matrix4.multiplyByPointAsVector(enuInv, leftNormalWorld, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3(),
+  );
+  const rightNormEnu = Cesium.Cartesian3.normalize(
+    Cesium.Matrix4.multiplyByPointAsVector(enuInv, rightNormalWorld, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3(),
+  );
+
+  const leftPlaneEnu = Cesium.Plane.fromPointNormal(ptEnu, leftNormEnu);
+  const rightPlaneEnu = Cesium.Plane.fromPointNormal(ptEnu, rightNormEnu);
+
+  const viewMat = scene.camera.viewMatrix;
+  const viewRot = Cesium.Matrix4.getMatrix3(viewMat, new Cesium.Matrix3());
+  const ptEC = Cesium.Matrix4.multiplyByPoint(viewMat, splitWorldPt, new Cesium.Cartesian3());
+  const leftNormEC = Cesium.Cartesian3.normalize(
+    Cesium.Matrix3.multiplyByVector(viewRot, leftNormalWorld, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3(),
+  );
+  const rightNormEC = Cesium.Cartesian3.normalize(
+    Cesium.Matrix3.multiplyByVector(viewRot, rightNormalWorld, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3(),
+  );
+
+  return {
+    ratio,
+    enuMatrix,
+    leftClippingPlane: Cesium.ClippingPlane.fromPlane(leftPlaneEnu),
+    rightClippingPlane: Cesium.ClippingPlane.fromPlane(rightPlaneEnu),
+    leftPlaneEC: {
+      x: leftNormEC.x,
+      y: leftNormEC.y,
+      z: leftNormEC.z,
+      w: -Cesium.Cartesian3.dot(leftNormEC, ptEC),
+    },
+    rightPlaneEC: {
+      x: rightNormEC.x,
+      y: rightNormEC.y,
+      z: rightNormEC.z,
+      w: -Cesium.Cartesian3.dot(rightNormEC, ptEC),
+    },
+  };
+}
+
+export function bindSplitClippingToCollection(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  Cesium: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  collection: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  clippingPlanes: any,
+  uniformState: SplitUniformState,
+): void {
+  if (!collection) return;
+  collection.clippingPlanes = clippingPlanes;
+  const count = typeof collection.length === "number" ? collection.length : 0;
+  for (let i = 0; i < count; i += 1) {
+    const prim = collection.get(i);
+    if (!prim) continue;
+    if ("clippingPlanes" in prim) {
+      prim.clippingPlanes = clippingPlanes;
+    }
+    const app = prim.appearance;
+    if (app && typeof app.fragmentShaderSource === "string") {
+      if (!app.fragmentShaderSource.includes("u_splitPlaneEC")) {
+        const injected =
+          `uniform vec4 u_splitPlaneEC;\nuniform float u_splitClipActive;\n` +
+          app.fragmentShaderSource.replace(
+            "void main() {",
+            "void main() {\n  if (u_splitClipActive > 0.5 && dot(v_positionEC, u_splitPlaneEC.xyz) + u_splitPlaneEC.w < 0.0) { discard; }",
+          );
+        if (typeof app._fragmentShaderSource === "string") {
+          app._fragmentShaderSource = injected;
+        } else {
+          const desc = Object.getOwnPropertyDescriptor(app, "fragmentShaderSource");
+          if (desc?.writable) {
+            app.fragmentShaderSource = injected;
+          }
+        }
+      }
+      if (!app.uniforms) {
+        app.uniforms = {};
+      }
+      if (!app.uniforms.u_splitPlaneEC) {
+        app.uniforms.u_splitPlaneEC = new Cesium.Cartesian4(
+          uniformState.plane.x,
+          uniformState.plane.y,
+          uniformState.plane.z,
+          uniformState.plane.w,
+        );
+      }
+      if (app.uniforms.u_splitClipActive === undefined) {
+        app.uniforms.u_splitClipActive = uniformState.active;
+      }
+      prim._struvoSplitUniformState = uniformState;
+    }
+  }
+}
+
+export function syncCollectionSplitUniforms(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  collection: any,
+  uniformState: SplitUniformState,
+): void {
+  if (!collection) return;
+  const count = typeof collection.length === "number" ? collection.length : 0;
+  for (let i = 0; i < count; i += 1) {
+    const prim = collection.get(i);
+    const app = prim?.appearance;
+    if (!app?.uniforms) continue;
+    if (app.uniforms.u_splitPlaneEC) {
+      app.uniforms.u_splitPlaneEC.x = uniformState.plane.x;
+      app.uniforms.u_splitPlaneEC.y = uniformState.plane.y;
+      app.uniforms.u_splitPlaneEC.z = uniformState.plane.z;
+      app.uniforms.u_splitPlaneEC.w = uniformState.plane.w;
+    }
+    app.uniforms.u_splitClipActive = uniformState.active;
+  }
+}
+
 export default function CesiumView({
   localSandbox = false,
   projectId,
+  scenarioId,
   center,
   boundary,
   alignment,
@@ -152,10 +329,20 @@ export default function CesiumView({
   selectedComponentIds = [],
   onSelectComponent,
   fitRequest = 0,
+  isDraftPreviewActive: propDraftPreviewActive,
+  staged3dDiff: propStaged3dDiff,
 }: CesiumViewProps) {
+  const storeDraftPreviewActive = useProjectStore((s) => s.isDraftPreviewActive);
+  const storeStaged3dDiff = useProjectStore((s) => s.staged3dDiff);
+  const compareActive = useProjectStore((s) => s.compareActive);
+  const compareMode = useProjectStore((s) => s.compareMode);
+  const compareSplitRatio = useProjectStore((s) => s.compareSplitRatio);
+  const isDraftPreviewActive = propDraftPreviewActive ?? storeDraftPreviewActive;
+  const staged3dDiff = propStaged3dDiff !== undefined ? propStaged3dDiff : storeStaged3dDiff;
   const modelUrl = useProtectedFile(editableModel || editor ? null : modelSourceUrl);
   const excavationUrl = useProtectedFile(excavationSourceUrl);
   const { creditsContainer, dockRightContainer } = useWorkspaceMap();
+  const deviceDarkMode = useDeviceDarkMode();
   const [snipState, setSnipState] = useState<{ start: { x: number; y: number } | null; current: { x: number; y: number } | null; onCapture: (url: string) => void } | null>(null);
   useEffect(() => {
     const onSnip = (event: Event) => {
@@ -252,8 +439,9 @@ export default function CesiumView({
     for(const entity of dataSourcesRef.current.get("editable-model")?.entities.values??[])if(entity.id.startsWith("platform-dimension:"))entity.show=dimensionsVisible&&!connectionInspectionRef.current;
     viewerRef.current?.scene.requestRender();
   },[dimensionsVisible]);
+  const effectiveScenarioId = scenarioId ?? editableModel?.scenario_id ?? null;
   const [elasticState,setElasticResults]=useState<{sourceScope?:string;assistantCommand?:WorkspaceCommand;paths:number[][][];label:string;mode:string;overlayThroughSolids?:boolean;fit?:boolean;componentIds?:string[];colors?:string[];focus?:number[];fitRange?:number;fitPitch?:number;fitHeadingOffset?:number;focusComponentIds?:string[];fitPoints?:number[][];nodeMarkers?:{name:string;position:number[];componentId?:string;inspectionKey?:string}[];polygons?:{positions:number[][];basePositions?:number[][];color:string;componentId:string;alpha?:number;inspectionKey?:string}[];arrowIndices?:number[];bars?:FoundationOverlay['bars'];visualMode?:string;hideModel?:boolean;displayOpacity?:Record<string,number>;pathStyles?:string[];selectedComponentId?:string;inspectionKeys?:string[];floorSystem?:boolean;animation?:{basePaths:number[][][];periodSeconds:number}}|null>(null);
-  const overlayScope=`${editableModel?.project_id}:${modelRevisionId}`;
+  const overlayScope=`${editableModel?.project_id ?? projectId ?? "none"}:${effectiveScenarioId ?? "none"}:${modelRevisionId ?? "none"}`;
   const elasticResults=editor?.platformPreview?.proposal || editor?.platformPreview?.specialist ? null : elasticState?.sourceScope===overlayScope ? elasticState : null;
   const structuralOpacityKey=JSON.stringify(elasticResults?.displayOpacity??{});
   const solverDiagram = !!elasticResults && ["deformation", "axial", "shear", "moment", "reactions", "loads"].includes(elasticResults.mode);
@@ -265,6 +453,14 @@ export default function CesiumView({
   const cesiumRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const dataSourcesRef = useRef<Map<string, any>>(new Map());
+  const pickMetadataRef = useRef<Map<string, CesiumPickPayload>>(new Map());
+  const sandboxPickIndexRef = useRef<SandboxPickIndex | null>(null);
+  const selectedComponentIdsRef = useRef<string[]>(selectedComponentIds);
+  selectedComponentIdsRef.current = selectedComponentIds;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sandboxCollectionRef = useRef<any>(null);
+  const sandboxRenderedDocRef = useRef<EditableModelDocument | null>(null);
+  const [sandboxBuildEpoch, setSandboxBuildEpoch] = useState(0);
   const photorealisticTilesRef = useRef<PhotorealisticTileState>(createPhotorealisticTileState());
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const context3dTilesetRef = useRef<any>(null);
@@ -287,6 +483,24 @@ export default function CesiumView({
   const floodWaterPrimitiveRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const gradingMeshPrimitiveRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const beforeStructCollectionRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const afterStructCollectionRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const beforeClippingPlanesRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const afterClippingPlanesRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sectionClippingPlanesRef = useRef<any>(null);
+  const beforeClipUniformRef = useRef<SplitUniformState>({
+    plane: { x: 0, y: 0, z: 0, w: 0 },
+    active: 0,
+  });
+  const afterClipUniformRef = useRef<SplitUniformState>({
+    plane: { x: 0, y: 0, z: 0, w: 0 },
+    active: 0,
+  });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const vectorTileLayerRef = useRef<{ layer: any; provider: ReturnType<typeof createVectorTileImageryProvider> } | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -376,10 +590,21 @@ export default function CesiumView({
   const terrainReliefEnabled = useProjectStore((s) => s.terrainReliefEnabled);
   const terrainReliefOpacity = useProjectStore((s) => s.terrainReliefOpacity);
   const viewportClip = useProjectStore((s) => s.viewportClip);
+  const sectionClipLine = useProjectStore((s) => s.sectionClipLine);
+  const namedSectionPlanes = useProjectStore((s) => s.namedSectionPlanes);
   const effectiveClip = viewportClip.mode !== "off" ? viewportClip : analysisClip;
+  const effectiveClipRef = useRef(effectiveClip);
+  effectiveClipRef.current = effectiveClip;
   const editableBounds = useMemo(() => {
     const comps = editableModel?.components ?? [];
-    if (!comps.length) return { x: [-40, 40] as [number, number], y: [-30, 30] as [number, number], z: [-15, 35] as [number, number] };
+    if (!comps.length) {
+      return {
+        x: [-40, 40] as [number, number],
+        y: [-30, 30] as [number, number],
+        z: [-15, 35] as [number, number],
+        center: [0, 0, 0] as [number, number, number],
+      };
+    }
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const c of comps) {
       const [px, py, pz] = c.transform.position;
@@ -397,13 +622,55 @@ export default function CesiumView({
         maxY = Math.max(maxY, py + (sy * c.transform.scale[1]) / 2);
         minZ = Math.min(minZ, pz - (sz * c.transform.scale[2]) / 2);
         maxZ = Math.max(maxZ, pz + (sz * c.transform.scale[2]) / 2);
+      } else {
+        const nativeMesh = c.metadata?._native_mesh as
+          | { vertices_m?: number[][]; bounds_m?: [[number, number, number], [number, number, number]] }
+          | undefined;
+        const inlineVerts =
+          (c.geometry as { vertices?: number[][] }).vertices ?? nativeMesh?.vertices_m;
+        if (Array.isArray(inlineVerts) && inlineVerts.length > 0) {
+          for (const v of inlineVerts) {
+            const vx = px + (v[0] ?? 0) * c.transform.scale[0];
+            const vy = py + (v[1] ?? 0) * c.transform.scale[1];
+            const vz = pz + (v[2] ?? 0) * c.transform.scale[2];
+            minX = Math.min(minX, vx); maxX = Math.max(maxX, vx);
+            minY = Math.min(minY, vy); maxY = Math.max(maxY, vy);
+            minZ = Math.min(minZ, vz); maxZ = Math.max(maxZ, vz);
+          }
+        } else if (nativeMesh?.bounds_m && nativeMesh.bounds_m.length === 2) {
+          const [bMin, bMax] = nativeMesh.bounds_m;
+          minX = Math.min(minX, px + bMin[0] * c.transform.scale[0]);
+          maxX = Math.max(maxX, px + bMax[0] * c.transform.scale[0]);
+          minY = Math.min(minY, py + bMin[1] * c.transform.scale[1]);
+          maxY = Math.max(maxY, py + bMax[1] * c.transform.scale[1]);
+          minZ = Math.min(minZ, pz + bMin[2] * c.transform.scale[2]);
+          maxZ = Math.max(maxZ, pz + bMax[2] * c.transform.scale[2]);
+        } else {
+          const w = (c.universal?.geometry?.width_mm ?? 1000) / 1000;
+          const l = (c.universal?.geometry?.length_mm ?? c.universal?.geometry?.width_mm ?? 1000) / 1000;
+          const h = (c.universal?.geometry?.height_mm ?? 1000) / 1000;
+          minX = Math.min(minX, px - (w * c.transform.scale[0]) / 2);
+          maxX = Math.max(maxX, px + (w * c.transform.scale[0]) / 2);
+          minY = Math.min(minY, py - (l * c.transform.scale[1]) / 2);
+          maxY = Math.max(maxY, py + (l * c.transform.scale[1]) / 2);
+          minZ = Math.min(minZ, pz - (h * c.transform.scale[2]) / 2);
+          maxZ = Math.max(maxZ, pz + (h * c.transform.scale[2]) / 2);
+        }
       }
     }
-    if (!Number.isFinite(minX)) return { x: [-40, 40] as [number, number], y: [-30, 30] as [number, number], z: [-15, 35] as [number, number] };
+    if (!Number.isFinite(minX)) {
+      return {
+        x: [-40, 40] as [number, number],
+        y: [-30, 30] as [number, number],
+        z: [-15, 35] as [number, number],
+        center: [0, 0, 0] as [number, number, number],
+      };
+    }
     return {
       x: [Math.floor(minX - 1), Math.ceil(maxX + 1)] as [number, number],
       y: [Math.floor(minY - 1), Math.ceil(maxY + 1)] as [number, number],
       z: [Math.floor(minZ - 1), Math.ceil(maxZ + 1)] as [number, number],
+      center: [0.5 * (minX + maxX), 0.5 * (minY + maxY), 0.5 * (minZ + maxZ)] as [number, number, number],
     };
   }, [editableModel?.components]);
   const [transformPointer, setTransformPointer] = useState<{x:number;y:number}|null>(null);
@@ -667,9 +934,35 @@ export default function CesiumView({
     const [minX, maxX] = editableBounds.x;
     const [minY, maxY] = editableBounds.y;
     const [minZ, maxZ] = editableBounds.z;
-    const corners = previewClip.mode === "horizontal"
-      ? [toW(minX, minY, previewClip.value), toW(maxX, minY, previewClip.value), toW(maxX, maxY, previewClip.value), toW(minX, maxY, previewClip.value)]
-      : [toW(previewClip.value, minY, minZ), toW(previewClip.value, maxY, minZ), toW(previewClip.value, maxY, maxZ), toW(previewClip.value, minY, maxZ)];
+    const corners = (() => {
+      if (previewClip.mode === "horizontal") {
+        return [toW(minX, minY, previewClip.value), toW(maxX, minY, previewClip.value), toW(maxX, maxY, previewClip.value), toW(minX, maxY, previewClip.value)];
+      }
+      if (previewClip.mode === "oblique") {
+        const n = obliqueNormalEnu(previewClip.azimuthDeg ?? 0, previewClip.pitchDeg ?? 0, false);
+        const cx = (minX + maxX) * 0.5 + n.x * previewClip.value;
+        const cy = (minY + maxY) * 0.5 + n.y * previewClip.value;
+        const cz = (minZ + maxZ) * 0.5 + n.z * previewClip.value;
+        const refUp = Math.abs(n.z) < 0.9 ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 };
+        // u = cross(refUp, n), normalized
+        const ux = refUp.y * n.z - refUp.z * n.y;
+        const uy = refUp.z * n.x - refUp.x * n.z;
+        const uz = refUp.x * n.y - refUp.y * n.x;
+        const uLen = Math.hypot(ux, uy, uz) || 1;
+        const u = [ux / uLen, uy / uLen, uz / uLen];
+        const vx = n.y * u[2] - n.z * u[1];
+        const vy = n.z * u[0] - n.x * u[2];
+        const vz = n.x * u[1] - n.y * u[0];
+        const halfSpan = Math.max(Math.abs(maxX - minX), Math.abs(maxY - minY), Math.abs(maxZ - minZ), 20) * 0.6;
+        return [
+          toW(cx - (u[0] + vx) * halfSpan, cy - (u[1] + vy) * halfSpan, cz - (u[2] + vz) * halfSpan),
+          toW(cx + (u[0] - vx) * halfSpan, cy + (u[1] - vy) * halfSpan, cz + (u[2] - vz) * halfSpan),
+          toW(cx + (u[0] + vx) * halfSpan, cy + (u[1] + vy) * halfSpan, cz + (u[2] + vz) * halfSpan),
+          toW(cx + (-u[0] + vx) * halfSpan, cy + (-u[1] + vy) * halfSpan, cz + (-u[2] + vz) * halfSpan),
+        ];
+      }
+      return [toW(previewClip.value, minY, minZ), toW(previewClip.value, maxY, minZ), toW(previewClip.value, maxY, maxZ), toW(previewClip.value, minY, maxZ)];
+    })();
     ds.entities.add({
       polygon: {
         hierarchy: new C.PolygonHierarchy(corners),
@@ -751,7 +1044,9 @@ export default function CesiumView({
         if (viewer.terrainProvider) {
           const targetLoc = Cesium.Cartographic.clone(location);
           const baseRadius = sphere.radius;
+          const terrainFlight = sandboxFlightGeneration.current;
           void Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, [targetLoc]).then((sampled: Array<{ height?: number }>) => {
+            if (terrainFlight !== sandboxFlightGeneration.current) return;
             const h = sampled?.[0]?.height;
             if (!viewer.isDestroyed() && Number.isFinite(h) && location.height < (h as number) - 1) {
               setContextGround((prev) => prev?.height != null && prev.height >= (h as number) - 1 ? prev : { lng: previewLng, lat: previewLat, epoch: terrainEpoch, height: h as number });
@@ -822,8 +1117,11 @@ export default function CesiumView({
     if (viewer.scene.skyAtmosphere) viewer.scene.skyAtmosphere.show = !modelView;
     if (viewer.scene.skyBox) viewer.scene.skyBox.show = !modelView;
     viewer.scene.backgroundColor = modelView
-      ? C.Color.fromCssColorString("#0f172a")
-      : C.Color.fromCssColorString(getComputedStyle(document.documentElement).getPropertyValue("--viewport-background").trim() || "#0f172a");
+      ? C.Color.fromCssColorString(deviceDarkMode ? "#18191C" : "#F8FAFC")
+      : C.Color.fromCssColorString(
+          getComputedStyle(document.documentElement).getPropertyValue("--viewport-background").trim() ||
+            (deviceDarkMode ? "#18191C" : "#F8FAFC"),
+        );
     viewer.scene.screenSpaceCameraController.enableCollisionDetection =
       !modelView && !undergroundView && useProjectStore.getState().groundOpacity >= 1;
     for (const [key, source] of dataSourcesRef.current) {
@@ -853,8 +1151,12 @@ export default function CesiumView({
       const enuToFixed = C.Transforms.eastNorthUpToFixedFrame(origin);
       const toFixed = (e: number, n: number) =>
         C.Matrix4.multiplyByPoint(enuToFixed, new C.Cartesian3(e, n, -0.04), new C.Cartesian3());
-      const minorColor = C.Color.fromCssColorString("#334155").withAlpha(0.55);
-      const majorColor = C.Color.fromCssColorString("#ffffff").withAlpha(0.45);
+      const minorColor = C.Color.fromCssColorString(deviceDarkMode ? "#353A42" : "#CBD5E1").withAlpha(
+        deviceDarkMode ? 0.65 : 0.75,
+      );
+      const majorColor = C.Color.fromCssColorString(deviceDarkMode ? "#75D4C5" : "#0F766E").withAlpha(
+        deviceDarkMode ? 0.75 : 0.65,
+      );
       for (let v = -halfSpanM; v <= halfSpanM; v += stepM) {
         const isAxis = v === 0;
         const mat = isAxis ? majorColor : minorColor;
@@ -868,7 +1170,7 @@ export default function CesiumView({
     }
 
     viewer.scene.requestRender();
-  }, [loaded, modelView, showGridHelper, undergroundView, previewLat, previewLng, contextGround]);
+  }, [loaded, modelView, showGridHelper, undergroundView, previewLat, previewLng, contextGround, deviceDarkMode]);
 
   useEffect(() => {
     if (loaded && sandboxBounds.current) fitCurrentView();
@@ -918,7 +1220,16 @@ export default function CesiumView({
     const ds = getDs(viewer, Cesium, "editable-model");
     ds.entities.removeAll();
     viewer.canvas.dataset.sandboxReady="false";
+    delete viewer.canvas.dataset.modelProject;
+    delete viewer.canvas.dataset.modelScenario;
+    delete viewer.canvas.dataset.modelRevision;
     if (!editableModel) return;
+    if (
+      (projectId != null && editableModel.project_id !== projectId) ||
+      (scenarioId != null && editableModel.scenario_id !== scenarioId)
+    ) {
+      return;
+    }
     let cancelled = false;
     let sandboxCollection: import("cesium").PrimitiveCollection | null = null;
     let removePostRender: (() => void) | null = null;
@@ -945,7 +1256,9 @@ export default function CesiumView({
     });
     let disposeTransform: (() => void) | undefined;
     let ghostCollection: import("cesium").PrimitiveCollection | undefined;
+    let stagedAfterCollection: import("cesium").PrimitiveCollection | undefined;
     let ghostDataSource: import("cesium").CustomDataSource | undefined;
+    let stagedAfterDataSource: import("cesium").CustomDataSource | undefined;
     void (async () => {
       const lng = acceptedPlacement?.longitude ?? (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0 ? editableModel.origin.lng : centerLng);
       const lat = acceptedPlacement?.latitude ?? (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0 ? editableModel.origin.lat : centerLat);
@@ -959,35 +1272,81 @@ export default function CesiumView({
         const baseDisplayDocument = editor?.platformPreview?.document ?? editableModel;
         const displayDocument = componentPreview ? {...baseDisplayDocument,components:baseDisplayDocument.components.map(c=>c.id===componentPreview.id ? componentPreview:c)} : baseDisplayDocument;
         const renderedDocument = editor?.comparison?.current ?? (localSandbox ? displayDocument : { ...displayDocument, origin: { lng, lat, elevation_m: elevation, heading_deg: documentHeading } });
-        await loadCadMeshes(renderedDocument);
-        if (editor?.comparison) await loadCadMeshes(editor.comparison.previous);
+        const hasCadMeshes =
+          renderedDocument.components.some((c) => c.geometry.kind === "cad_mesh") ||
+          Boolean(editor?.comparison?.previous.components.some((c) => c.geometry.kind === "cad_mesh"));
+        if (hasCadMeshes) {
+          await loadCadMeshes(renderedDocument);
+          if (editor?.comparison) await loadCadMeshes(editor.comparison.previous);
+        }
         if (cancelled) return;
         let geometryError: string | null = null;
-        try {
-          const nativeDetail = renderResolution === "simplified" ? "simplified" : "detailed";
-          await loadNativeGeometry(
-            renderedDocument.components.filter(c => isComponentDisplayVisible(c, componentVisibilityOverrides, hiddenComponentIds)),
-            nativeDetail,
-          );
-          if (editor?.comparison) await loadNativeGeometry(editor.comparison.previous.components, nativeDetail);
-        } catch (error) {
-          geometryError = error instanceof Error ? error.message : "Native geometry unavailable";
+        const hasUniversalParts =
+          renderedDocument.components.some((c) => Boolean(c.universal)) ||
+          Boolean(editor?.comparison?.previous.components.some((c) => Boolean(c.universal)));
+        if (hasUniversalParts) {
+          try {
+            const nativeDetail = renderResolution === "simplified" ? "simplified" : "detailed";
+            await loadNativeGeometry(
+              renderedDocument.components.filter(c => isComponentDisplayVisible(c, componentVisibilityOverrides, hiddenComponentIds)),
+              nativeDetail,
+            );
+            if (editor?.comparison) await loadNativeGeometry(editor.comparison.previous.components, nativeDetail);
+          } catch (error) {
+            geometryError = error instanceof Error ? error.message : "Native geometry unavailable";
+          }
         }
         if (cancelled) return;
         setCadMeshError(geometryError ? geometryError + " · Showing available previews" : null);
         const primitiveProposal=editor?.platformPreview?.proposal;
         const specialistProposal=editor?.platformPreview?.specialist;
         const visualDocument=specialistProposal?{...renderedDocument,components:renderedDocument.components.map(c=>specialistProposal.added_component_ids.includes(c.id)?{...c,material:{...c.material,color:'#d946ef'}}:c)}:primitiveProposal?renderedDocument:elasticResults?.hideModel ? {...renderedDocument,components:[]} : analysisFocusKey ? {...renderedDocument,components:renderedDocument.components.filter(c=>analysisFocusKey.split('\n').includes(c.id))} : renderedDocument;
-        const preview = buildSandboxMapPrimitives(Cesium, ds.entities, visualDocument, selectedComponentIds, ground, effectiveClip, false, {...foundationAppearance,...JSON.parse(structuralOpacityKey),...(primitiveProposal?.candidate?{[primitiveProposal.candidate.id]:.55}:{}),...Object.fromEntries((specialistProposal?.added_component_ids??[]).map(id=>[id,.55]))}, xrayMode, simMode === "4d" ? constructionPhaseIndex : null);
+        const preview = buildSandboxMapPrimitives(Cesium, ds.entities, visualDocument, selectedComponentIdsRef.current, ground, effectiveClip, false, {...foundationAppearance,...JSON.parse(structuralOpacityKey),...(primitiveProposal?.candidate?{[primitiveProposal.candidate.id]:.55}:{}),...Object.fromEntries((specialistProposal?.added_component_ids??[]).map(id=>[id,.55]))}, xrayMode, simMode === "4d" ? constructionPhaseIndex : null);
+        pickMetadataRef.current = preview.pickMetadataMap;
+        sandboxPickIndexRef.current = preview.pickIndex;
         for(const entity of ds.entities.values)if(entity.id.startsWith('platform-dimension:')||entity.id.startsWith('selected-label:'))entity.show=dimensionsVisibleRef.current&&!connectionInspectionRef.current;
         for(const entity of ds.entities.values)if(entity.id.startsWith('editable:')&&entity.label)entity.label.show=new Cesium.ConstantProperty(foundationInspectionRef.current===false);
         sandboxCollection = preview.collection;
         sandboxBounds.current = preview.bounds;
         viewer.canvas.dataset.instancedDrawCalls = String(preview.instancedDrawCalls);
         viewer.canvas.dataset.instancedElementCount = String(preview.instancedElementCount);
+        useProjectStore.getState().setLodMetrics({
+          activeEngine: "cesium",
+          instancedDrawCalls: preview.instancedDrawCalls,
+          instancedElementCount: preview.instancedElementCount,
+          lodTierLabel: LOD_TIER_LABEL_BY_RESOLUTION[renderResolution],
+        });
+        if (editor?.comparison) {
+          afterStructCollectionRef.current = sandboxCollection;
+          bindSplitClippingToCollection(
+            Cesium,
+            sandboxCollection,
+            compareActive && compareMode === "split_wipe"
+              ? afterClippingPlanesRef.current
+              : sectionClippingPlanesRef.current?.enabled
+                ? sectionClippingPlanesRef.current
+                : null,
+            afterClipUniformRef.current,
+          );
+        } else {
+          beforeStructCollectionRef.current = sandboxCollection;
+          bindSplitClippingToCollection(
+            Cesium,
+            sandboxCollection,
+            compareActive && compareMode === "split_wipe"
+              ? beforeClippingPlanesRef.current
+              : sectionClippingPlanesRef.current?.enabled
+                ? sectionClippingPlanesRef.current
+                : null,
+            beforeClipUniformRef.current,
+          );
+        }
         viewer.scene.primitives.add(sandboxCollection);
+        sandboxCollectionRef.current = sandboxCollection;
+        sandboxRenderedDocRef.current = renderedDocument;
+        setSandboxBuildEpoch((epoch) => epoch + 1);
         const scope = `${renderedDocument.project_id}:${renderedDocument.scenario_id}`;
-        if (!localSandbox && !modelViewRef.current && preview.bounds &&
+        if (!localSandbox && !modelViewRef.current && !primitiveProposal && !specialistProposal && preview.bounds &&
           (initialSiteFit.current?.viewer !== viewer || initialSiteFit.current?.scope !== scope)) {
           initialSiteFit.current = { viewer, scope };
           const store = useProjectStore.getState();
@@ -999,42 +1358,114 @@ export default function CesiumView({
             ghostDataSource=new Cesium.CustomDataSource("revision-ghost");
             void viewer.dataSources.add(ghostDataSource);
             ghostCollection=buildSandboxMapPrimitives(Cesium,ghostDataSource!.entities,editor.comparison.previous,[],0,undefined,true).collection;
+            beforeStructCollectionRef.current = ghostCollection;
+            bindSplitClippingToCollection(
+              Cesium,
+              ghostCollection,
+              beforeClippingPlanesRef.current,
+              beforeClipUniformRef.current,
+            );
             viewer.scene.primitives.add(ghostCollection);
           }
+        } else if (
+          compareActive &&
+          staged3dDiff &&
+          (staged3dDiff.ghostComponents?.length ?? 0) > 0
+        ) {
+          const afterDs = new Cesium.CustomDataSource("compare-staged-after");
+          stagedAfterDataSource = afterDs;
+          void viewer.dataSources.add(afterDs);
+          const stagedDoc: EditableModelDocument = {
+            ...visualDocument,
+            components: [
+              ...visualDocument.components,
+              ...(staged3dDiff.ghostComponents ?? []),
+            ],
+          };
+          stagedAfterCollection = buildSandboxMapPrimitives(
+            Cesium,
+            afterDs.entities,
+            stagedDoc,
+            selectedComponentIdsRef.current,
+            ground,
+            effectiveClip,
+            false,
+          ).collection;
+          afterStructCollectionRef.current = stagedAfterCollection;
+          bindSplitClippingToCollection(
+            Cesium,
+            stagedAfterCollection,
+            afterClippingPlanesRef.current,
+            afterClipUniformRef.current,
+          );
+          viewer.scene.primitives.add(stagedAfterCollection);
         }
-        if (editor && !editor.comparison && !editor.platformPreview && !componentPreview) disposeTransform = installCesiumTransform(Cesium, viewer, renderedDocument, selectedComponentIds, {
-          mode: editor.tool, coordinates: editor.coordinateMode, pivot: editor.pivotMode,
-          translationSnap: editor.snapMeters, rotationSnap: editor.rotationSnap, scaleSnap: editor.scaleSnap,
-        }, preview.collection, editor.commitTransforms, setTransformReadout, alignment, ds.entities.values, setTransformPointer);
         viewer.scene.requestRender();
         const originKey = JSON.stringify([renderedDocument.project_id,renderedDocument.origin,primitiveProposal?.actionId,specialistProposal?.candidate_id]);
-        if ((specialistProposal || !analysisOverlayActive.current) && (localSandbox || modelViewRef.current) && preview.bounds && (!sandboxWasFitted.current || sandboxLastOrigin.current !== originKey)) {
-          sandboxWasFitted.current = true;
-          sandboxLastOrigin.current = originKey;
-          sandboxCameraReady.current = false;
-          const flight = ++sandboxFlightGeneration.current;
-          const assistantLeft=document.querySelector('[aria-label="StruvoCivil Assistant"]')?.getBoundingClientRect().left;
-          const availableWidth=assistantLeft===undefined?viewer.canvas.clientWidth:Math.max(300,Math.min(viewer.canvas.clientWidth,assistantLeft-viewer.canvas.getBoundingClientRect().left));
-          const fovy=Number((viewer.camera.frustum as {fovy?:number}).fovy ?? Math.PI/3);
-          const framed=frameEntities(Cesium,ds.entities.values,preview.bounds,.45,Cesium.Math.toRadians(-28),fovy,availableWidth/Math.max(1,viewer.canvas.clientHeight),entity=>!!entity.properties?.getValue(Cesium.JulianDate.now())?.structuralPresentation);
-          viewer.camera.flyToBoundingSphere(framed.sphere, { offset: new Cesium.HeadingPitchRange(0.45, Cesium.Math.toRadians(-28), framed.range), duration: 0.9, complete: () => { if (flight === sandboxFlightGeneration.current) {viewer.camera.moveRight(framed.range*Math.tan(fovy/2)*(viewer.canvas.clientWidth-availableWidth)/Math.max(1,viewer.canvas.clientHeight));sandboxCameraReady.current = true;viewer.scene.requestRender();} }, cancel: () => { if (flight === sandboxFlightGeneration.current) sandboxCameraReady.current = false; } });
+        const shouldFitSandboxOrProposal =
+          (specialistProposal || primitiveProposal || !analysisOverlayActive.current) &&
+          (localSandbox || modelViewRef.current || Boolean(primitiveProposal) || Boolean(specialistProposal)) &&
+          Boolean(preview.bounds);
+        if (shouldFitSandboxOrProposal && preview.bounds) {
+          if (!sandboxWasFitted.current || sandboxLastOrigin.current !== originKey) {
+            sandboxCameraReady.current = false;
+            const flight = ++sandboxFlightGeneration.current;
+            const assistantLeft=document.querySelector('[aria-label="StruvoCivil Assistant"]')?.getBoundingClientRect().left;
+            const availableWidth=assistantLeft===undefined?viewer.canvas.clientWidth:Math.max(240,Math.min(viewer.canvas.clientWidth,assistantLeft-viewer.canvas.getBoundingClientRect().left));
+            const fovy=Number((viewer.camera.frustum as {fovy?:number}).fovy ?? Math.PI/3);
+            const framed=frameEntities(Cesium,ds.entities.values,preview.bounds,.45,Cesium.Math.toRadians(-28),fovy,availableWidth/Math.max(1,viewer.canvas.clientHeight),entity=>!!entity.properties?.getValue(Cesium.JulianDate.now())?.structuralPresentation);
+            viewer.camera.flyToBoundingSphere(framed.sphere, { offset: new Cesium.HeadingPitchRange(0.45, Cesium.Math.toRadians(-28), framed.range), duration: primitiveProposal ? 0 : 0.9, complete: () => { if (flight === sandboxFlightGeneration.current) {const shift=framed.range*Math.tan(fovy/2)*(viewer.canvas.clientWidth-availableWidth)/Math.max(1,viewer.canvas.clientHeight);if(Math.abs(shift)>0.001)viewer.camera.moveRight(shift);sandboxWasFitted.current = true;sandboxLastOrigin.current = originKey;sandboxCameraReady.current = true;viewer.scene.requestRender();} }, cancel: () => { if (flight === sandboxFlightGeneration.current) {sandboxWasFitted.current = false;sandboxCameraReady.current = Boolean(primitiveProposal);} } });
+            viewer.scene.requestRender();
+          } else {
+            sandboxCameraReady.current = true;
+          }
+        } else {
+          sandboxCameraReady.current = true;
         }
+        let postRenderRetries = 0;
+        const scheduleRetryRender = () => {
+          if (cancelled || postRenderRetries >= 24) return;
+          postRenderRetries += 1;
+          window.requestAnimationFrame(() => {
+            if (!cancelled && !viewer.isDestroyed?.()) viewer.scene.requestRender();
+          });
+        };
         removePostRender = viewer.scene.postRender.addEventListener(() => {
           if (cancelled || (preview.bounds && (specialistProposal || !analysisOverlayActive.current) && !sandboxCameraReady.current)) return;
-          for (let i = 0; i < preview.collection.length; i++) if (!preview.collection.get(i).ready) return;
-          if(primitiveProposal?.candidate){const position=ds.entities.getById(`editable:${primitiveProposal.candidate.id}`)?.position?.getValue(viewer.clock.currentTime),point=position&&Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene,position),right=document.querySelector('[aria-label="StruvoCivil Assistant"]')?.getBoundingClientRect().left??viewer.canvas.clientWidth;if(!point||point.x<90||point.x>right||point.y<0||point.y>viewer.canvas.clientHeight)return;}
+          for (let i = 0; i < preview.collection.length; i++) {
+            if (!preview.collection.get(i).ready) {
+              scheduleRetryRender();
+              return;
+            }
+          }
+          const canvasRect = viewer.canvas.getBoundingClientRect();
+          const assistantRect = document.querySelector('[aria-label="StruvoCivil Assistant"]')?.getBoundingClientRect();
+          const canvasRightBound =
+            assistantRect && assistantRect.left > canvasRect.left && assistantRect.left < canvasRect.right
+              ? Math.max(40, assistantRect.left - canvasRect.left)
+              : viewer.canvas.clientWidth;
+          if(primitiveProposal?.candidate){
+            const position=ds.entities.getById(`editable:${primitiveProposal.candidate.id}`)?.position?.getValue(viewer.clock.currentTime);
+            const point=position&&Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene,position);
+            if(!point||point.x<0||point.x>canvasRightBound||point.y<0||point.y>viewer.canvas.clientHeight){
+              scheduleRetryRender();
+              return;
+            }
+          }
           viewer.scene.canvas.dataset.sandboxReady = "true";
           viewer.scene.canvas.dataset.modelProject=String(editableModel.project_id);
-          viewer.scene.canvas.dataset.modelRevision=String(modelRevisionId);
+          viewer.scene.canvas.dataset.modelScenario=String(effectiveScenarioId ?? editableModel.scenario_id);
+          viewer.scene.canvas.dataset.modelRevision=String(modelRevisionId ?? "");
           if(primitiveProposal){viewer.scene.canvas.dataset.primitivePreview=primitiveProposal.actionId;outcome(primitiveProposal,true,`Temporary ${primitiveProposal.candidate?.category} preview rendered. This receipt records a preview only; current approval status is shown in the editor.`);}
           else delete viewer.scene.canvas.dataset.primitivePreview;
           if(specialistProposal){
-            for(const id of specialistProposal.added_component_ids){const position=ds.entities.getById(`editable:${id}`)?.position?.getValue(viewer.clock.currentTime),point=position&&Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene,position),right=document.querySelector('[aria-label="StruvoCivil Assistant"]')?.getBoundingClientRect().left??viewer.canvas.clientWidth;if(!point||point.x<90||point.x>right||point.y<0||point.y>viewer.canvas.clientHeight)return;}
+            for(const id of specialistProposal.added_component_ids){const position=ds.entities.getById(`editable:${id}`)?.position?.getValue(viewer.clock.currentTime),point=position&&Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene,position);if(!point||point.x<0||point.x>canvasRightBound||point.y<0||point.y>viewer.canvas.clientHeight){scheduleRetryRender();return;}}
             viewer.scene.canvas.dataset.specialistPreview=specialistProposal.candidate_id;
             window.dispatchEvent(new CustomEvent('geoai:specialist-preview-rendered',{detail:{candidateId:specialistProposal.candidate_id,projectId:specialistProposal.project_id,scenarioId:specialistProposal.scenario_id,revisionId:specialistProposal.source_revision_id,ok:true}}));
           }else delete viewer.scene.canvas.dataset.specialistPreview;
           removePostRender?.(); removePostRender = null;
         });
+        viewer.scene.requestRender();
         return;
       }
       const origin = Cesium.Cartesian3.fromDegrees(lng, lat, ground + elevation);
@@ -1047,7 +1478,7 @@ export default function CesiumView({
       };
       for (const component of editableModel.components) {
         if (!isComponentDisplayVisible(component, componentVisibilityOverrides, hiddenComponentIds)) continue;
-        const selected = selectedComponentIds.includes(component.id);
+        const selected = selectedComponentIdsRef.current.includes(component.id);
         const color = Cesium.Color.fromCssColorString(component.material.color || "#94A3B8").withAlpha(selected ? 0.96 : 0.84);
         const properties = { editableComponentId: component.id, layer: component.category, objectType: component.geometry.kind, material: component.material.name };
         const position = toWorld(component.transform.position);
@@ -1138,17 +1569,485 @@ export default function CesiumView({
     })().catch((failure: unknown) => { if (!cancelled) setCadMeshError(failure instanceof Error ? failure.message : "CAD geometry could not load."); });
     return () => {
       cancelled = true;
-      removePickPoints(); removePickInvalidation(); if (!viewer.isDestroyed?.()) delete viewer.canvas.dataset.componentPickPoints;
+      removePickPoints(); removePickInvalidation(); if (!viewer.isDestroyed?.()) { delete viewer.canvas.dataset.componentPickPoints; delete viewer.canvas.dataset.modelProject; delete viewer.canvas.dataset.modelScenario; delete viewer.canvas.dataset.modelRevision; ds.entities.removeAll(); }
       disposeTransform?.();
-      if(!viewer.isDestroyed?.()){if(ghostCollection)viewer.scene.primitives.remove(ghostCollection);if(ghostDataSource)viewer.dataSources.remove(ghostDataSource,true);}
+      beforeStructCollectionRef.current = null;
+      afterStructCollectionRef.current = null;
+      if(!viewer.isDestroyed?.()){if(ghostCollection)viewer.scene.primitives.remove(ghostCollection);if(ghostDataSource)viewer.dataSources.remove(ghostDataSource,true);if(stagedAfterCollection)viewer.scene.primitives.remove(stagedAfterCollection);if(stagedAfterDataSource)viewer.dataSources.remove(stagedAfterDataSource,true);}
       removePostRender?.();
+      pickMetadataRef.current = new Map();
+      sandboxPickIndexRef.current = null;
+      sandboxCollectionRef.current = null;
+      sandboxRenderedDocRef.current = null;
       if (localSandbox && !viewer.isDestroyed?.()) delete viewer.scene.canvas.dataset.sandboxReady;
       if (sandboxCollection && !viewer.isDestroyed?.()) viewer.scene.primitives.remove(sandboxCollection);
     };
-  // Only scene-relevant editor fields participate; the editor object changes on
-  // saving/error/panel updates, which must not interrupt a scene transaction.
+  // Only scene-relevant editor fields participate; selection and transform settings
+  // are applied in a dedicated lightweight effect without rebuilding 56k primitives.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, editableModel, componentPreview, analysisFocusKey, elasticResults?.hideModel, structuralOpacityKey, selectedComponentIds, terrainEpoch, localSandbox, acceptedPlacement, displayElevation, alignment, effectiveClip, xrayMode, heatmapMode, utilizationHeatmapEnabled, componentUtilizations, activeClashFocus, federatedComponents, simMode, constructionPhaseIndex, foundationAppearance, componentVisibilityOverrides, hiddenComponentIds, renderResolution, editor?.comparison, editor?.platformPreview, editor?.tool, editor?.coordinateMode, editor?.pivotMode, editor?.snapMeters, editor?.rotationSnap, editor?.scaleSnap, editor?.commitTransforms]);
+  }, [loaded, projectId, scenarioId, effectiveScenarioId, modelRevisionId, editableModel, componentPreview, analysisFocusKey, elasticResults?.hideModel, structuralOpacityKey, terrainEpoch, localSandbox, acceptedPlacement, displayElevation, alignment, effectiveClip, sectionClipLine, namedSectionPlanes, xrayMode, heatmapMode, utilizationHeatmapEnabled, componentUtilizations, activeClashFocus, federatedComponents, simMode, constructionPhaseIndex, foundationAppearance, componentVisibilityOverrides, hiddenComponentIds, scene3dLayers, renderResolution, compareActive, staged3dDiff, editor?.comparison, editor?.platformPreview]);
+
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    const collection = sandboxCollectionRef.current;
+    const renderedDocument = sandboxRenderedDocRef.current;
+    const ds = dataSourcesRef.current.get("editable-model");
+    if (!loaded || !viewer || !Cesium || viewer.isDestroyed?.() || !collection) return;
+
+    const restoredAttributes: Array<{
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      primitive: any;
+      id: unknown;
+      color: Uint8Array;
+    }> = [];
+    if (selectedComponentIds.length > 0 && selectedComponentIds.length <= 64) {
+      for (const selId of selectedComponentIds) {
+        const payload = pickMetadataRef.current.get(selId);
+        if (!payload) continue;
+        for (let i = 0; i < collection.length; i += 1) {
+          const prim = collection.get(i);
+          if (!prim || prim.isDestroyed?.() || (prim as { _struvoMergedChunk?: boolean })._struvoMergedChunk || !prim.getGeometryInstanceAttributes) continue;
+          try {
+            const attrs = prim.getGeometryInstanceAttributes(payload);
+            if (!attrs?.color) continue;
+            const prevColor = new Uint8Array(attrs.color);
+            const tint = Cesium.Color.fromBytes(prevColor[0], prevColor[1], prevColor[2], prevColor[3]);
+            const highlight = Cesium.Color.fromCssColorString("#74b7dc").withAlpha(tint.alpha);
+            attrs.color = Cesium.ColorGeometryInstanceAttribute.toValue(
+              Cesium.Color.lerp(tint, highlight, 0.35, new Cesium.Color()),
+            );
+            restoredAttributes.push({ primitive: prim, id: payload, color: prevColor });
+            break;
+          } catch {
+            // instance not in this primitive
+          }
+        }
+      }
+      if (restoredAttributes.length > 0) viewer.scene.requestRender();
+    }
+
+    let disposeTransform: (() => void) | undefined;
+    if (
+      renderedDocument &&
+      editor &&
+      !editor.comparison &&
+      !editor.platformPreview &&
+      !componentPreview &&
+      editor.tool !== "select" &&
+      selectedComponentIds.length > 0
+    ) {
+      const storeSnap = useProjectStore.getState();
+      disposeTransform = installCesiumTransform(
+        Cesium,
+        viewer,
+        renderedDocument,
+        selectedComponentIds,
+        {
+          mode: editor.tool,
+          coordinates: editor.coordinateMode,
+          pivot: editor.pivotMode,
+          translationSnap: editor.snapMeters,
+          rotationSnap: editor.rotationSnap,
+          scaleSnap: editor.scaleSnap,
+        },
+        collection,
+        editor.commitTransforms,
+        setTransformReadout,
+        alignment,
+        ds?.entities?.values ?? [],
+        setTransformPointer,
+        {
+          projectId: projectId ?? renderedDocument.project_id,
+          editScope: storeSnap.editScope,
+          lockedExceptionIds: storeSnap.lockedExceptionIds,
+          draftId: storeSnap.activeDraft?.draftId ?? null,
+          baseRevisionId: modelRevisionId ?? null,
+          studioId: storeSnap.activeStudio,
+        },
+      );
+    }
+
+    return () => {
+      disposeTransform?.();
+      if (!viewer.isDestroyed?.()) {
+        for (const item of restoredAttributes) {
+          if (!item.primitive.isDestroyed?.()) {
+            try {
+              item.primitive.getGeometryInstanceAttributes(item.id).color = item.color;
+            } catch {
+              // disposed with model rebuild
+            }
+          }
+        }
+        if (restoredAttributes.length > 0) viewer.scene.requestRender();
+      }
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, sandboxBuildEpoch, selectedComponentIds, alignment, projectId, modelRevisionId, componentPreview, editor?.tool, editor?.coordinateMode, editor?.pivotMode, editor?.snapMeters, editor?.rotationSnap, editor?.scaleSnap, editor?.commitTransforms, editor?.comparison, editor?.platformPreview]);
+
+  // Dual CesiumJS Split-Wipe: synchronize imagery/tilesets (SplitDirection + scene.splitPosition)
+  // AND 3D structural primitive/model collections bound to synchronized ClippingPlaneCollections
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!loaded || !viewer || !Cesium || viewer.isDestroyed?.()) return;
+
+    const isSplitWipe = compareActive && compareMode === "split_wipe";
+    const clampedRatio = Number.isFinite(compareSplitRatio)
+      ? Math.min(1, Math.max(0, compareSplitRatio))
+      : 0.5;
+
+    viewer.scene.splitPosition = isSplitWipe ? clampedRatio : 0.5;
+
+    const imageryCount = viewer.imageryLayers?.length ?? 0;
+    for (let i = 0; i < imageryCount; i += 1) {
+      const layer = viewer.imageryLayers.get(i);
+      if (!layer) continue;
+      if (!isSplitWipe) {
+        layer.splitDirection = Cesium.SplitDirection.NONE;
+      } else if (i === 0) {
+        layer.splitDirection =
+          imageryCount > 1 ? Cesium.SplitDirection.LEFT : Cesium.SplitDirection.NONE;
+      } else {
+        layer.splitDirection = Cesium.SplitDirection.RIGHT;
+      }
+    }
+
+    if (context3dTilesetRef.current) {
+      context3dTilesetRef.current.splitDirection = isSplitWipe
+        ? Cesium.SplitDirection.RIGHT
+        : Cesium.SplitDirection.NONE;
+    }
+    for (const tile of [
+      photorealisticTilesRef.current?.google,
+      photorealisticTilesRef.current?.ion,
+    ] as Array<{ splitDirection?: unknown } | null | undefined>) {
+      if (tile) {
+        tile.splitDirection = isSplitWipe
+          ? Cesium.SplitDirection.RIGHT
+          : Cesium.SplitDirection.NONE;
+      }
+    }
+
+    const beforeColl = beforeStructCollectionRef.current;
+    const afterColl = afterStructCollectionRef.current;
+    if (beforeColl) {
+      beforeColl.show = !compareActive || compareMode !== "after";
+    }
+    if (afterColl) {
+      afterColl.show = !compareActive || compareMode !== "before";
+    }
+
+    const syncSplitClipping = () => {
+      if (viewer.isDestroyed?.()) return;
+      const anchorLng = acceptedPlacement?.longitude ?? previewLng;
+      const anchorLat = acceptedPlacement?.latitude ?? previewLat;
+      const enuMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(
+        Cesium.Cartesian3.fromDegrees(anchorLng, anchorLat, displayElevation),
+      );
+      const activeSectionPlanes = computeCesiumSectionPlanes(
+        Cesium,
+        effectiveClip,
+        sectionClipLine,
+        namedSectionPlanes,
+        editableBounds.center,
+      );
+
+      if (activeSectionPlanes.length > 0) {
+        if (!sectionClippingPlanesRef.current) {
+          sectionClippingPlanesRef.current = new Cesium.ClippingPlaneCollection({
+            modelMatrix: enuMatrix,
+            planes: activeSectionPlanes,
+            enabled: true,
+            unionClippingRegions: false,
+            edgeWidth: 1.2,
+            edgeColor: Cesium.Color.fromCssColorString("#22d3ee"),
+          });
+        } else {
+          sectionClippingPlanesRef.current.enabled = true;
+          sectionClippingPlanesRef.current.unionClippingRegions = false;
+          sectionClippingPlanesRef.current.modelMatrix = enuMatrix;
+          sectionClippingPlanesRef.current.removeAll();
+          for (const pl of activeSectionPlanes) {
+            sectionClippingPlanesRef.current.add(pl);
+          }
+        }
+      } else if (sectionClippingPlanesRef.current) {
+        sectionClippingPlanesRef.current.enabled = false;
+        sectionClippingPlanesRef.current.removeAll();
+      }
+
+      if (!isSplitWipe) {
+        beforeClipUniformRef.current.active = 0;
+        afterClipUniformRef.current.active = 0;
+        if (beforeClippingPlanesRef.current) {
+          beforeClippingPlanesRef.current.enabled = false;
+        }
+        if (afterClippingPlanesRef.current) {
+          afterClippingPlanesRef.current.enabled = false;
+        }
+        const activeSectionColl =
+          activeSectionPlanes.length > 0 ? sectionClippingPlanesRef.current : undefined;
+        if (beforeStructCollectionRef.current) {
+          beforeStructCollectionRef.current.clippingPlanes = activeSectionColl;
+        }
+        if (afterStructCollectionRef.current) {
+          afterStructCollectionRef.current.clippingPlanes = activeSectionColl;
+        }
+        syncCollectionSplitUniforms(beforeStructCollectionRef.current, beforeClipUniformRef.current);
+        syncCollectionSplitUniforms(afterStructCollectionRef.current, afterClipUniformRef.current);
+        if (modelsRef.current.main && !modelsRef.current.main.isDestroyed?.()) {
+          modelsRef.current.main.clippingPlanes = activeSectionColl;
+        }
+        if (modelsRef.current.excav && !modelsRef.current.excav.isDestroyed?.()) {
+          modelsRef.current.excav.clippingPlanes = activeSectionColl;
+        }
+        if (
+          realityCapturePrimitiveRef.current?.primitive &&
+          "clippingPlanes" in realityCapturePrimitiveRef.current.primitive
+        ) {
+          realityCapturePrimitiveRef.current.primitive.clippingPlanes = activeSectionColl;
+        }
+        viewer.scene.requestRender();
+        return;
+      }
+
+      const computed = computeCesiumSplitPlanes(
+        Cesium,
+        viewer.scene,
+        clampedRatio,
+        anchorLng,
+        anchorLat,
+        displayElevation,
+      );
+
+      const beforePlanes = [computed.leftClippingPlane, ...activeSectionPlanes];
+      if (!beforeClippingPlanesRef.current) {
+        beforeClippingPlanesRef.current = new Cesium.ClippingPlaneCollection({
+          modelMatrix: computed.enuMatrix,
+          planes: beforePlanes,
+          enabled: true,
+          unionClippingRegions: false,
+          edgeWidth: 1.5,
+          edgeColor: Cesium.Color.fromCssColorString("#38bdf8"),
+        });
+      } else {
+        beforeClippingPlanesRef.current.enabled = true;
+        beforeClippingPlanesRef.current.unionClippingRegions = false;
+        beforeClippingPlanesRef.current.modelMatrix = computed.enuMatrix;
+        beforeClippingPlanesRef.current.removeAll();
+        for (const pl of beforePlanes) {
+          beforeClippingPlanesRef.current.add(pl);
+        }
+      }
+
+      const afterPlanes = [computed.rightClippingPlane, ...activeSectionPlanes];
+      if (!afterClippingPlanesRef.current) {
+        afterClippingPlanesRef.current = new Cesium.ClippingPlaneCollection({
+          modelMatrix: computed.enuMatrix,
+          planes: afterPlanes,
+          enabled: true,
+          unionClippingRegions: false,
+          edgeWidth: 1.5,
+          edgeColor: Cesium.Color.fromCssColorString("#38bdf8"),
+        });
+      } else {
+        afterClippingPlanesRef.current.enabled = true;
+        afterClippingPlanesRef.current.unionClippingRegions = false;
+        afterClippingPlanesRef.current.modelMatrix = computed.enuMatrix;
+        afterClippingPlanesRef.current.removeAll();
+        for (const pl of afterPlanes) {
+          afterClippingPlanesRef.current.add(pl);
+        }
+      }
+
+      beforeClipUniformRef.current.plane = computed.leftPlaneEC;
+      beforeClipUniformRef.current.active = 1;
+      afterClipUniformRef.current.plane = computed.rightPlaneEC;
+      afterClipUniformRef.current.active = 1;
+
+      bindSplitClippingToCollection(
+        Cesium,
+        beforeStructCollectionRef.current,
+        beforeClippingPlanesRef.current,
+        beforeClipUniformRef.current,
+      );
+      bindSplitClippingToCollection(
+        Cesium,
+        afterStructCollectionRef.current,
+        afterClippingPlanesRef.current,
+        afterClipUniformRef.current,
+      );
+      syncCollectionSplitUniforms(beforeStructCollectionRef.current, beforeClipUniformRef.current);
+      syncCollectionSplitUniforms(afterStructCollectionRef.current, afterClipUniformRef.current);
+
+      if (modelsRef.current.main && !modelsRef.current.main.isDestroyed?.()) {
+        modelsRef.current.main.clippingPlanes = beforeClippingPlanesRef.current;
+      }
+      if (modelsRef.current.excav && !modelsRef.current.excav.isDestroyed?.()) {
+        modelsRef.current.excav.clippingPlanes = afterClippingPlanesRef.current;
+      }
+      if (
+        realityCapturePrimitiveRef.current?.primitive &&
+        "clippingPlanes" in realityCapturePrimitiveRef.current.primitive
+      ) {
+        realityCapturePrimitiveRef.current.primitive.clippingPlanes =
+          afterClippingPlanesRef.current;
+      }
+
+      viewer.scene.requestRender();
+    };
+
+    syncSplitClipping();
+    if (!isSplitWipe) return;
+
+    const prevPctChanged = viewer.camera.percentageChanged;
+    viewer.camera.percentageChanged = 0.005;
+    const removeCameraListener = viewer.camera.changed.addEventListener(syncSplitClipping);
+    return () => {
+      removeCameraListener?.();
+      if (!viewer.isDestroyed?.()) {
+        viewer.camera.percentageChanged = prevPctChanged;
+      }
+    };
+  }, [
+    loaded,
+    compareActive,
+    compareMode,
+    compareSplitRatio,
+    acceptedPlacement?.longitude,
+    acceptedPlacement?.latitude,
+    previewLng,
+    previewLat,
+    displayElevation,
+    effectiveClip,
+    sectionClipLine,
+    namedSectionPlanes,
+    editableBounds.center,
+  ]);
+
+  // Render Assistant Unified Draft ENU Ghost Overlay in dedicated CustomDataSource("draft-preview-ghost")
+  // without ever overwriting drawnBoundary, drawnAlignment, or pendingGeometry.
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!loaded || !viewer || !Cesium || viewer.isDestroyed?.()) return;
+
+    const existing = viewer.dataSources.getByName("draft-preview-ghost")?.[0];
+    if (existing) {
+      viewer.dataSources.remove(existing, true);
+    }
+
+    if (!isDraftPreviewActive || !staged3dDiff) {
+      viewer.scene.requestRender();
+      return;
+    }
+
+    const boxes = staged3dDiff.ghostBoxes ?? [];
+    const components = staged3dDiff.ghostComponents ?? [];
+    if (boxes.length === 0 && components.length === 0) {
+      viewer.scene.requestRender();
+      return;
+    }
+
+    const ghostDs = new Cesium.CustomDataSource("draft-preview-ghost");
+    void viewer.dataSources.add(ghostDs);
+
+    const originLng =
+      acceptedPlacement?.longitude ??
+      (editableModel && (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0)
+        ? editableModel.origin.lng
+        : centerLng);
+    const originLat =
+      acceptedPlacement?.latitude ??
+      (editableModel && (editableModel.origin.lng !== 0 || editableModel.origin.lat !== 0)
+        ? editableModel.origin.lat
+        : centerLat);
+    const originElev = displayElevation;
+    const headingRad = Cesium.Math.toRadians(
+      acceptedPlacement?.heading ?? editableModel?.origin.heading_deg ?? 0,
+    );
+    const originCart = Cesium.Cartesian3.fromDegrees(originLng, originLat, originElev);
+    const enu = Cesium.Transforms.eastNorthUpToFixedFrame(originCart);
+
+    const toEnuWorld = (pt: [number, number, number]) => {
+      const east = pt[0] * Math.cos(headingRad) - pt[1] * Math.sin(headingRad);
+      const north = pt[0] * Math.sin(headingRad) + pt[1] * Math.cos(headingRad);
+      return Cesium.Matrix4.multiplyByPoint(
+        enu,
+        new Cesium.Cartesian3(east, north, pt[2]),
+        new Cesium.Cartesian3(),
+      );
+    };
+
+    boxes.forEach((box, idx) => {
+      const pos = toEnuWorld(box.center_m);
+      const color = Cesium.Color.fromCssColorString(box.color || "#14b8a6").withAlpha(0.36);
+      ghostDs.entities.add({
+        id: `draft-ghost-box:${box.id ?? idx}`,
+        name: box.label,
+        position: pos,
+        box: {
+          dimensions: new Cesium.Cartesian3(
+            Math.max(0.1, box.size_m[0]),
+            Math.max(0.1, box.size_m[1]),
+            Math.max(0.1, box.size_m[2]),
+          ),
+          material: color,
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString(box.color || "#0f766e"),
+        },
+      });
+    });
+
+    components.forEach((comp) => {
+      const pos = toEnuWorld(comp.transform.position);
+      const rot = comp.transform.rotation_deg;
+      const orientation = Cesium.Transforms.headingPitchRollQuaternion(
+        pos,
+        new Cesium.HeadingPitchRoll(
+          -(headingRad + Cesium.Math.toRadians(rot[2])),
+          -Cesium.Math.toRadians(rot[1]),
+          Cesium.Math.toRadians(rot[0]),
+        ),
+      );
+      const size =
+        comp.geometry.kind === "box" || comp.geometry.kind === "extrusion"
+          ? comp.geometry.size.map((v, i) => Math.max(0.1, v * comp.transform.scale[i]))
+          : [1, 1, 1];
+      ghostDs.entities.add({
+        id: `draft-ghost-comp:${comp.id}`,
+        name: comp.name,
+        position: pos,
+        orientation,
+        box: {
+          dimensions: new Cesium.Cartesian3(size[0], size[1], size[2]),
+          material: Cesium.Color.fromCssColorString("#14b8a6").withAlpha(0.32),
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString("#0f766e"),
+        },
+      });
+    });
+
+    viewer.scene.requestRender();
+
+    return () => {
+      if (!viewer.isDestroyed?.()) {
+        viewer.dataSources.remove(ghostDs, true);
+        viewer.scene.requestRender();
+      }
+    };
+  }, [
+    loaded,
+    isDraftPreviewActive,
+    staged3dDiff,
+    acceptedPlacement,
+    editableModel,
+    centerLng,
+    centerLat,
+    displayElevation,
+  ]);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function getDs(viewer: any, Cesium: any, key: string) {
@@ -1809,6 +2708,16 @@ export default function CesiumView({
             return;
           }
           viewer.scene.primitives.add(tileset);
+          const stTiles = useProjectStore.getState();
+          const activeSec =
+            stTiles.compareActive && stTiles.compareMode === "split_wipe"
+              ? afterClippingPlanesRef.current
+              : sectionClippingPlanesRef.current?.enabled
+                ? sectionClippingPlanesRef.current
+                : undefined;
+          if (activeSec && "clippingPlanes" in tileset) {
+            tileset.clippingPlanes = activeSec;
+          }
           realityCapturePrimitiveRef.current = { kind: "tileset", key: sourceKey, primitive: tileset };
           viewer.scene.requestRender();
         } else {
@@ -1822,6 +2731,16 @@ export default function CesiumView({
             return;
           }
           viewer.scene.primitives.add(model);
+          const stModel = useProjectStore.getState();
+          const activeSec =
+            stModel.compareActive && stModel.compareMode === "split_wipe"
+              ? afterClippingPlanesRef.current
+              : sectionClippingPlanesRef.current?.enabled
+                ? sectionClippingPlanesRef.current
+                : undefined;
+          if (activeSec && "clippingPlanes" in model) {
+            model.clippingPlanes = activeSec;
+          }
           realityCapturePrimitiveRef.current = { kind: "glb", key: sourceKey, primitive: model };
           viewer.scene.requestRender();
         }
@@ -2978,16 +3897,23 @@ export default function CesiumView({
       }
     }
 
-    // 3. World Map Terrain & Photorealistic 3D Tileset LOD
+    // 3. World Map Terrain & Photorealistic 3D Tileset LOD (synchronized with ViewportLodSlice renderResolution)
     const lod = terrainLodSettings(graphicsQuality, hardwareRef.current);
+    const resolutionSse = CESIUM_SSE_BY_RESOLUTION[renderResolution] ?? lod.globeMaxScreenSpaceError;
+    const effectiveGlobeSse = Math.max(lod.globeMaxScreenSpaceError, resolutionSse);
+    const effectiveTilesSse = Math.max(lod.tilesetMaxScreenSpaceError, resolutionSse);
     if (viewer.scene.globe) {
-      viewer.scene.globe.maximumScreenSpaceError = lod.globeMaxScreenSpaceError;
+      viewer.scene.globe.maximumScreenSpaceError = effectiveGlobeSse;
       viewer.scene.globe.tileCacheSize = lod.globeTileCacheSize;
     }
-    applyPhotorealisticTilesQuality(photorealisticTilesRef.current, lod.tilesetMaxScreenSpaceError);
+    applyPhotorealisticTilesQuality(photorealisticTilesRef.current, effectiveTilesSse);
+    useProjectStore.getState().setLodMetrics({
+      activeEngine: "cesium",
+      lodTierLabel: LOD_TIER_LABEL_BY_RESOLUTION[renderResolution],
+    });
 
     viewer.scene.requestRender();
-  }, [loaded, graphicsQuality, hardwareProfile, ssaoEnabled, realityCapture.enabled]);
+  }, [loaded, graphicsQuality, hardwareProfile, ssaoEnabled, realityCapture.enabled, renderResolution]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -3617,9 +4543,15 @@ export default function CesiumView({
 
     return () => {
       cancelled = true;
+      destroyModel(modelsRef.current.main);
+      destroyModel(modelsRef.current.excav);
+      modelsRef.current = { main: null, excav: null };
     };
   }, [
     loaded,
+    projectId,
+    effectiveScenarioId,
+    modelRevisionId,
     modelUrl,
     excavationUrl,
     centerLng,
@@ -3750,9 +4682,12 @@ export default function CesiumView({
   }, [loaded, scene3dLayers, visibility, layers.projectModel, layers.excavation, layers.tiles3d, useModelLayers, designMeshCatalog, designMeshVisibility, disableVendor3DTiles]);
 
   // Camera home
-  const autoFitDocument = localSandbox || editor || !editableModel ? null : `${editableModel.project_id}:${editableModel.scenario_id}`;
+  const hasActiveProposalRef = useRef(false);
+  hasActiveProposalRef.current = Boolean(editor?.platformPreview?.proposal || editor?.platformPreview?.specialist);
+  const autoFitDocument = localSandbox || editor || !editableModel ? null : `${editableModel.project_id}:${effectiveScenarioId ?? editableModel.scenario_id}:${modelRevisionId ?? "none"}`;
   useEffect(() => {
     if (!loaded) return;
+    if (hasActiveProposalRef.current) return;
     if ((localSandbox || modelViewRef.current || analysisOverlayActive.current) && sandboxFitRequest.current === fitRequest) return;
     sandboxFitRequest.current = fitRequest;
     fitCurrentView();
@@ -4138,36 +5073,148 @@ export default function CesiumView({
     handlerRef.current = null;
 
     const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
-    const pickSelection = (position: {x:number;y:number}) => {
-      const first = viewer.scene.pick(position);
-      if (String(first?.id?.id ?? "").startsWith("transform:")) return first;
+    let baseComponentsById: Map<string, EditableModelComponent> | null = null;
+    let baseComponentsDoc: EditableModelDocument | null = null;
+    const getBaseComponentsById = () => {
+      const doc = sandboxRenderedDocRef.current ?? editableModel ?? null;
+      if (!baseComponentsById || baseComponentsDoc !== doc) {
+        baseComponentsDoc = doc;
+        baseComponentsById = new Map<string, EditableModelComponent>();
+        for (const c of doc?.components ?? []) {
+          baseComponentsById.set(c.id, c);
+        }
+      }
+      return baseComponentsById;
+    };
+    const resolveSelectionMeta = (payload: CesiumPickPayload) => {
+      const base = getBaseComponentsById().get(payload.editableComponentId);
+      if (base) return base;
+      const doc = sandboxRenderedDocRef.current ?? editableModel;
+      const typeDef = payload.typeId ? doc?.type_definitions?.[payload.typeId] : undefined;
+      const override = doc?.overrides?.[payload.occurrenceId];
+      if (!typeDef && !override) return undefined;
+      return {
+        id: payload.editableComponentId,
+        name: typeDef?.name ?? payload.editableComponentId,
+        category: typeDef?.category ?? "column",
+        layer_group: typeDef?.layer_group,
+        material_family: typeDef?.material_family,
+        structural_tier: typeDef?.structural_tier,
+        visible: override?.visible !== false,
+        locked: Boolean(override?.locked),
+        occurrence_id: payload.occurrenceId,
+        pattern_id: payload.patternId ?? undefined,
+        type_id: payload.typeId ?? undefined,
+        zone_id: payload.zoneId ?? undefined,
+        assembly_id: payload.assemblyId ?? undefined,
+        host_component_id: payload.hostComponentId ?? undefined,
+      };
+    };
+    const isVisibleEditable = (componentId: string, storeState = useProjectStore.getState()) => {
+      if (Object.prototype.hasOwnProperty.call(storeState.componentVisibilityOverrides, componentId)) {
+        return Boolean(storeState.componentVisibilityOverrides[componentId]);
+      }
+      if (storeState.hiddenComponentIds.includes(componentId)) {
+        return false;
+      }
+      const c = getBaseComponentsById().get(componentId);
+      if (c) {
+        return c.visible !== false && isComponentVisibleInUnifiedLayers(c, storeState.scene3dLayers);
+      }
+      const doc = sandboxRenderedDocRef.current ?? editableModel;
+      if (doc?.overrides?.[componentId]?.visible === false) {
+        return false;
+      }
+      return Boolean(sandboxPickIndexRef.current);
+    };
+    const pickSelection = (position: {x:number;y:number}, allowGpuPick = true) => {
       const storeState = useProjectStore.getState();
-      const visibleEditableHit = viewer.scene.drillPick(position, 12).find((hit: { id?: import("cesium").Entity }) => {
-        const id = hit.id?.properties?.getValue?.(Cesium.JulianDate.now())?.editableComponentId;
-        return editableModel?.components.some(c => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds));
+      const hasSectionCut =
+        Boolean(storeState.sectionClipLine?.active) ||
+        (storeState.namedSectionPlanes?.some((s) => s.active) ?? false) ||
+        effectiveClipRef.current.mode !== "off";
+      const canUseCpuPick =
+        Boolean(sandboxPickIndexRef.current) &&
+        !hasSectionCut &&
+        !analysisOverlayActive.current &&
+        (!editor?.tool || editor.tool === "select" || selectedComponentIdsRef.current.length === 0);
+      if (canUseCpuPick && sandboxPickIndexRef.current) {
+        const ray = viewer.camera.getPickRay(new Cesium.Cartesian2(position.x, position.y));
+        const cpuHit = ray
+          ? pickSandboxRay(
+              Cesium,
+              ray,
+              sandboxPickIndexRef.current,
+              (componentId) => isVisibleEditable(componentId, storeState),
+            )
+          : null;
+        if (cpuHit) {
+          return { id: cpuHit.payload, primitive: cpuHit.primitive };
+        }
+        if (!allowGpuPick || sandboxPickIndexRef.current.count > 500) return undefined;
+      }
+      if (!allowGpuPick) return undefined;
+      const first = viewer.scene.pick(position);
+      if (!first) return undefined;
+      if (String(first?.id?.id ?? "").startsWith("transform:")) return first;
+      const now = Cesium.JulianDate.now();
+      const firstPayload = extractCesiumPickPayload(first?.id, now, pickMetadataRef.current);
+      if (firstPayload) {
+        if (isVisibleEditable(firstPayload.editableComponentId, storeState)) return first;
+      }
+      const visibleEditableHit = viewer.scene.drillPick(position, 8).find((hit: { id?: unknown }) => {
+        const payload = extractCesiumPickPayload(hit.id, now, pickMetadataRef.current);
+        return payload ? isVisibleEditable(payload.editableComponentId, storeState) : false;
       });
       if (visibleEditableHit) return visibleEditableHit;
-      const firstEditableId = first?.id?.properties?.getValue?.(Cesium.JulianDate.now())?.editableComponentId;
-      if (firstEditableId) {
-        const firstVisible = editableModel?.components.some(
-          c => c.id === firstEditableId && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds),
-        );
-        return firstVisible ? first : undefined;
-      }
-      return first;
+      return firstPayload ? undefined : first;
     };
     const handleSelection = (click: { position: { x: number; y: number } }) => {
-      if(scene3dMeasureTool==='none'){
+      if(scene3dMeasureTool==='none' && foundationMarkersRef.current.length > 0){
         const label=foundationMarkersRef.current.find(marker=>{
           const point=Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene,marker.position);if(marker.box)return click.position.x>=marker.box.x&&click.position.x<=marker.box.x+marker.box.width&&click.position.y>=marker.box.y&&click.position.y<=marker.box.y+marker.box.height;if(!point)return false;
           const lines=marker.name.split('\n'),halfWidth=Math.max(...lines.map(line=>line.length))*3.4+8,halfHeight=lines.length*6.5+5;
           return Math.abs(click.position.x-point.x-12)<=halfWidth&&Math.abs(click.position.y-point.y-14)<=halfHeight;
         });
-        const check=label?.key??viewer.scene.drillPick(click.position,20).map((hit:{id?:import('cesium').Entity})=>hit.id?.properties?.getValue?.(viewer.clock.currentTime)).filter(Boolean).sort((a:{engineeringPickPriority?:number},b:{engineeringPickPriority?:number})=>(b.engineeringPickPriority??0)-(a.engineeringPickPriority??0)).map((p:{foundationCheckKey?:string})=>p.foundationCheckKey).find(Boolean);
-        if(check){viewer.canvas.setAttribute('data-foundation-last-inspected',String(check));window.dispatchEvent(new CustomEvent('geoai:foundation-inspect',{detail:{key:String(check)}}));return;}
+        if(label?.key){viewer.canvas.setAttribute('data-foundation-last-inspected',String(label.key));window.dispatchEvent(new CustomEvent('geoai:foundation-inspect',{detail:{key:String(label.key)}}));return;}
       }
 
       const hit = scene3dMeasureTool !== "none" ? viewer.scene.pick(click.position, 1, 1) : pickSelection(click.position);
+      if (
+        scene3dMeasureTool === "none" &&
+        (foundationInspectionRef.current ||
+          analysisOverlayActive.current ||
+          (dataSourcesRef.current.get("elastic-results")?.entities.values.length ?? 0) > 0)
+      ) {
+        const hitProps = hit?.id?.properties?.getValue?.(viewer.clock.currentTime) as
+          | { foundationCheckKey?: string }
+          | undefined;
+        const check =
+          hitProps?.foundationCheckKey ??
+          (hit
+            ? viewer.scene
+                .drillPick(click.position, 12)
+                .map((h: { id?: import("cesium").Entity }) =>
+                  h.id?.properties?.getValue?.(viewer.clock.currentTime),
+                )
+                .filter(Boolean)
+                .sort(
+                  (
+                    a: { engineeringPickPriority?: number },
+                    b: { engineeringPickPriority?: number },
+                  ) => (b.engineeringPickPriority ?? 0) - (a.engineeringPickPriority ?? 0),
+                )
+                .map((p: { foundationCheckKey?: string }) => p.foundationCheckKey)
+                .find(Boolean)
+            : undefined);
+        if (check) {
+          viewer.canvas.setAttribute("data-foundation-last-inspected", String(check));
+          window.dispatchEvent(
+            new CustomEvent("geoai:foundation-inspect", { detail: { key: String(check) } }),
+          );
+          return;
+        }
+      }
       const isMeasurementMark = (item: typeof hit) => typeof item?.id?.id === "string" && item.id.id.startsWith("measurement-");
       const picked = isMeasurementMark(hit) ? viewer.scene.drillPick(click.position, 8, 1, 1).find((item: typeof hit) => !isMeasurementMark(item)) : hit;
       if (String(picked?.id?.id ?? "").startsWith("transform:")) return;
@@ -4274,7 +5321,7 @@ export default function CesiumView({
         });
         return;
       }
-      if (!picked?.id && selectedComponentIds.length && boundary?.type === "Polygon" && scene3dLayers.construction) {
+      if (!picked?.id && selectedComponentIdsRef.current.length && boundary?.type === "Polygon" && scene3dLayers.construction) {
         // Terrain-clamped context can be absent from the GPU pick buffer at
         // close zoom. Keep object selection when the ground click is in the site.
         const ray = viewer.camera.getPickRay(click.position);
@@ -4294,20 +5341,48 @@ export default function CesiumView({
       if (!picked?.id) {
         viewer.selectedEntity = undefined;
         onSelectComponentRef.current?.(null);
+        store.clearSelection();
         store.setSelectedObject3d(null);
         return;
       }
 
-      const entity = picked.id;
-      const props = entity.properties?.getValue?.(Cesium.JulianDate.now()) ?? {};
-      if (props.editableComponentId) {
-        if (!editableModel?.components.some(c => c.id === props.editableComponentId && isComponentDisplayVisible(c, store.componentVisibilityOverrides, store.hiddenComponentIds))) return;
+      const pickPayload = extractCesiumPickPayload(picked.id, Cesium.JulianDate.now(), pickMetadataRef.current);
+      if (pickPayload) {
+        if (!isVisibleEditable(pickPayload.editableComponentId, store)) return;
+        const comp = resolveSelectionMeta(pickPayload);
+        const targetId = pickPayload.occurrenceId || pickPayload.editableComponentId;
         store.setSelectedObject3d(null);
-        onSelectComponentRef.current?.(String(props.editableComponentId));
-        viewer.selectedEntity = entity;
+        store.setSelection({
+          selectedIds: [targetId],
+          activeInstance: {
+            id: pickPayload.editableComponentId,
+            occurrenceId: pickPayload.occurrenceId,
+            patternId: pickPayload.patternId,
+            typeId: pickPayload.typeId,
+            zoneId: pickPayload.zoneId,
+            assemblyId: pickPayload.assemblyId,
+            hostComponentId: pickPayload.hostComponentId,
+            locked: Boolean(comp?.locked || store.lockedExceptionIds.includes(pickPayload.occurrenceId)),
+          },
+          hierarchyPath: buildSelectionHierarchyPath(
+            comp ?? {
+              id: pickPayload.editableComponentId,
+              occurrence_id: pickPayload.occurrenceId,
+              zone_id: pickPayload.zoneId ?? undefined,
+              assembly_id: pickPayload.assemblyId ?? undefined,
+              host_component_id: pickPayload.hostComponentId ?? undefined,
+            },
+            store.project?.name || "Site",
+          ),
+          directTargetIds: [targetId],
+        });
+        onSelectComponentRef.current?.(targetId);
+        viewer.selectedEntity = pickPayload.entity;
         return;
       }
-      if (selectedComponentIds.length) return;
+      const entity = picked.id;
+      const props = entity.properties?.getValue?.(Cesium.JulianDate.now()) ?? {};
+      if (selectedComponentIdsRef.current.length) return;
       const layer = (props.layer ?? "buildings") as Scene3DLayerKey;
       store.setSelectedObject3d(
         objectInfoFromFeature(String(entity.id), layer, undefined, {
@@ -4330,23 +5405,56 @@ export default function CesiumView({
     const additivePick = (click: { position: { x: number; y: number } }) => {
       const store = useProjectStore.getState();
       if (store.activeTool !== "select" || store.pendingSave || scene3dMeasureTool !== "none") return;
-      const entity = pickSelection(click.position)?.id;
-      const props = entity?.properties?.getValue?.(Cesium.JulianDate.now()) ?? {};
-      if (props.editableComponentId && editableModel?.components.some(c => c.id === props.editableComponentId && isComponentDisplayVisible(c, store.componentVisibilityOverrides, store.hiddenComponentIds))) { store.setSelectedObject3d(null); onSelectComponentRef.current?.(String(props.editableComponentId), true); }
+      const pickedItem = pickSelection(click.position);
+      const pickPayload = extractCesiumPickPayload(pickedItem?.id, Cesium.JulianDate.now(), pickMetadataRef.current);
+      if (pickPayload && isVisibleEditable(pickPayload.editableComponentId, store)) {
+        const comp = resolveSelectionMeta(pickPayload);
+        const targetId = pickPayload.occurrenceId || pickPayload.editableComponentId;
+        const nextIds = store.selectedIds.includes(targetId)
+          ? store.selectedIds.filter((id) => id !== targetId)
+          : [...store.selectedIds, targetId];
+        store.setSelectedObject3d(null);
+        store.setSelection({
+          selectedIds: nextIds,
+          activeInstance: {
+            id: pickPayload.editableComponentId,
+            occurrenceId: pickPayload.occurrenceId,
+            patternId: pickPayload.patternId,
+            typeId: pickPayload.typeId,
+            zoneId: pickPayload.zoneId,
+            assemblyId: pickPayload.assemblyId,
+            hostComponentId: pickPayload.hostComponentId,
+            locked: Boolean(comp?.locked || store.lockedExceptionIds.includes(pickPayload.occurrenceId)),
+          },
+          hierarchyPath: buildSelectionHierarchyPath(
+            comp ?? { id: pickPayload.editableComponentId, occurrence_id: pickPayload.occurrenceId },
+            store.project?.name || "Site",
+          ),
+          directTargetIds: nextIds,
+        });
+        onSelectComponentRef.current?.(targetId, true);
+      }
     };
     handler.setInputAction(additivePick, Cesium.ScreenSpaceEventType.LEFT_CLICK, Cesium.KeyboardEventModifier.SHIFT);
     handler.setInputAction(additivePick, Cesium.ScreenSpaceEventType.LEFT_CLICK, Cesium.KeyboardEventModifier.CTRL);
 
-    let hover: { primitive: import("cesium").Primitive; entity: import("cesium").Entity; color: Uint8Array } | null = null;
+    let hover: { primitive: import("cesium").Primitive; pickedId: unknown; color: Uint8Array } | null = null;
     const clearHover = () => {
       if (hover && !hover.primitive.isDestroyed()) {
-        try { hover.primitive.getGeometryInstanceAttributes(hover.entity).color = hover.color; } catch { /* disposed with model rebuild */ }
+        try { hover.primitive.getGeometryInstanceAttributes(hover.pickedId).color = hover.color; } catch { /* disposed with model rebuild */ }
       }
       hover = null;
     };
+    let lastHoveredLabel: string | null = null;
+    const setHoveredLabelIfChanged = (next: string | null) => {
+      if (next !== lastHoveredLabel) {
+        lastHoveredLabel = next;
+        setHoveredName(next);
+      }
+    };
     const hoverCanvas = viewer.canvas;
     const leaveHover = () => {
-      clearHover(); setHoveredName(null); delete hoverCanvas.dataset.componentHover;
+      clearHover(); setHoveredLabelIfChanged(null); delete hoverCanvas.dataset.componentHover;
       useProjectStore.getState().setMapCursor(null);
       if (!viewer.isDestroyed()) viewer.scene.requestRender();
     };
@@ -4356,10 +5464,15 @@ export default function CesiumView({
       if (w < 64 || h < 64) return null;
       const cx = w / 2;
       const cy = h / 2;
-      const r1 = viewer.camera.getPickRay(new Cesium.Cartesian2(cx, cy));
-      const r2 = viewer.camera.getPickRay(new Cesium.Cartesian2(cx + 50, cy));
-      const p1 = r1 ? (viewer.scene.globe.pick(r1, viewer.scene) ?? viewer.camera.pickEllipsoid(new Cesium.Cartesian2(cx, cy))) : undefined;
-      const p2 = r2 ? (viewer.scene.globe.pick(r2, viewer.scene) ?? viewer.camera.pickEllipsoid(new Cesium.Cartesian2(cx + 50, cy))) : undefined;
+      const fastEllipsoidOnly = Boolean(sandboxPickIndexRef.current && sandboxPickIndexRef.current.count > 500);
+      const r1 = fastEllipsoidOnly ? null : viewer.camera.getPickRay(new Cesium.Cartesian2(cx, cy));
+      const r2 = fastEllipsoidOnly ? null : viewer.camera.getPickRay(new Cesium.Cartesian2(cx + 50, cy));
+      const p1 = r1
+        ? (viewer.scene.globe.pick(r1, viewer.scene) ?? viewer.camera.pickEllipsoid(new Cesium.Cartesian2(cx, cy)))
+        : viewer.camera.pickEllipsoid(new Cesium.Cartesian2(cx, cy));
+      const p2 = r2
+        ? (viewer.scene.globe.pick(r2, viewer.scene) ?? viewer.camera.pickEllipsoid(new Cesium.Cartesian2(cx + 50, cy)))
+        : viewer.camera.pickEllipsoid(new Cesium.Cartesian2(cx + 50, cy));
       if (p1 && p2) {
         const d = Cesium.Cartesian3.distance(p1, p2) / 50;
         if (Number.isFinite(d) && d > 0) return d;
@@ -4375,6 +5488,15 @@ export default function CesiumView({
       if (mpp === null) return;
       const store = useProjectStore.getState();
       const prev = store.mapCursor;
+      const camDistanceM = sandboxBounds.current?.center
+        ? Cesium.Cartesian3.distance(viewer.camera.positionWC, sandboxBounds.current.center)
+        : viewer.camera.positionCartographic?.height ?? 0;
+      if (Number.isFinite(camDistanceM) && camDistanceM >= 0) {
+        store.setLodMetrics({
+          activeEngine: "cesium",
+          activeCameraDistanceM: Number(camDistanceM.toFixed(1)),
+        });
+      }
       store.setMapCursor({
         lngLat: prev?.lngLat ?? null,
         elevationM: prev?.elevationM ?? null,
@@ -4387,59 +5509,84 @@ export default function CesiumView({
     const removeScaleListener = viewer.camera.changed.addEventListener(updateCameraScale);
     updateCameraScale();
     hoverCanvas.addEventListener("pointerleave", leaveHover);
+    let lastCursorSyncMs = 0;
     handler.setInputAction((move: { endPosition: { x: number; y: number } }) => {
       const store = useProjectStore.getState();
-      const ray = viewer.camera.getPickRay(new Cesium.Cartesian2(move.endPosition.x, move.endPosition.y));
-      const cartesian = ray ? viewer.scene.globe.pick(ray, viewer.scene) : undefined;
-      if (cartesian) {
-        const carto = Cesium.Cartographic.fromCartesian(cartesian);
-        const lng = Cesium.Math.toDegrees(carto.longitude);
-        const lat = Cesium.Math.toDegrees(carto.latitude);
-        const globeHeight = viewer.scene.globe.getHeight(carto);
-        const elev = typeof globeHeight === "number" && Number.isFinite(globeHeight) ? globeHeight : carto.height;
-        const headingDeg = Cesium.Math.toDegrees(viewer.camera.heading);
-        const mpp = computeCenterMetersPerPixel();
-        const prev = store.mapCursor;
-        store.setMapCursor({
-          lngLat: [lng, lat],
-          elevationM: Number.isFinite(elev) ? elev : null,
-          metersPerPixel: mpp ?? prev?.metersPerPixel ?? null,
-          zoom: prev?.zoom ?? 0,
-          bearing: Number.isFinite(headingDeg) ? headingDeg : 0,
-          scaleLabel: prev?.scaleLabel ?? "",
-        });
+      const isLargePickScene = Boolean(sandboxPickIndexRef.current && sandboxPickIndexRef.current.count > 500);
+      const nowMs = performance.now();
+      if (!isLargePickScene || nowMs - lastCursorSyncMs >= 100) {
+        lastCursorSyncMs = nowMs;
+        const cartesian = isLargePickScene
+          ? viewer.camera.pickEllipsoid(new Cesium.Cartesian2(move.endPosition.x, move.endPosition.y))
+          : (() => {
+              const ray = viewer.camera.getPickRay(new Cesium.Cartesian2(move.endPosition.x, move.endPosition.y));
+              return ray ? viewer.scene.globe.pick(ray, viewer.scene) : undefined;
+            })();
+        if (cartesian) {
+          const carto = Cesium.Cartographic.fromCartesian(cartesian);
+          const lng = Cesium.Math.toDegrees(carto.longitude);
+          const lat = Cesium.Math.toDegrees(carto.latitude);
+          const globeHeight = isLargePickScene ? undefined : viewer.scene.globe.getHeight(carto);
+          const elev = typeof globeHeight === "number" && Number.isFinite(globeHeight) ? globeHeight : carto.height;
+          const headingDeg = Cesium.Math.toDegrees(viewer.camera.heading);
+          const mpp = computeCenterMetersPerPixel();
+          const prev = store.mapCursor;
+          store.setMapCursor({
+            lngLat: [lng, lat],
+            elevationM: Number.isFinite(elev) ? elev : null,
+            metersPerPixel: mpp ?? prev?.metersPerPixel ?? null,
+            zoom: prev?.zoom ?? 0,
+            bearing: Number.isFinite(headingDeg) ? headingDeg : 0,
+            scaleLabel: prev?.scaleLabel ?? "",
+          });
+        }
       }
       if (viewer.canvas.dataset.mouseOwner || viewer.canvas.dataset.navigationMode && viewer.canvas.dataset.navigationMode !== "select") {
-        clearHover(); setHoveredName(null); delete hoverCanvas.dataset.componentHover; return;
+        clearHover(); setHoveredLabelIfChanged(null); delete hoverCanvas.dataset.componentHover; return;
       }
       if (store.activeTool !== "select" || scene3dMeasureTool !== "none" || editor?.tool !== "select") return;
       const viewport = containerRef.current?.parentElement;
       viewport?.style.setProperty("--workspace-hover-x", `${move.endPosition.x}px`);
       viewport?.style.setProperty("--workspace-hover-y", `${move.endPosition.y}px`);
-      const picked = pickSelection(move.endPosition);
-      const id = picked?.id?.properties?.getValue?.(Cesium.JulianDate.now())?.editableComponentId;
-      if (hover && hover.entity === picked?.id) return;
+      const picked = pickSelection(move.endPosition, false);
+      const hoverPayload = extractCesiumPickPayload(picked?.id, Cesium.JulianDate.now(), pickMetadataRef.current);
+      const id = hoverPayload?.editableComponentId;
+      if (hover && hover.pickedId === picked?.id) return;
+      const hadHover = Boolean(hover);
       clearHover();
       const hoverStoreState = useProjectStore.getState();
-      const component = editableModel?.components.find(
-        c => c.id === id && isComponentDisplayVisible(c, hoverStoreState.componentVisibilityOverrides, hoverStoreState.hiddenComponentIds),
-      );
-      setHoveredName(component ? componentDisplayName(component) : null);
+      const candidateComp = hoverPayload ? resolveSelectionMeta(hoverPayload) : undefined;
+      const component =
+        id && candidateComp && isVisibleEditable(id, hoverStoreState)
+          ? candidateComp
+          : undefined;
+      setHoveredLabelIfChanged(component ? componentDisplayName(component as EditableModelComponent) : null);
       if (component) hoverCanvas.dataset.componentHover = "true";
       else delete hoverCanvas.dataset.componentHover;
-      if (component && picked.primitive?.getGeometryInstanceAttributes) {
+      let mutatedAppearance = false;
+      if (
+        component &&
+        picked?.primitive?.getGeometryInstanceAttributes &&
+        !(picked.primitive as { _struvoMergedChunk?: boolean })._struvoMergedChunk
+      ) {
         try {
           const attrs = picked.primitive.getGeometryInstanceAttributes(picked.id);
-          hover = { primitive: picked.primitive, entity: picked.id, color: new Uint8Array(attrs.color) };
+          hover = { primitive: picked.primitive, pickedId: picked.id, color: new Uint8Array(attrs.color) };
           const tint = Cesium.Color.fromBytes(hover.color[0], hover.color[1], hover.color[2], hover.color[3]);
           const highlight = Cesium.Color.fromCssColorString("#83e6d8").withAlpha(tint.alpha);
           attrs.color = Cesium.ColorGeometryInstanceAttribute.toValue(Cesium.Color.lerp(tint, highlight, 0.24, new Cesium.Color()));
+          mutatedAppearance = true;
         } catch { /* overlays use entity highlighting instead */ }
       }
-      viewer.scene.requestRender();
+      if (hadHover || mutatedAppearance) {
+        viewer.scene.requestRender();
+      }
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
     handlerRef.current = handler;
     return () => {
+      baseComponentsById?.clear();
+      baseComponentsById = null;
+      baseComponentsDoc = null;
       removeScaleListener();
       hoverCanvas.removeEventListener("pointerleave", leaveHover);
       clearHover(); if (!viewer.isDestroyed()) delete hoverCanvas.dataset.componentHover;
@@ -4449,7 +5596,7 @@ export default function CesiumView({
       measurementRequest.current++;
       destroyInputHandler(handler);
     };
-  }, [loaded, scene3dMeasureTool, alignment, boundary, scene3dLayers.construction, projectTerrain, projectId, terrainEpoch, editableModel, acceptedPlacement, selectedComponentIds, editor?.tool, editor?.comparison, editor?.platformPreview, componentPreview, centerLat, centerLng, displayElevation, localSandbox]);
+  }, [loaded, scene3dMeasureTool, alignment, boundary, scene3dLayers.construction, projectTerrain, projectId, terrainEpoch, editableModel, acceptedPlacement, editor?.tool, editor?.comparison, editor?.platformPreview, componentPreview, centerLat, centerLng, displayElevation, localSandbox]);
 
   useEffect(() => {
     resetMeasurement();
@@ -4583,7 +5730,7 @@ export default function CesiumView({
       <div
         role="application"
         aria-label="Viewport snipping overlay"
-        className="absolute inset-0 z-[110] cursor-crosshair bg-black/20 select-none"
+        className="absolute inset-0 z-[110] cursor-crosshair bg-foreground/10 select-none"
         onPointerDown={e => {
           const r = e.currentTarget.getBoundingClientRect();
           const pt = { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -4643,7 +5790,7 @@ export default function CesiumView({
         </button>
       );
       return dockRightContainer ? createPortal(fsButton, dockRightContainer) : <div className="pointer-events-auto absolute bottom-2.5 right-2.5 z-30">{fsButton}</div>;
-    })()}{componentPreview && <p role="status" className="absolute left-28 bottom-20 z-30 rounded-xl border border-sky-400/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Edit preview · not applied · use Apply or Cancel in Inspect</p>}{editor?.platformPreview && !editor.platformPreview.proposal && <div role="status" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{editor.platformPreview.label ?? "Platform preview"} · conceptual / unverified <button className="ml-3 text-primary underline" onClick={()=>editor.setPlatformPreview(null)}>Cancel preview</button></div>}{acceptedPlacement?.status === "REVIEW_REQUIRED" && acceptedPlacement.elevation === null && previewHeight !== null && <p role="status" className="pointer-events-none absolute bottom-12 right-3 z-20 rounded border border-white/10 bg-background/90 px-2 py-1 text-[10px] text-muted-foreground">Context-ground preview · elevation unvalidated</p>}{cadMeshError && <p role="alert" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{cadMeshError}</p>}{scene3dMeasureTool !== "none" && measurementReadout && <MeasurementResult readout={measurementReadout} mode={scene3dMeasureTool} unit={measureUnit} onClear={resetMeasurement} onFinish={() => { const points = measurementSamples.current; if (points.length < 3 || measurementAreaError(points)) return; measurementFinished.current = true; useProjectStore.getState().setScene3dMeasureReadout({ points: [...points], status: "complete" }); }} />}{transformReadout && <p role="status" style={transformPointer ? {left:Math.min(transformPointer.x,viewerRef.current?.canvas.clientWidth-330),top:Math.min(transformPointer.y,viewerRef.current?.canvas.clientHeight-60)} : {bottom:64,left:64}} className="workspace-viewport-readout pointer-events-none absolute z-40 max-w-[300px] whitespace-pre-line px-3 py-2 font-mono text-xs">{transformReadout}</p>}{loaded && <SunStudyControls key={placementProjectId ?? "local"} viewer={viewerRef.current} Cesium={cesiumRef.current} longitude={centerLng} latitude={centerLat} projectId={localSandbox ? undefined : placementProjectId} buildingsAvailable={photorealisticTilesOn && buildingStatus === "READY" || scene3dLayers.buildings && buildingFeatures.length > 0} terrainAvailable={terrainReady} modelView={modelView} />}<div ref={containerRef} style={{ position: "absolute", inset: 0 }} />{!localSandbox && editableModel && <EngineeringEvidencePanel key={`${editableModel.project_id}:${modelRevisionId ?? "unsaved"}`} projectId={editableModel.project_id} revisionId={modelRevisionId} origin={editableModel.origin} onPlacement={setAcceptedPlacement} />}{buildingStatus && photorealisticTilesOn && buildingStatus !== "READY" && <p role="alert" className="absolute left-16 top-24 rounded-xl border border-white/15 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">Context buildings unavailable: {buildingStatus === "MISSING_TOKEN" ? "configure world data" : "provider could not load"}</p>}{localSandbox && loaded && layers.terrain && <details className="workspace-terrain-status absolute left-16 top-14 z-20 max-w-[330px] rounded-xl border border-white/15 bg-background/95 text-[10px] shadow-lg"><summary role="status" className="cursor-pointer px-3 py-2 text-muted-foreground">{terrainStatus}</summary><div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs leading-relaxed text-muted-foreground"><p>{terrainDetail}</p><p>Elevation scale: {terrainExaggeration}× · source resolution: not reported</p><button className="text-primary underline" onClick={() => setTerrainRetry((n) => n + 1)}>Reload elevation</button><a href="/settings/api-keys" className="block text-primary underline">World data connection</a></div></details>}{localSandbox && loaded && <p className="pointer-events-none absolute left-3 top-3 rounded-sm border border-white/10 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground">Origin {centerLat.toFixed(6)}, {centerLng.toFixed(6)}{!sandboxHasImagery && " · Loading map imagery…"}</p>}{imageryError && <p role="alert" className="absolute left-3 top-12 rounded-sm border border-amber-400/30 bg-background/95 px-3 py-2 text-xs text-amber-200">{imageryError}</p>}{inspectedIfcElement && realityCapture.enabled && <div role="status" aria-label="IFC Element Inspector" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-64 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{inspectedIfcElement.ifcType}</span><button type="button" onClick={() => setInspectedIfcElement(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedIfcElement.name}</div><div className="font-mono text-[10px] text-muted-foreground">{inspectedIfcElement.globalId}</div>{Object.keys(inspectedIfcElement.properties).length > 0 && <div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5 text-[10px]">{Object.entries(inspectedIfcElement.properties).slice(0, 5).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><span className="text-muted-foreground">{k}</span><span className="font-mono text-foreground">{String(v)}</span></div>)}</div>}</div>}{spatialHazardsEnabled && <div role="status" aria-label="Spatial Hazard Legend" className="pointer-events-auto absolute bottom-16 right-14 z-30 rounded-xl border border-border bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md space-y-1 dark:bg-[#25272B]/95"><div className="font-semibold text-foreground">Terrain Hazard Zones</div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-rose-600" /><span>Critical Conflict / Clash</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-amber-500" /><span>Steep Slope / Clearance</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-cyan-500" /><span>Catchment / Waterway Buffer</span></div></div>}{inspectedHazard && spatialHazardsEnabled && <div role="status" aria-label="Hazard Zone Callout" className="pointer-events-auto absolute bottom-36 right-14 z-40 w-72 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 dark:text-[#FCA5A5]">{inspectedHazard.rule_or_threshold}</span><button type="button" onClick={() => setInspectedHazard(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedHazard.title}</div><div className="text-[10px] text-muted-foreground">{inspectedHazard.station_or_area}</div><p className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted-foreground">{inspectedHazard.mitigation}</p></div>}{simMode === "4d" && progressiveBuildStages && progressiveBuildStages.length > 0 && (() => {
+    })()}{componentPreview && <p role="status" className="absolute left-28 bottom-20 z-30 rounded-xl border border-sky-400/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">Edit preview · not applied · use Apply or Cancel in Inspect</p>}{editor?.platformPreview && !editor.platformPreview.proposal && <div role="status" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-primary/30 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{editor.platformPreview.label ?? "Platform preview"} · conceptual / unverified <button className="ml-3 text-primary underline" onClick={()=>editor.setPlatformPreview(null)}>Cancel preview</button></div>}{acceptedPlacement?.status === "REVIEW_REQUIRED" && acceptedPlacement.elevation === null && previewHeight !== null && <p role="status" className="pointer-events-none absolute bottom-12 right-3 z-20 rounded border border-white/10 bg-background/90 px-2 py-1 text-[10px] text-muted-foreground">Context-ground preview · elevation unvalidated</p>}{cadMeshError && <p role="alert" className="absolute left-28 top-16 z-30 max-w-xs rounded-xl border border-destructive/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur-md">{cadMeshError}</p>}{scene3dMeasureTool !== "none" && measurementReadout && <MeasurementResult readout={measurementReadout} mode={scene3dMeasureTool} unit={measureUnit} onClear={resetMeasurement} onFinish={() => { const points = measurementSamples.current; if (points.length < 3 || measurementAreaError(points)) return; measurementFinished.current = true; useProjectStore.getState().setScene3dMeasureReadout({ points: [...points], status: "complete" }); }} />}{transformReadout && <p role="status" style={transformPointer ? {left:Math.min(transformPointer.x,viewerRef.current?.canvas.clientWidth-330),top:Math.min(transformPointer.y,viewerRef.current?.canvas.clientHeight-60)} : {bottom:64,left:64}} className="workspace-viewport-readout pointer-events-none absolute z-40 max-w-[300px] whitespace-pre-line px-3 py-2 font-mono text-xs">{transformReadout}</p>}{loaded && <SunStudyControls key={placementProjectId ?? "local"} viewer={viewerRef.current} Cesium={cesiumRef.current} longitude={centerLng} latitude={centerLat} projectId={localSandbox ? undefined : placementProjectId} buildingsAvailable={photorealisticTilesOn && buildingStatus === "READY" || scene3dLayers.buildings && buildingFeatures.length > 0} terrainAvailable={terrainReady} modelView={modelView} />}<div ref={containerRef} style={{ position: "absolute", inset: 0 }} />{!localSandbox && editableModel && <EngineeringEvidencePanel key={`${editableModel.project_id}:${effectiveScenarioId ?? editableModel.scenario_id}:${modelRevisionId ?? "unsaved"}`} projectId={editableModel.project_id} revisionId={modelRevisionId} origin={editableModel.origin} onPlacement={setAcceptedPlacement} />}{buildingStatus && photorealisticTilesOn && buildingStatus !== "READY" && <p role="alert" className="absolute left-16 top-24 rounded-xl border border-white/15 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground shadow-lg backdrop-blur-xl">Context buildings unavailable: {buildingStatus === "MISSING_TOKEN" ? "configure world data" : "provider could not load"}</p>}{localSandbox && loaded && layers.terrain && <details className="workspace-terrain-status absolute left-16 top-14 z-20 max-w-[330px] rounded-xl border border-white/15 bg-background/95 text-[10px] shadow-lg"><summary role="status" className="cursor-pointer px-3 py-2 text-muted-foreground">{terrainStatus}</summary><div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs leading-relaxed text-muted-foreground"><p>{terrainDetail}</p><p>Elevation scale: {terrainExaggeration}× · source resolution: not reported</p><button className="text-primary underline" onClick={() => setTerrainRetry((n) => n + 1)}>Reload elevation</button><a href="/settings/api-keys" className="block text-primary underline">World data connection</a></div></details>}{localSandbox && loaded && <p className="pointer-events-none absolute left-3 top-3 rounded-sm border border-white/10 bg-background/90 px-3 py-2 text-[10px] text-muted-foreground">Origin {centerLat.toFixed(6)}, {centerLng.toFixed(6)}{!sandboxHasImagery && " · Loading map imagery…"}</p>}{imageryError && <p role="alert" className="absolute left-3 top-12 rounded-sm border border-amber-400/30 bg-background/95 px-3 py-2 text-xs text-amber-200">{imageryError}</p>}{inspectedIfcElement && realityCapture.enabled && <div role="status" aria-label="IFC Element Inspector" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-64 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">{inspectedIfcElement.ifcType}</span><button type="button" onClick={() => setInspectedIfcElement(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedIfcElement.name}</div><div className="font-mono text-[10px] text-muted-foreground">{inspectedIfcElement.globalId}</div>{Object.keys(inspectedIfcElement.properties).length > 0 && <div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5 text-[10px]">{Object.entries(inspectedIfcElement.properties).slice(0, 5).map(([k, v]) => <div key={k} className="flex justify-between gap-2"><span className="text-muted-foreground">{k}</span><span className="font-mono text-foreground">{String(v)}</span></div>)}</div>}</div>}{spatialHazardsEnabled && <div role="status" aria-label="Spatial Hazard Legend" className="pointer-events-auto absolute bottom-16 right-14 z-30 rounded-xl border border-border bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md space-y-1 dark:bg-[#25272B]/95"><div className="font-semibold text-foreground">Terrain Hazard Zones</div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-rose-600" /><span>Critical Conflict / Clash</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-amber-500" /><span>Steep Slope / Clearance</span></div><div className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-full bg-cyan-500" /><span>Catchment / Waterway Buffer</span></div></div>}{inspectedHazard && spatialHazardsEnabled && <div role="status" aria-label="Hazard Zone Callout" className="pointer-events-auto absolute bottom-36 right-14 z-40 w-72 rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95"><div className="mb-1 flex items-center justify-between"><span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 dark:text-[#FCA5A5]">{inspectedHazard.rule_or_threshold}</span><button type="button" onClick={() => setInspectedHazard(null)} className="text-[10px] text-muted-foreground hover:text-foreground">Close</button></div><div className="font-semibold text-foreground">{inspectedHazard.title}</div><div className="text-[10px] text-muted-foreground">{inspectedHazard.station_or_area}</div><p className="mt-1.5 border-t border-border pt-1.5 text-[10px] leading-relaxed text-muted-foreground">{inspectedHazard.mitigation}</p></div>}{simMode === "4d" && progressiveBuildStages && progressiveBuildStages.length > 0 && (() => {
       const currentStage = progressiveBuildStages[constructionPhaseIndex] ?? progressiveBuildStages[progressiveBuildStages.length - 1];
       return (
         <div role="status" aria-label="Layer of development progression" className="pointer-events-auto absolute bottom-16 left-20 z-40 w-80 rounded-xl border border-primary/30 bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95">

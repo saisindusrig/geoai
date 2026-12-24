@@ -30,7 +30,9 @@ from app.db.models import (
     ModelRevision,
     QuantityEstimate,
 )
+from app.domain.routing_errors import UnifiedRoutingError
 from app.domain.universal_blueprint import (
+    BespokeAssemblyPlan,
     PRELIMINARY_ENGINEERING_DISCLAIMER,
     UniversalStructureBlueprint,
 )
@@ -38,6 +40,7 @@ from app.services.design.bim_qa_gate import (
     enforce_pre_save_bim_qa,
     evaluate_pre_save_bim_qa,
 )
+from app.services.design.capability_admission import admit_capability
 from app.services.design.catalog_identity import ensure_component_identity
 from app.services.design.editable_model import (
     calculate_revision_impact,
@@ -82,13 +85,15 @@ class MegaProjectZoneSpec(BaseModel):
 
     zone_id: str = Field(..., min_length=1, max_length=40)
     title: str = Field(..., min_length=2, max_length=160)
-    kind: Literal["master_structure", "universal_blueprint"] = "master_structure"
+    kind: Literal["master_structure", "universal_blueprint", "bespoke_first_principles"] = "master_structure"
     registry_id: str | None = Field(default=None, max_length=40)
     brief_text: str = Field(default="", max_length=1200)
     params: dict[str, Any] = Field(default_factory=dict)
     blueprint: UniversalStructureBlueprint | None = None
+    bespoke_plan: BespokeAssemblyPlan | None = None
     origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     yaw_deg: float = Field(default=0.0, ge=-360.0, le=360.0)
+    fixed_origin: bool = False
     allow_overlap_with_zone_ids: list[str] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode="after")
@@ -98,6 +103,10 @@ class MegaProjectZoneSpec(BaseModel):
                 raise ValueError(f"Zone '{self.zone_id}' origin_m must be finite")
         if self.kind == "universal_blueprint" and self.blueprint is None:
             raise ValueError(f"Zone '{self.zone_id}' (universal_blueprint) requires `blueprint`")
+        if self.kind == "bespoke_first_principles" and self.bespoke_plan is None and not self.brief_text.strip():
+            raise ValueError(
+                f"Zone '{self.zone_id}' (bespoke_first_principles) requires `bespoke_plan` or `brief_text`"
+            )
         if self.kind == "master_structure" and not (self.registry_id or self.brief_text.strip()):
             raise ValueError(
                 f"Zone '{self.zone_id}' (master_structure) requires `registry_id` or `brief_text`"
@@ -143,6 +152,46 @@ def _rotate_xy_and_translate(
     return [round(rx, 4), round(ry, 4), round(rz, 4)]
 
 
+def _rotate_xy_2d_and_translate(
+    pt: list[float] | tuple[float, float],
+    origin_m: tuple[float, float, float],
+    cos_y: float,
+    sin_y: float,
+) -> list[float]:
+    x, y = float(pt[0]), float(pt[1])
+    return [
+        round(x * cos_y - y * sin_y + origin_m[0], 4),
+        round(x * sin_y + y * cos_y + origin_m[1], 4),
+    ]
+
+
+def _rotate_vec_xy(
+    vec: list[float] | tuple[float, float, float],
+    cos_y: float,
+    sin_y: float,
+) -> tuple[float, float, float]:
+    vx, vy, vz = float(vec[0]), float(vec[1]), float(vec[2])
+    return (
+        round(vx * cos_y - vy * sin_y, 6),
+        round(vx * sin_y + vy * cos_y, 6),
+        round(vz, 6),
+    )
+
+
+def _transform_local_xyz(
+    pt: list[float] | tuple[float, float, float],
+    pos: list[float],
+    rot_deg: list[float],
+    scale: list[float],
+) -> tuple[float, float, float]:
+    x, y, z = float(pt[0]) * float(scale[0]), float(pt[1]) * float(scale[1]), float(pt[2]) * float(scale[2])
+    rx, ry, rz = (math.radians(float(v)) for v in rot_deg[:3])
+    x, y = x * math.cos(rz) - y * math.sin(rz), x * math.sin(rz) + y * math.cos(rz)
+    x, z = x * math.cos(ry) + z * math.sin(ry), -x * math.sin(ry) + z * math.cos(ry)
+    y, z = y * math.cos(rx) - z * math.sin(rx), y * math.sin(rx) + z * math.cos(rx)
+    return (x + float(pos[0]), y + float(pos[1]), z + float(pos[2]))
+
+
 def _transform_and_namespace_zone(
     components: list[dict[str, Any]],
     *,
@@ -160,6 +209,11 @@ def _transform_and_namespace_zone(
         raw_id = str(c.get("id") or "")
         if raw_id:
             id_map[raw_id] = f"{prefix}{raw_id}"
+
+    def _ns_assembly_id(raw_asm: Any) -> str | None:
+        if not isinstance(raw_asm, str) or not raw_asm.strip():
+            return None
+        return raw_asm if raw_asm.startswith(prefix) else f"{prefix}{raw_asm}"
 
     out: list[dict[str, Any]] = []
     xs: list[float] = []
@@ -199,64 +253,154 @@ def _transform_and_namespace_zone(
         meta = c.setdefault("metadata", {})
         meta["mega_zone_id"] = zone_id
         meta["mega_zone_title"] = zone_title
-        for ptr_key in ("host_component_id", "parent_id"):
+        for ptr_key in ("host_component_id", "parent_id", "assembly_parent"):
             if isinstance(meta.get(ptr_key), str) and meta[ptr_key] in id_map:
                 meta[ptr_key] = id_map[meta[ptr_key]]
+        if isinstance(meta.get("connected_element_ids"), list):
+            meta["connected_element_ids"] = [
+                id_map.get(str(eid), str(eid)) if isinstance(eid, str) else eid
+                for eid in meta["connected_element_ids"]
+            ]
+        ns_meta_asm = _ns_assembly_id(meta.get("assembly_id"))
+        if ns_meta_asm is not None:
+            meta["assembly_id"] = ns_meta_asm
+        if isinstance(meta.get("assembly_spec"), dict):
+            aspec = meta["assembly_spec"]
+            if isinstance(aspec.get("origin_m"), (list, tuple)) and len(aspec["origin_m"]) >= 3:
+                aspec["origin_m"] = _rotate_xy_and_translate(aspec["origin_m"], origin_m, cos_y, sin_y)
+            if isinstance(aspec.get("rotation_deg"), (list, tuple)) and len(aspec["rotation_deg"]) >= 3:
+                arot = list(aspec["rotation_deg"][:3])
+                arot[2] = round(float(arot[2]) + float(yaw_deg), 4)
+                aspec["rotation_deg"] = arot
+            if isinstance(aspec.get("host_component_id"), str) and aspec["host_component_id"] in id_map:
+                aspec["host_component_id"] = id_map[aspec["host_component_id"]]
+            ns_spec_asm = _ns_assembly_id(aspec.get("assembly_id"))
+            if ns_spec_asm is not None:
+                aspec["assembly_id"] = ns_spec_asm
         for pt_key in ("start_pt_m", "end_pt_m"):
             if isinstance(meta.get(pt_key), (list, tuple)) and len(meta[pt_key]) >= 3:
                 meta[pt_key] = _rotate_xy_and_translate(meta[pt_key], origin_m, cos_y, sin_y)
+        if isinstance(meta.get("centerline_m"), list):
+            new_cl = []
+            for pt in meta["centerline_m"]:
+                if isinstance(pt, (list, tuple)) and len(pt) >= 3:
+                    new_cl.append(_rotate_xy_and_translate(pt, origin_m, cos_y, sin_y))
+                elif isinstance(pt, (list, tuple)) and len(pt) == 2:
+                    new_cl.append(_rotate_xy_2d_and_translate(pt, origin_m, cos_y, sin_y))
+            meta["centerline_m"] = new_cl
+        if isinstance(meta.get("alignment_spec"), dict) and isinstance(meta["alignment_spec"].get("pis_xy_m"), list):
+            meta["alignment_spec"]["pis_xy_m"] = [
+                _rotate_xy_2d_and_translate(pt, origin_m, cos_y, sin_y)
+                for pt in meta["alignment_spec"]["pis_xy_m"]
+                if isinstance(pt, (list, tuple)) and len(pt) >= 2
+            ]
 
         univ = c.get("universal")
         if isinstance(univ, dict):
             ident = univ.get("identity")
             if isinstance(ident, dict):
                 ident["component_id"] = new_id
+                ident["occurrence_id"] = new_id
+                ident["zone_id"] = zone_id
             pl = univ.get("placement")
             if isinstance(pl, dict):
                 if isinstance(pl.get("position_m"), (list, tuple)) and len(pl["position_m"]) >= 3:
-                    pl["position_m"] = _rotate_xy_and_translate(pl["position_m"], origin_m, cos_y, sin_y)
+                    pl["position_m"] = tuple(_rotate_xy_and_translate(pl["position_m"], origin_m, cos_y, sin_y))
                 if isinstance(pl.get("rotation_deg"), (list, tuple)) and len(pl["rotation_deg"]) >= 3:
-                    pl["rotation_deg"] = list(rot)
-                if isinstance(pl.get("parent_id"), str) and pl["parent_id"] in id_map:
-                    pl["parent_id"] = id_map[pl["parent_id"]]
+                    pl["rotation_deg"] = tuple(rot)
+                if isinstance(pl.get("local_axes"), dict):
+                    pl["local_axes"] = {
+                        ax_k: _rotate_vec_xy(ax_v, cos_y, sin_y)
+                        if isinstance(ax_v, (list, tuple)) and len(ax_v) >= 3
+                        else ax_v
+                        for ax_k, ax_v in pl["local_axes"].items()
+                    }
+                if "parent_id" in pl:
+                    legacy_pl_parent = pl.pop("parent_id")
+                    if isinstance(legacy_pl_parent, str):
+                        remapped_parent = id_map.get(legacy_pl_parent, legacy_pl_parent)
+                        constr_block = univ.setdefault("construction", {})
+                        if isinstance(constr_block, dict):
+                            constr_block.setdefault("parent_id", remapped_parent)
             conn = univ.get("connections")
-            if isinstance(conn, dict) and isinstance(conn.get("host_component_id"), str) and conn["host_component_id"] in id_map:
-                conn["host_component_id"] = id_map[conn["host_component_id"]]
+            if isinstance(conn, dict):
+                if isinstance(conn.get("host_component_id"), str) and conn["host_component_id"] in id_map:
+                    conn["host_component_id"] = id_map[conn["host_component_id"]]
+                if isinstance(conn.get("constraints"), list):
+                    for constraint in conn["constraints"]:
+                        if isinstance(constraint, dict) and isinstance(constraint.get("target_component_id"), str):
+                            tid = constraint["target_component_id"]
+                            if tid in id_map:
+                                constraint["target_component_id"] = id_map[tid]
+            constr = univ.get("construction")
+            if isinstance(constr, dict):
+                if isinstance(constr.get("parent_id"), str) and constr["parent_id"] in id_map:
+                    constr["parent_id"] = id_map[constr["parent_id"]]
+                if isinstance(constr.get("predecessor_ids"), list):
+                    constr["predecessor_ids"] = [
+                        id_map.get(str(pid), str(pid)) if isinstance(pid, str) else pid
+                        for pid in constr["predecessor_ids"]
+                    ]
+                ns_c_asm = _ns_assembly_id(constr.get("assembly_id"))
+                if ns_c_asm is not None:
+                    constr["assembly_id"] = ns_c_asm
             ug = univ.get("geometry")
             if isinstance(ug, dict):
                 for pt_key in ("start_pt_m", "end_pt_m"):
                     if isinstance(ug.get(pt_key), (list, tuple)) and len(ug[pt_key]) >= 3:
-                        ug[pt_key] = _rotate_xy_and_translate(ug[pt_key], origin_m, cos_y, sin_y)
+                        ug[pt_key] = tuple(_rotate_xy_and_translate(ug[pt_key], origin_m, cos_y, sin_y))
                 if isinstance(ug.get("centerline_m"), list):
                     ug["centerline_m"] = [
-                        _rotate_xy_and_translate(pt, origin_m, cos_y, sin_y)
+                        tuple(_rotate_xy_and_translate(pt, origin_m, cos_y, sin_y))
                         for pt in ug["centerline_m"]
                         if isinstance(pt, (list, tuple)) and len(pt) >= 3
                     ]
                 if isinstance(ug.get("shell_grid"), list):
                     ug["shell_grid"] = [
                         [
-                            _rotate_xy_and_translate(pt, origin_m, cos_y, sin_y)
+                            tuple(_rotate_xy_and_translate(pt, origin_m, cos_y, sin_y))
                             for pt in row
                             if isinstance(pt, (list, tuple)) and len(pt) >= 3
                         ]
                         for row in ug["shell_grid"]
                         if isinstance(row, list)
                     ]
+                if isinstance(ug.get("ports"), list):
+                    for port in ug["ports"]:
+                        if not isinstance(port, dict):
+                            continue
+                        for pkey in ("position_m", "local_m", "point_m"):
+                            if isinstance(port.get(pkey), (list, tuple)) and len(port[pkey]) >= 3:
+                                port[pkey] = _rotate_xy_and_translate(port[pkey], origin_m, cos_y, sin_y)
+                        for vkey in ("normal_local", "direction", "normal"):
+                            if isinstance(port.get(vkey), (list, tuple)) and len(port[vkey]) >= 3:
+                                port[vkey] = list(_rotate_vec_xy(port[vkey], cos_y, sin_y))
 
         if isinstance(c.get("identity"), dict):
             c["identity"]["component_id"] = new_id
         ensure_component_identity(c, in_place=True)
 
-        size = list((c.get("geometry") or {}).get("size") or [1.0, 1.0, 1.0])[:3]
-        while len(size) < 3:
-            size.append(1.0)
-        hx = 0.5 * (abs(float(size[0]) * cos_y) + abs(float(size[1]) * sin_y))
-        hy = 0.5 * (abs(float(size[0]) * sin_y) + abs(float(size[1]) * cos_y))
-        hz = 0.5 * abs(float(size[2]))
-        xs.extend([new_pos[0] - hx, new_pos[0] + hx])
-        ys.extend([new_pos[1] - hy, new_pos[1] + hy])
-        zs.extend([new_pos[2] - hz, new_pos[2] + hz])
+        geom = c.get("geometry") or {}
+        scale = list(tr.get("scale") or [1.0, 1.0, 1.0])[:3]
+        while len(scale) < 3:
+            scale.append(1.0)
+        if geom.get("kind") in ("cylinder", "sweep") and isinstance(geom.get("start"), (list, tuple)) and isinstance(geom.get("end"), (list, tuple)):
+            ws = _transform_local_xyz(geom["start"], new_pos, rot, scale)
+            we = _transform_local_xyz(geom["end"], new_pos, rot, scale)
+            r = float(geom.get("radius_m") or 0.1) * max(abs(float(scale[0])), abs(float(scale[1])))
+            xs.extend([min(ws[0], we[0]) - r, max(ws[0], we[0]) + r])
+            ys.extend([min(ws[1], we[1]) - r, max(ws[1], we[1]) + r])
+            zs.extend([min(ws[2], we[2]) - r, max(ws[2], we[2]) + r])
+        else:
+            size = list(geom.get("size") or [1.0, 1.0, 1.0])[:3]
+            while len(size) < 3:
+                size.append(1.0)
+            hx = 0.5 * (abs(float(size[0]) * float(scale[0]) * cos_y) + abs(float(size[1]) * float(scale[1]) * sin_y))
+            hy = 0.5 * (abs(float(size[0]) * float(scale[0]) * sin_y) + abs(float(size[1]) * float(scale[1]) * cos_y))
+            hz = 0.5 * abs(float(size[2]) * float(scale[2]))
+            xs.extend([new_pos[0] - hx, new_pos[0] + hx])
+            ys.extend([new_pos[1] - hy, new_pos[1] + hy])
+            zs.extend([new_pos[2] - hz, new_pos[2] + hz])
         out.append(c)
 
     bounds = (
@@ -322,14 +466,17 @@ def compile_mega_project(
     spec: MegaProjectSpec,
     *,
     site_context: dict[str, Any] | None = None,
+    zone_isolated_admission: bool = False,
 ) -> dict[str, Any]:
     """Deterministically compile all zones, coordinate ENU envelopes, and evaluate BIM QA."""
     ctx = dict(site_context or {})
     federated_components: list[dict[str, Any]] = []
     zone_summaries: list[dict[str, Any]] = []
-    placed_bounds: list[tuple[str, set[str], tuple[float, float, float, float, float, float]]] = []
+    placed_bounds: list[tuple[str, set[str], tuple[float, float, float, float, float, float], bool, str]] = []
     coordination_adjustments: list[str] = []
     blocked_reasons: list[str] = []
+    blocked_zones: list[dict[str, Any]] = []
+    first_admission_error: UnifiedRoutingError | None = None
 
     for z in spec.zones:
         zid_clean = _sanitize_zone_id(z.zone_id)
@@ -341,46 +488,136 @@ def compile_mega_project(
             "kind": z.kind,
         }
 
-        if z.kind == "master_structure":
-            rid, r_label = _resolve_master_registry_id(z)
-            params = {
-                "soil_bearing_kpa": spec.soil_bearing_kpa,
-                "wind_speed_ms": spec.wind_speed_ms,
-                **dict(z.params or {}),
-            }
-            gen = generate_master_structure(rid, params, site_context=ctx)
-            raw_comps = normalize_components_for_layers(list(gen.get("components") or []), r_label)
-            zone_meta["masterRegistryId"] = rid
-            zone_meta["structureLabel"] = r_label
-        else:
-            assert z.blueprint is not None
-            ver = verify_and_optimize_blueprint(
-                z.blueprint,
-                max_iterations=3,
-                include_member_self_weight=True,
-                include_environmental_loads=True,
-                compile_subsystems=True,
-            )
-            doc_z = ver.get("document") or {}
-            raw_comps = normalize_components_for_layers(list(doc_z.get("components") or []), z.blueprint.title)
-            v_sum = ver.get("summary") or {}
-            max_dcr = float(v_sum.get("max_member_dcr") or 0.0)
-            fs_ot = float(v_sum.get("overturning_fs") or 99.0)
-            fs_sl = float(v_sum.get("sliding_fs") or 99.0)
-            eq_ok = bool(v_sum.get("equilibrium_verified", True))
-            zone_meta["feaSummary"] = {
-                "status": ver.get("status"),
-                "maxMemberDcr": max_dcr,
-                "overturningFs": fs_ot,
-                "slidingFs": fs_sl,
-                "equilibriumVerified": eq_ok,
-            }
-            if not eq_ok or v_sum.get("singular"):
-                blocked_reasons.append(f"Zone '{z.title}' has singular stiffness / unverified equilibrium.")
-            elif max_dcr > 5.0 or fs_ot < 1.0 or fs_sl < 1.0:
-                blocked_reasons.append(
-                    f"Zone '{z.title}' failed catastrophic structural check (max DCR={max_dcr:.2f}, FS_ot={fs_ot:.2f}, FS_sl={fs_sl:.2f})."
+        try:
+            if z.kind == "master_structure":
+                if z.registry_id:
+                    admit_capability(
+                        master_registry_id=z.registry_id,
+                        brief=f"{z.title} {z.brief_text}".strip(),
+                        context=f"mega_project_zone:{z.zone_id}",
+                    )
+                rid, r_label = _resolve_master_registry_id(z)
+                admit_capability(
+                    master_registry_id=rid,
+                    brief=f"{z.title} {z.brief_text}".strip(),
+                    context=f"mega_project_zone:{z.zone_id}",
                 )
+                params = {
+                    "soil_bearing_kpa": spec.soil_bearing_kpa,
+                    "wind_speed_ms": spec.wind_speed_ms,
+                    **dict(z.params or {}),
+                }
+                gen = generate_master_structure(rid, params, site_context=ctx)
+                raw_comps = normalize_components_for_layers(list(gen.get("components") or []), r_label)
+                zone_meta["masterRegistryId"] = rid
+                zone_meta["structureLabel"] = r_label
+                if gen.get("governance") is not None:
+                    zone_meta["governance"] = gen["governance"]
+                if gen.get("code_coverage") is not None:
+                    zone_meta["codeCoverage"] = gen["code_coverage"]
+                if gen.get("readiness_state") is not None:
+                    zone_meta["readinessState"] = gen["readiness_state"]
+                if gen.get("dual_audience_report") is not None:
+                    zone_meta["dualAudienceReport"] = gen["dual_audience_report"]
+                if gen.get("completeness_report") is not None:
+                    zone_meta["completenessReport"] = gen["completeness_report"]
+                if gen.get("independent_verification") is not None:
+                    zone_meta["independentVerification"] = gen["independent_verification"]
+            elif z.kind == "bespoke_first_principles":
+                from app.services.assistant.bespoke_project_planner import plan_bespoke_project
+                from app.services.design.bespoke_3d_composer import compose_bespoke_assembly
+
+                eff_plan = z.bespoke_plan
+                if eff_plan is None:
+                    eff_plan = plan_bespoke_project(
+                        f"{z.title} {z.brief_text}".strip(),
+                        overrides=dict(z.params or {}),
+                        site_context=ctx,
+                        jurisdiction=spec.jurisdiction,
+                    )
+                admit_capability(
+                    capability_id="compiler.universal_blueprint",
+                    brief=f"{z.title} {z.brief_text}".strip(),
+                    bespoke_plan=eff_plan,
+                    context=f"mega_project_zone:{z.zone_id}",
+                )
+                comp_res = compose_bespoke_assembly(eff_plan, include_subsystems=True)
+                doc_z = comp_res.document or {}
+                raw_comps = normalize_components_for_layers(list(doc_z.get("components") or []), eff_plan.title)
+                v_sum = comp_res.verification_summary or {}
+                max_dcr = float(v_sum.get("max_member_dcr") or 0.0)
+                fs_ot = float(v_sum.get("overturning_fs") or 99.0)
+                fs_sl = float(v_sum.get("sliding_fs") or 99.0)
+                eq_ok = bool(v_sum.get("equilibrium_verified", True))
+                zone_meta["admissionMode"] = "bespoke_first_principles"
+                zone_meta["bespokePlanId"] = eff_plan.plan_id
+                zone_meta["readinessState"] = comp_res.readiness_state
+                zone_meta["codeCoverage"] = comp_res.code_coverage
+                zone_meta["independentVerification"] = comp_res.independent_verification
+                zone_meta["dualAudienceReport"] = comp_res.dual_audience_report
+                zone_meta["specialistReviewBadges"] = comp_res.specialist_review_badges
+                zone_meta["feaSummary"] = {
+                    "status": v_sum.get("status"),
+                    "maxMemberDcr": max_dcr,
+                    "overturningFs": fs_ot,
+                    "slidingFs": fs_sl,
+                    "equilibriumVerified": eq_ok,
+                }
+                if not eq_ok or v_sum.get("singular"):
+                    blocked_reasons.append(f"Zone '{z.title}' has singular stiffness / unverified equilibrium.")
+                elif max_dcr > 5.0 or fs_ot < 1.0 or fs_sl < 1.0:
+                    blocked_reasons.append(
+                        f"Zone '{z.title}' failed catastrophic structural check (max DCR={max_dcr:.2f}, FS_ot={fs_ot:.2f}, FS_sl={fs_sl:.2f})."
+                    )
+            else:
+                assert z.blueprint is not None
+                admit_capability(
+                    capability_id="compiler.universal_blueprint",
+                    brief=f"{z.title} {z.brief_text}".strip(),
+                    blueprint=z.blueprint,
+                    context=f"mega_project_zone:{z.zone_id}",
+                )
+                ver = verify_and_optimize_blueprint(
+                    z.blueprint,
+                    max_iterations=3,
+                    include_member_self_weight=True,
+                    include_environmental_loads=True,
+                    compile_subsystems=True,
+                )
+                doc_z = ver.get("document") or {}
+                raw_comps = normalize_components_for_layers(list(doc_z.get("components") or []), z.blueprint.title)
+                v_sum = ver.get("summary") or {}
+                max_dcr = float(v_sum.get("max_member_dcr") or 0.0)
+                fs_ot = float(v_sum.get("overturning_fs") or 99.0)
+                fs_sl = float(v_sum.get("sliding_fs") or 99.0)
+                eq_ok = bool(v_sum.get("equilibrium_verified", True))
+                zone_meta["feaSummary"] = {
+                    "status": ver.get("status"),
+                    "maxMemberDcr": max_dcr,
+                    "overturningFs": fs_ot,
+                    "slidingFs": fs_sl,
+                    "equilibriumVerified": eq_ok,
+                }
+                if not eq_ok or v_sum.get("singular"):
+                    blocked_reasons.append(f"Zone '{z.title}' has singular stiffness / unverified equilibrium.")
+                elif max_dcr > 5.0 or fs_ot < 1.0 or fs_sl < 1.0:
+                    blocked_reasons.append(
+                        f"Zone '{z.title}' failed catastrophic structural check (max DCR={max_dcr:.2f}, FS_ot={fs_ot:.2f}, FS_sl={fs_sl:.2f})."
+                    )
+        except UnifiedRoutingError as exc:
+            if not zone_isolated_admission:
+                raise
+            if first_admission_error is None:
+                first_admission_error = exc
+            blocked_zones.append({
+                "zoneId": z.zone_id,
+                "title": z.title,
+                "kind": z.kind,
+                "errorCode": exc.error_code,
+                "message": exc.message,
+                "details": exc.details,
+            })
+            continue
 
         if len(federated_components) + len(raw_comps) > MAX_MEGA_PROJECT_COMPONENTS:
             raise ValueError(
@@ -399,38 +636,53 @@ def compile_mega_project(
 
         # Auto-separate unintentional zone collisions along +X with 4.0 m clear buffer
         if spec.auto_separate_overlapping_zones and placed_bounds:
-            shift_attempts = 0
-            while shift_attempts < 12 and any(
-                other_id not in allowed_overlaps
-                and zid_clean not in other_allowed
-                and _boxes_overlap_2d(z_bounds, other_b, margin_m=2.0)
-                for other_id, other_allowed, other_b in placed_bounds
-            ):
-                blocking_max_x = max(
-                    other_b[1]
-                    for other_id, other_allowed, other_b in placed_bounds
-                    if other_id not in allowed_overlaps
+            if z.fixed_origin:
+                for other_id, other_allowed, other_b, other_fixed, other_raw_id in placed_bounds:
+                    if (
+                        other_id not in allowed_overlaps
+                        and zid_clean not in other_allowed
+                        and _boxes_overlap_2d(z_bounds, other_b, margin_m=2.0)
+                    ):
+                        if other_fixed:
+                            raise ValueError(
+                                f"Fixed-origin zones '{other_raw_id}' and '{z.zone_id}' overlap without allow_overlap_with_zone_ids permission."
+                            )
+                        raise ValueError(
+                            f"Fixed-origin zone '{z.zone_id}' overlaps placed zone '{other_raw_id}' without allow_overlap_with_zone_ids permission."
+                        )
+            else:
+                shift_attempts = 0
+                while shift_attempts < 12 and any(
+                    other_id not in allowed_overlaps
                     and zid_clean not in other_allowed
                     and _boxes_overlap_2d(z_bounds, other_b, margin_m=2.0)
-                )
-                dx_needed = round((blocking_max_x + 4.0) - z_bounds[0], 3)
-                if dx_needed <= 0.05:
-                    dx_needed = 6.0
-                eff_origin = (round(eff_origin[0] + dx_needed, 3), eff_origin[1], eff_origin[2])
-                z_comps, z_bounds = _transform_and_namespace_zone(
-                    raw_comps,
-                    zone_id=z.zone_id,
-                    zone_title=z.title,
-                    origin_m=eff_origin,
-                    yaw_deg=z.yaw_deg,
-                )
-                shift_attempts += 1
-            if eff_origin != tuple(float(v) for v in z.origin_m):
-                coordination_adjustments.append(
-                    f"Shifted zone '{z.title}' origin {list(z.origin_m)} -> {list(eff_origin)} m to maintain >= 4.0 m clear separation."
-                )
+                    for other_id, other_allowed, other_b, _other_fixed, _other_raw in placed_bounds
+                ):
+                    blocking_max_x = max(
+                        other_b[1]
+                        for other_id, other_allowed, other_b, _other_fixed, _other_raw in placed_bounds
+                        if other_id not in allowed_overlaps
+                        and zid_clean not in other_allowed
+                        and _boxes_overlap_2d(z_bounds, other_b, margin_m=2.0)
+                    )
+                    dx_needed = round((blocking_max_x + 4.0) - z_bounds[0], 3)
+                    if dx_needed <= 0.05:
+                        dx_needed = 6.0
+                    eff_origin = (round(eff_origin[0] + dx_needed, 3), eff_origin[1], eff_origin[2])
+                    z_comps, z_bounds = _transform_and_namespace_zone(
+                        raw_comps,
+                        zone_id=z.zone_id,
+                        zone_title=z.title,
+                        origin_m=eff_origin,
+                        yaw_deg=z.yaw_deg,
+                    )
+                    shift_attempts += 1
+                if eff_origin != tuple(float(v) for v in z.origin_m):
+                    coordination_adjustments.append(
+                        f"Shifted zone '{z.title}' origin {list(z.origin_m)} -> {list(eff_origin)} m to maintain >= 4.0 m clear separation."
+                    )
 
-        placed_bounds.append((zid_clean, allowed_overlaps, z_bounds))
+        placed_bounds.append((zid_clean, allowed_overlaps, z_bounds, bool(z.fixed_origin), z.zone_id))
         federated_components.extend(z_comps)
         zone_meta["componentCount"] = len(z_comps)
         zone_meta["effectiveOriginM"] = list(eff_origin)
@@ -440,6 +692,9 @@ def compile_mega_project(
             "max": [z_bounds[1], z_bounds[3], z_bounds[5]],
         }
         zone_summaries.append(zone_meta)
+
+    if zone_isolated_admission and not zone_summaries and first_admission_error is not None:
+        raise first_admission_error
 
     build_stages = build_0_to_100_stages(federated_components, spec.project_title)
     document: dict[str, Any] = {
@@ -482,10 +737,18 @@ def compile_mega_project(
         for k in ("passed", "counts", "clash_readiness_score", "rebar_release_status", "summary")
         if k in qa_report
     }
+    zone_cov = [c for zm in zone_summaries for c in (zm.get("codeCoverage") or [])]
+    if zone_cov:
+        document["metadata"]["code_coverage"] = zone_cov
+    from app.services.governance.assembly_completeness import evaluate_assembly_completeness
+
+    completeness = evaluate_assembly_completeness(federated_components).model_dump(mode="json")
+    document["metadata"]["completeness_report"] = completeness
 
     return {
         "document": document,
         "zone_summaries": zone_summaries,
+        "blocked_zones": blocked_zones,
         "component_count": len(federated_components),
         "build_stages": build_stages,
         "qa_gate": qa_report,
@@ -500,15 +763,21 @@ def preview_mega_project(
     spec: MegaProjectSpec,
     *,
     site_context: dict[str, Any] | None = None,
+    zone_isolated_admission: bool = False,
 ) -> dict[str, Any]:
     """Zero-DB-write preview summary for REVIEW_REQUIRED proposal cards."""
-    compiled = compile_mega_project(spec, site_context=site_context)
+    compiled = compile_mega_project(
+        spec,
+        site_context=site_context,
+        zone_isolated_admission=zone_isolated_admission,
+    )
     impact = compiled["impact"]
     qa = compiled["qa_gate"]
     return {
         "projectTitle": spec.project_title,
         "zoneCount": len(compiled["zone_summaries"]),
         "zoneSummaries": compiled["zone_summaries"],
+        "blockedZones": compiled["blocked_zones"],
         "componentCount": compiled["component_count"],
         "coordinationAdjustments": compiled["coordination_adjustments"],
         "qaGate": {
@@ -644,7 +913,7 @@ def persist_mega_project(
         prompt=spec.project_title[:255],
         allow_in_collaborative_mode=is_collaborative,
         validate_doc=False,
-        bim_qa_mode="warn",
+        bim_qa_mode="enforce",
         commit=False,
     ).revision
 

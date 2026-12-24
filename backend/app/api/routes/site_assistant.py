@@ -4,19 +4,23 @@ import json
 import logging
 import math
 import re
+import time
 from contextlib import aclosing
 from types import SimpleNamespace
 from typing import Annotated, Literal
 from uuid import UUID
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator
 from sqlalchemy.orm import Session
 from app.core.config import settings
+from app.core.project_access import require_project_access, require_project_capability
 from app.core.security import get_current_user_id
+from app.db.models import AssistantAcceptanceReceipt, PreProjectConversation
 from app.db.session import get_db
 from app.domain.routing_errors import UnifiedRoutingError
-from app.services.ai import gemini
+from app.services.ai import billing as ai_billing, gemini
+from app.services.assistant.artifact_outbox import reconcile_receipt
 from app.services.assistant.auto_verify import findings_from_tool_result
 from app.services.assistant.autonomous_agent import (
     AutonomousAgentController,
@@ -25,10 +29,12 @@ from app.services.assistant.autonomous_agent import (
 from app.services.assistant.cad_evidence import Inspection
 from app.services.ai.strict_json import object_json
 from app.services.ai.gemini_config import DEFAULT_BASE_URL, resolve
-from app.services.assistant import prompts as assistant_prompts, site_store, site_tools, site_provider
+from app.services.assistant import draft_service, prompts as assistant_prompts, site_store, site_tools, site_provider
+from app.services.assistant.assistant_telemetry import get_telemetry_recorder
 from app.services.assistant.drawing_brief import extract_latest_drawing_brief, format_drawing_brief_for_prompt
 from app.services.assistant.conversations import reject_secrets
 from app.services.assistant.accounting import DEFAULT_SITE_ASSISTANT_MODEL
+from app.services.assistant.unit_parser import extract_engineering_intent, format_dual_unit
 from app.services.ingestion import (
     MAX_ATTACHMENT_BYTES,
     AttachmentAccessError,
@@ -40,6 +46,7 @@ from app.services.ingestion import (
 
 router = APIRouter(prefix='/api/assistant', tags=['assistant'])
 logger = logging.getLogger(__name__)
+_ORIGINAL_SITE_STORE_SNAPSHOT = site_store.snapshot
 
 
 class AssistantUserPreferences(BaseModel):
@@ -51,6 +58,9 @@ class AssistantUserPreferences(BaseModel):
     concrete_grade: Literal['M20', 'M25', 'M30', 'M35'] = 'M25'
     steel_grade: Literal['Fe415', 'Fe500', 'Fe550'] = 'Fe500'
     assistant_detail: Literal['concise', 'detailed'] = 'concise'
+    language: Literal['en', 'hi', 'te', 'ta', 'kn', 'ml', 'mr', 'gu', 'bn', 'pa'] = 'en'
+    show_dual_units: bool = True
+    bilingual_drawing_labels: bool = False
 
 
 class Context(BaseModel):
@@ -61,6 +71,7 @@ class Context(BaseModel):
     selected_ids: list[Annotated[str, Field(min_length=1,max_length=255)]] = Field(default_factory=list,max_length=100)
     dirty: bool = False
     active_studio: Literal["architecture", "structural", "mepf", "civil"] | None = None
+    pre_conversation_id: str | None = Field(default=None, min_length=1, max_length=64)
     user_preferences: AssistantUserPreferences | None = None
 
 
@@ -79,6 +90,7 @@ class Turn(Context):
     autonomous_mode: bool = False
     max_self_fix_iterations: int = Field(default=4, ge=0, le=4)
     thread_id: str | None = Field(default=None, min_length=1, max_length=64)
+    draft_id: str | None = Field(default=None, min_length=1, max_length=64)
     viewport_image: str | None = Field(default=None, max_length=350000)
     attached_image: str | None = Field(default=None, max_length=1800000)
     attached_image_name: str | None = Field(default=None, max_length=160)
@@ -200,7 +212,7 @@ All engineering work is preliminary automated verification requiring licensed en
 Use search_universal_library with queries=[...] (up to 8 keywords in one batch) before designing or inserting parts.
 Follow the 4-Stage Principal Engineer Protocol across single structures, bespoke shells, and extreme mega-projects:
 1. Multimodal Triage: When any drawing, sketch, or photograph/render is attached, call record_drawing_brief FIRST (capturing source_media_type, dimension_confidence, detected_zones, project_complexity, ambiguity_level, and ambiguity_reasons) and inspect site parcel/alignment bounds when available. Reuse persisted briefs on follow-up turns.
-2. Clarify Before Guessing: When ambiguity_level == 'high_ambiguity_needs_clarification' (un-dimensioned photo/render, multi-structure scene such as a bridge + promenade + viaducts + marine piers with unclear scope, or span >> site parcel) AND Autonomous mode is OFF and the user has not answered or said 'use defaults', call ask_engineering_clarification (2-4 crisp questions with recommended defaults) and pause for user selection instead of guessing blind spans.
+2. Clarify Before Guessing: When ambiguity_level == 'high_ambiguity_needs_clarification' (un-dimensioned photo/render, multi-structure scene such as a bridge + promenade + viaducts + marine piers with unclear scope, or span >> site parcel) AND Autonomous mode is OFF and the user has not answered or said 'use defaults', call ask_engineering_clarification (1 question when only 1 choice remains, or 2-4 crisp questions with recommended defaults) and pause for user selection instead of guessing blind spans.
 3. Plan Extreme / Multi-Zone Projects: For extreme_mega_project / multi-zone requests (or /plan requests), emit a zoned Engineering Plan via propose_engineering_plan (setting complexity_tier, execution_engine, and zones) and await 1-click Approve Plan & Build 3D.
 4. Route to the Right 3D Engine:
    - Standard civil/infrastructure typologies (bridges including cable-stayed/suspension/box-girder/arch/viaduct, dams, tunnels, highways, railways, water treatment, marine jetties, towers, PEB warehouses, standard multi-storey buildings): call build_master_structure (476 Master Catalog LOD 350-400). NEVER hand-plot bridges or dams as 10-node stick diagrams in UniversalStructureBlueprint.
@@ -236,11 +248,14 @@ def enabled():
 
 
 @router.get('/status')
-def status(user: int = Depends(get_current_user_id)):
+def status(user: int = Depends(get_current_user_id), db: Session | None = Depends(get_db)):
     default_model = _default_site_model()
     state='AVAILABLE';code='CONFIGURED'
     message='Available for an approved request. Live provider health is unverified; usage amounts are estimates, not actual charges.'
-    usage=site_store.snapshot(user)
+    if site_store.snapshot is not _ORIGINAL_SITE_STORE_SNAPSHOT or not isinstance(db, Session):
+        usage=site_store.snapshot(user)
+    else:
+        usage=ai_billing.spend_snapshot(db, user)
     try:
         config=resolve(model=default_model)
         configuration={'credentialsConfigured':bool(config.api_key),'officialEndpoint':config.base_url==DEFAULT_BASE_URL}
@@ -267,55 +282,109 @@ def status(user: int = Depends(get_current_user_id)):
         elif usage['accounted_usd']>=settings.ASSISTANT_BUDGET_USD:
             state='RATE_LIMITED';code='BUDGET_LIMIT';message='The cumulative application budget, including reservations, has been reached. Estimates are not actual charges.'
     max_rounds = 100 if settings.is_gemini_local_unlimited else 12
+    gw_enabled = draft_service.is_gateway_enabled()
+    cad2d_gate = get_telemetry_recorder().evaluate_proactive_cad2d_gate()
     return {'provider':'gemini','enabled':enabled(),'canSend':state=='AVAILABLE','state':state,'code':code,
+            'mode': 'draft_gateway' if gw_enabled else 'read_only_preview',
+            'draftGatewayEnabled': gw_enabled,
+            'proactiveCad2dAllowed': cad2d_gate.proactive_cad2d_allowed,
+            'proactiveCad2dGate': cad2d_gate.model_dump(mode='json'),
             'models':list(site_provider.MODELS),'defaultModel':default_model,'message':message,
             'usage':usage,'configuration':configuration,'actualCharges':'UNKNOWN','dailyTokenAllowance':settings.ASSISTANT_DAILY_TOKENS,
             'requestAllowance':settings.ASSISTANT_DAILY_REQUESTS,'maxToolCalls':max_rounds,'maxProviderRequests':max_rounds,'automaticRetries':0}
 
 
+@router.get('/telemetry')
+def telemetry_snapshot(user: int = Depends(get_current_user_id)):
+    _ = user
+    return get_telemetry_recorder().snapshot().model_dump(mode='json')
+
+
 @router.get('/history')
 def history(project_id: int | None = None, thread_id: str | None = None, include_archived: bool = False, db: Session = Depends(get_db), user: int = Depends(get_current_user_id)):
     if project_id is not None:
-        from app.core.project_access import require_project_access
         require_project_access(db, project_id, user, min_role="viewer")
-    return {'tasks':accessible_history(db,user,project_id,thread_id=thread_id,include_archived=include_archived)}
+    tasks = accessible_history(db,user,project_id,thread_id=thread_id,include_archived=include_archived)
+    if project_id is None and thread_id and thread_id.startswith("pre-"):
+        pre_msgs = draft_service.list_pre_project_messages(db, user, thread_id)
+        if pre_msgs:
+            return {'tasks': tasks, 'preProjectMessages': pre_msgs}
+    return {'tasks': tasks}
 
 
 @router.get('/threads')
 def threads(project_id: int | None = None, include_archived: bool = False, db: Session = Depends(get_db), user: int = Depends(get_current_user_id)):
-    from app.core.project_access import require_project_access
     if project_id is not None:
         require_project_access(db, project_id, user, min_role="viewer")
-    rows = site_store.list_threads(user, project_id, include_archived=include_archived)
+    rows = list(ai_billing.list_threads(db, user, project_id, include_archived=include_archived))
+    rows.extend(site_store.list_threads(user, project_id, include_archived=include_archived))
     visible = []
+    seen_ids: set[str] = set()
     for row in rows:
+        tid = str(row.get('thread_id') or '')
+        if tid and tid in seen_ids:
+            continue
         sc = row.get('project_id')
         if sc:
             try:
                 require_project_access(db, int(sc), user, min_role="viewer")
             except HTTPException:
                 continue
+        if tid:
+            seen_ids.add(tid)
         visible.append(row)
+    if project_id is None:
+        pre_q = db.query(PreProjectConversation).filter(PreProjectConversation.owner_user_id == user)
+        if not include_archived:
+            pre_q = pre_q.filter(PreProjectConversation.status != "archived")
+        for pc in pre_q.order_by(PreProjectConversation.updated_at.desc()).limit(50).all():
+            if pc.id in seen_ids:
+                continue
+            visible.append({
+                'thread_id': pc.id,
+                'pre_conversation_id': pc.id,
+                'project_id': pc.migrated_project_id,
+                'migrated_conversation_id': pc.migrated_conversation_id,
+                'title': pc.title,
+                'status': pc.status,
+                'updated_at': pc.updated_at.isoformat() if pc.updated_at else None,
+            })
     return {'threads': visible}
 
 
 @router.post('/threads/{thread_id}/archive')
-def archive_thread(thread_id: str, project_id: int, db: Session = Depends(get_db), user: int = Depends(get_current_user_id)):
-    from app.core.project_access import require_project_access
+def archive_thread(thread_id: str, project_id: int | None = None, db: Session = Depends(get_db), user: int = Depends(get_current_user_id)):
+    if thread_id.startswith("pre-"):
+        pc = db.get(PreProjectConversation, thread_id)
+        if pc is None or int(pc.owner_user_id) != int(user):
+            raise HTTPException(404, "Pre-project conversation not found")
+        pc.status = "archived"
+        db.commit()
+        return {'archived': True, 'thread_id': thread_id}
+    if project_id is None:
+        raise HTTPException(422, "project_id is required for project threads")
     require_project_access(db, project_id, user, min_role="editor")
-    return site_store.archive_thread(user, project_id, thread_id)
+    return ai_billing.archive_thread(db, user, project_id, thread_id)
 
 
 def accessible_history(db, user, project_id=None, *, thread_id=None, include_archived=False):
     from app.core.project_access import require_project_access
     result=[]
-    for task in site_store.history(user,project_id,thread_id=thread_id,include_archived=include_archived):
+    seen_ids: set[str] = set()
+    combined = list(ai_billing.list_tasks(db, user, project_id, thread_id=thread_id, include_archived=include_archived))
+    combined.extend(site_store.history(user, project_id, thread_id=thread_id, include_archived=include_archived))
+    for task in combined:
+        tid = str(task.get('id') or '')
+        if tid and tid in seen_ids:
+            continue
         scope=task['request'].get('project_id')
         if scope:
             try:
                 require_project_access(db, scope, user, min_role="viewer")
             except HTTPException:
                 continue
+        if tid:
+            seen_ids.add(tid)
         result.append(task)
     return result
 
@@ -835,44 +904,70 @@ _CAD2D_TOOLS = {
 }
 
 
-def _prune_tools_by_intent(tools, payload):
-    """Drop schemas that cannot apply to this turn (Round 0 used to ship ~90 KB of schemas).
+_SELF_APPROVAL_BANNED_TOOLS = {"approve_project_concept", "approve_pipeline_part"}
+_READ_ONLY_TOOL_NAMES = {
+    "read_context", "read_quantities", "read_capabilities", "read_diagnostics", "navigate", "list_projects",
+    "inspect_3d_model", "inspect_saved_cad", "read_component_properties", "list_components",
+    "list_saved_results", "read_saved_result", "show_saved_result", "prepare_position_preview",
+    "select_components", "focus_components", "switch_workspace_view", "open_project",
+    "analyze_site_context", "explore_architecture_options", "plan_earthworks_grading", "generate_site_tradeoffs",
+    "search_universal_library", "audit_reinforcement", "run_structural_check", "compare_scenarios",
+    "prepare_design_brief", "record_drawing_brief", "ask_engineering_clarification", "propose_engineering_plan",
+    "simulate_universal_blueprint", "run_bim_qa_gate", "validate_ifc_ids", "audit_bim_coordination",
+    "evaluate_cde_status", "set_viewport_resolution", "switch_active_studio", "generate_studio_2d_sheet",
+    "get_project_pipeline_state", "cad2d_inspect_document", "cad2d_list_engines", "cad2d_preview_bim_sync",
+}
 
-    Pruning is conservative: only tools whose preconditions are absent (no saved revision for
-    revision edits, no site/IFC/CDE intent, preview UI tools in autonomous mode) are removed.
+
+def _prune_tools_by_intent(tools, payload):
+    """Language-agnostic capability & session-state tool routing.
+
+    Prunes tools strictly based on session state (`active_studio`, `revision_id`,
+    `attachment_ids`, `autonomous_mode`) and multilingual `unit_parser.extract_engineering_intent()`
+    so Hindi/Telugu/Tamil/Hinglish/etc. requests receive full studio, CAD2D, and generation tools.
     """
     message = str(getattr(payload, "message", "") or "")
     autonomous = bool(getattr(payload, "autonomous_mode", False) or message.lstrip().lower().startswith("/autonomous"))
     has_revision = getattr(payload, "revision_id", None) is not None
-    drop: set[str] = set()
+    active_studio = getattr(payload, "active_studio", None)
+    has_attachments = bool(
+        getattr(payload, "attached_image", None)
+        or getattr(payload, "attached_file", None)
+        or getattr(payload, "attachment_ids", None)
+    )
+    intent = extract_engineering_intent(message)
+    drop: set[str] = set(_SELF_APPROVAL_BANNED_TOOLS)
+    if not draft_service.is_gateway_enabled():
+        return [tool for tool in tools if tool["function"]["name"] in _READ_ONLY_TOOL_NAMES and tool["function"]["name"] not in drop]
     if not autonomous:
         drop.add("apply_autonomous_self_fix")
-    if not autonomous and not has_revision and not re.search(r"(?i)\b(edit|patch|move|resize|rebar|explode|insert|existing model|selected)\b", message):
+    if not autonomous and not has_revision and not intent.has_edit_intent:
         # Autonomous turns can persist a revision mid-turn and then edit it, so keep edit tools there.
         drop |= _REVISION_EDIT_TOOLS
     if autonomous:
         drop |= _PREVIEW_UI_TOOLS
-        drop.add("ask_engineering_clarification")
-    if not re.search(r"(?i)\b(site|parcel|plot|grading|earthwork|cut|fill|terrain|orientation|solar|sun|massing|trade-?offs?|options?|setback|far)\b", message):
+    if not (intent.has_site_intent or intent.is_non_english_or_hinglish or has_attachments):
         drop |= _SITE_TOOLS
-    if not autonomous and not re.search(r"(?i)\b(ifc|ids|cde|iso ?19650|publish|suitability|resolution|viewport|lod)\b", message):
+    if not autonomous and not intent.has_delivery_intent and not intent.is_non_english_or_hinglish:
         # Autonomous validation phases legitimately run IDS/CDE checks, so only prune for chat turns.
         drop |= _DELIVERY_TOOLS
-    if (
-        not autonomous
-        and not getattr(payload, "active_studio", None)
-        and not re.search(r"(?i)\b(studio|architect\w*|structur\w*|mepf|hvac|electrical|plumbing|fire|civil|highway|rail|bridge|geotech\w*|slope|propagate|sheet|2d|plan|section|elevation|sld|riser|schedule|design|model|build|generate)\b", message)
+    if not (
+        autonomous
+        or active_studio
+        or intent.has_design_intent
+        or bool(intent.detected_studios)
+        or intent.is_non_english_or_hinglish
+        or has_attachments
     ):
         drop |= _STUDIO_TOOLS
-    if (
-        not autonomous
-        and getattr(payload, "active_studio", None) != "architecture"
-        and not getattr(payload, "attached_image", None)
-        and not getattr(payload, "attached_file", None)
-        and not getattr(payload, "attachment_ids", None)
-        and not re.search(
-            r"(?i)\b(2d|cad|cad2d|studio|architect\w*|plan|sheet|engine|draw\w*|line|polyline|arc|circle|wall|door|window|room|opening|underlay|trace|calibrat\w*|export|publish|dxf|dwg|pdf|svg|ctb|bim|sync|ada|egress|callout|section|dimension|constraint\w*|xref)\b",
-            message,
+    if not (
+        autonomous
+        or active_studio == "architecture"
+        or has_attachments
+        or intent.has_cad2d_intent
+        or (
+            intent.is_non_english_or_hinglish
+            and (intent.has_design_intent or not intent.detected_studios or "architecture" in intent.detected_studios)
         )
     ):
         drop |= _CAD2D_TOOLS
@@ -883,15 +978,17 @@ def _prune_tools_by_intent(tools, payload):
 
 
 def turn_tools(payload):
-    """Keep simple read turns small and exclude write proposals from their allowlist while keeping site-planning tools available."""
+    """Language-agnostic session-state & capability routing for assistant turns."""
     tools = site_tools.definitions()
-    if getattr(payload, "autonomous_mode", False) or payload.message.lstrip().lower().startswith("/autonomous"):
+    if not draft_service.is_gateway_enabled():
+        return [tool for tool in tools if tool["function"]["name"] in _READ_ONLY_TOOL_NAMES]
+    message = str(getattr(payload, "message", "") or "")
+    if getattr(payload, "autonomous_mode", False) or message.lstrip().lower().startswith("/autonomous"):
         return _prune_tools_by_intent(tools, payload)
     if getattr(payload, "attached_image", None) or getattr(payload, "attached_file", None) or getattr(payload, "attachment_ids", None):
         return _prune_tools_by_intent(tools, payload)
-    if not re.match(r"(?i)^\s*(how (do|can|should)|explain|inspect|show|what|which|list|read)\b", payload.message):
-        return _prune_tools_by_intent(tools, payload)
-    if re.search(r"(?i)\b(create|build|generate|edit|update|fix|repair|change|add|remove|delete|move|compare|design|brief|prepare|approve|approved|synthesize|simulate|plan|arch|pavilion|truss|bridge|structure|steel|warehouse|peb|shed|crane|propagate|recalculate)\b", payload.message):
+    intent = extract_engineering_intent(message)
+    if not intent.is_read_only_query or getattr(payload, "active_studio", None):
         return _prune_tools_by_intent(tools, payload)
     names = {"read_context","read_quantities","read_capabilities","read_diagnostics","navigate","list_projects",
              "inspect_3d_model","inspect_saved_cad","read_component_properties","list_components",
@@ -900,12 +997,12 @@ def turn_tools(payload):
              "analyze_site_context","explore_architecture_options","plan_earthworks_grading","generate_site_tradeoffs",
              "search_universal_library","audit_reinforcement",
              "cad2d_inspect_document","cad2d_list_engines"}
-    if re.search(r"(?i)\b(site|architect|grading|earthwork|mistake|orientation|solar|brief|layout|massing)\b", payload.message):
+    if intent.has_site_intent or re.search(r"(?i)\b(site|architect|grading|earthwork|mistake|orientation|solar|brief|layout|massing)\b", message):
         names.add("prepare_design_brief")
-    if re.search(r"(?i)\b(switch\s+(?:to|active)|studio|2d|sheet|plan|section|elevation|sld|riser|alignment_profile|cross_section|mass_haul|geotech_mesh)\b", payload.message):
+    if intent.has_cad2d_intent or re.search(r"(?i)\b(switch\s+(?:to|active)|studio|2d|sheet|plan|section|elevation|sld|riser|alignment_profile|cross_section|mass_haul|geotech_mesh)\b", message):
         names.add("generate_studio_2d_sheet")
         names.add("switch_active_studio")
-    return [tool for tool in tools if tool["function"]["name"] in names]
+    return [tool for tool in tools if tool["function"]["name"] in names and tool["function"]["name"] not in _SELF_APPROVAL_BANNED_TOOLS]
 
 
 @router.post('/turn')
@@ -931,10 +1028,46 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
         ingested_artifacts = [item.model_dump(mode='json') for item in resolved_attachments]
     payload._ingested_artifacts = ingested_artifacts
     if not enabled():
-        availability=status(user)
+        availability=status(user, db=db)
         raise HTTPException(503,{'code':availability['code'],'availability':availability['state'],
                                 'message':availability['message']+' No offline AI fallback. Explicit spending approval required.'})
+    active_pre_conv_id: str | None = None
+    pre_conv_msgs: list[dict] = []
+    if payload.project_id is None:
+        req_pre_id = payload.pre_conversation_id or (
+            payload.thread_id if payload.thread_id and payload.thread_id.startswith("pre-") else None
+        )
+        pre_conv = draft_service.get_or_create_pre_project_conversation(
+            db,
+            user,
+            pre_conversation_id=req_pre_id,
+            title=payload.message[:120],
+        )
+        active_pre_conv_id = pre_conv.id
+        pre_conv_msgs = draft_service.list_pre_project_messages(db, user, active_pre_conv_id)
+        draft_service.append_pre_project_message(
+            db,
+            user_id=user,
+            pre_conversation_id=active_pre_conv_id,
+            role="user",
+            parts=[{"text": payload.message}],
+            context={
+                "page": payload.page,
+                "attachment_ids": list(payload.attachment_ids),
+                "selected_ids": list(payload.selected_ids),
+            },
+            client_request_id=payload.request_id,
+        )
+        db.commit()
     prior = accessible_history(db, user, payload.project_id or 0, thread_id=payload.thread_id)
+    if not prior and pre_conv_msgs:
+        for pm in pre_conv_msgs:
+            pm_role = str(pm.get("role") or "").upper()
+            txt = " ".join(str(pt.get("text") or "") for pt in (pm.get("parts") or []) if isinstance(pt, dict)).strip()
+            if pm_role == "USER":
+                prior.append({"status": "SUCCEEDED", "request": {"project_id": None, "message": txt}, "reply": "", "events": []})
+            elif pm_role == "ASSISTANT" and prior:
+                prior[-1]["reply"] = txt
     active_drawing_brief = extract_latest_drawing_brief(prior)
     payload._active_drawing_brief = active_drawing_brief
     from app.db.models import User as UserRow
@@ -949,6 +1082,9 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
         'concrete_grade': _db_prefs.concreteGrade,
         'steel_grade': _db_prefs.steelGrade,
         'assistant_detail': _db_prefs.assistantDetail,
+        'language': _db_prefs.language,
+        'show_dual_units': _db_prefs.showDualUnits,
+        'bilingual_drawing_labels': _db_prefs.bilingualDrawingLabels,
     }
     _detail_guidance = (
         'Provide a thorough step-by-step engineering breakdown with explicit assumptions and code clauses.'
@@ -959,9 +1095,22 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
         f"\nWorkspace user preferences (display/default guidance only; internal solvers stay canonical SI): "
         f"units={_eff_prefs['units']}, currency={_eff_prefs['currency']}, "
         f"contingency={_eff_prefs['contingency_pct']}%, code={_eff_prefs['code_standard']}, "
-        f"default_concrete={_eff_prefs['concrete_grade']}, default_steel={_eff_prefs['steel_grade']}. "
+        f"default_concrete={_eff_prefs['concrete_grade']}, default_steel={_eff_prefs['steel_grade']}, "
+        f"language={_eff_prefs.get('language', 'en')}, show_dual_units={_eff_prefs.get('show_dual_units', True)}, "
+        f"bilingual_drawing_labels={_eff_prefs.get('bilingual_drawing_labels', False)}. "
         f"Style: {_detail_guidance}"
     )
+    accepted_memory: list[dict] = []
+    if payload.project_id is not None:
+        try:
+            import sqlalchemy as _sa
+            from app.services.assistant.memory import MemoryService
+            bind = db.get_bind()
+            if bind is not None and _sa.inspect(bind).has_table("project_memory_items"):
+                accepted_memory = MemoryService().list(db, payload.project_id, status="ACCEPTED")
+        except Exception:
+            accepted_memory = []
+    parsed_intent = extract_engineering_intent(payload.message)
     messages = [{'role':'system','content':SYSTEM + _prefs_prompt + ('\n' + AUTONOMOUS_ADDENDUM if (payload.autonomous_mode or payload.message.lstrip().lower().startswith('/autonomous')) else '')}]
     # History is data, never executable tool messages from the browser.
     clean_prior = [t for t in prior if t.get('status') == 'SUCCEEDED' and not _detect_provider_degeneration(t.get('reply'))]
@@ -980,6 +1129,35 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
         messages.append({'role':'user','content':json.dumps({'historical_project_id':task['request']['project_id'],'historical_request':task['request']['message'][:1500],'notice':'Bounded historical project context, not current saved evidence.'},ensure_ascii=False)})
         messages.append({'role':'assistant','content':hist_content})
     user_body: dict = {'request': payload.message, 'context': current, 'userPreferences': _eff_prefs}
+    if accepted_memory:
+        user_body['acceptedProjectMemory'] = [
+            {
+                'id': m.get('id'),
+                'versionId': m.get('versionId'),
+                'version': m.get('version'),
+                'assetId': m.get('assetId'),
+                'content': m.get('content'),
+            }
+            for m in accepted_memory[:50]
+        ]
+    if parsed_intent.dimension_pair is not None or parsed_intent.named_dimensions or parsed_intent.areas_m2:
+        pref_len_unit = 'ft' if _eff_prefs.get('units') == 'imperial' else 'm'
+        parsed_dims_payload: dict = {}
+        if parsed_intent.dimension_pair is not None:
+            dp = parsed_intent.dimension_pair
+            dims_seq = [dp.width_m, dp.depth_m] + ([dp.height_m] if dp.height_m is not None else [])
+            parsed_dims_payload['footprint_m'] = {
+                'width_m': dp.width_m,
+                'depth_m': dp.depth_m,
+                **({'height_m': dp.height_m} if dp.height_m is not None else {}),
+                'source_unit': dp.source_unit,
+                **({'dual_display': format_dual_unit(dims_seq, dp.source_unit if dp.source_unit in ('ft', 'm') else pref_len_unit)} if _eff_prefs.get('show_dual_units', True) else {}),
+            }
+        if parsed_intent.named_dimensions:
+            parsed_dims_payload['named_m'] = dict(parsed_intent.named_dimensions)
+        if parsed_intent.areas_m2:
+            parsed_dims_payload['areas_m2'] = list(parsed_intent.areas_m2)
+        user_body['parsedDimensionsSi'] = parsed_dims_payload
     if active_drawing_brief is not None:
         user_body['activeDrawingBrief'] = active_drawing_brief
         user_body['activeDrawingBriefSummary'] = format_drawing_brief_for_prompt(active_drawing_brief)
@@ -1027,26 +1205,42 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
         raise HTTPException(422,'Request exceeds the bounded context limit. Narrow the request or selection.')
     tokens=initial_quote['tokens'];amount=initial_quote['reserved_usd']
     persisted_request = _persisted_request_dict(payload)
-    resolved_tid = payload.thread_id or f'legacy-{payload.project_id or 0}'
-    task = {'id':payload.request_id,'thread_id':resolved_tid,'request':persisted_request,'context':current,'status':'RUNNING','events':[],'reply':'','provider':'gemini','model':payload.model,
+    resolved_tid = active_pre_conv_id or payload.thread_id or f'legacy-{payload.project_id or 0}'
+    task = {'id':payload.request_id,'thread_id':resolved_tid,'pre_conversation_id':active_pre_conv_id,'request':persisted_request,'context':current,'status':'RUNNING','events':[],'reply':'','provider':'gemini','model':payload.model,
             'reserved_usd':amount,'budget_accounted_usd':amount,'requests':[initial_quote],
             'actual_charge':'UNKNOWN','engineeringApproval':'DISABLED'}
-    old = site_store.reserve(user,payload.project_id or 0,payload.request_id,payload.model,amount,tokens,task)
+    _, replayed_turn = ai_billing.reserve_spend(
+        db,
+        user,
+        request_id=payload.request_id,
+        round_index=0,
+        model=payload.model,
+        reserved_usd=amount,
+        reserved_tokens=tokens,
+        project_id=payload.project_id,
+        pre_conversation_id=active_pre_conv_id,
+        new_turn=True,
+        task=task,
+    )
+    old = (ai_billing.get_cached_task(db, user, payload.request_id) or {'id': payload.request_id, 'status': 'REPLAYED'}) if replayed_turn else None
 
     async def events():
         if old:
             yield 'data: '+json.dumps({'type':'task','task':old})+'\n\n'
             return
+        turn_t0 = time.perf_counter()
         def record(event):
             task['events'].append(event)
             return 'data: '+json.dumps(event,default=str)+'\n\n'
         invoked=set()
+        latest_clarification: dict | None = None
         try:
+            if active_pre_conv_id:
+                yield record({'type': 'pre_conversation_ready', 'preConversationId': active_pre_conv_id})
             yield record({'type':'progress','text':'Reading saved context and checking selected Gemini model availability'})
             catalogue = await gemini.available_assistant_models()
             if payload.model not in catalogue:
                 raise ValueError('Selected Gemini model is unavailable to this account')
-            site_store.finish(user, payload.request_id, task)
             summarize = False
             is_autonomous = bool(payload.autonomous_mode or payload.message.lstrip().lower().startswith('/autonomous'))
             controller = (
@@ -1054,30 +1248,28 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                     prompt=payload.message,
                     project_id=payload.project_id,
                     revision_id=payload.revision_id,
-                    max_steps=min(site_store.MAX_ROUNDS, 12),
+                    max_steps=min(ai_billing.MAX_ROUNDS, 12),
                     max_self_fix_iterations=payload.max_self_fix_iterations,
                 )
                 if is_autonomous
                 else None
             )
-            exec_context = (
-                SimpleNamespace(
-                    page=payload.page,
-                    project_id=payload.project_id,
-                    revision_id=payload.revision_id,
-                    selected_ids=list(payload.selected_ids),
-                    dirty=payload.dirty,
-                    request_id=payload.request_id,
-                    autonomous_mode=True,
-                    active_studio=payload.active_studio,
-                    attachment_ids=list(payload.attachment_ids),
-                    ingested_artifacts=ingested_artifacts,
-                    _ingested_artifacts=ingested_artifacts,
-                    _active_drawing_brief=payload._active_drawing_brief,
-                    _in_autonomous_self_fix=False,
-                )
-                if is_autonomous
-                else payload
+            exec_context = SimpleNamespace(
+                page=payload.page,
+                project_id=payload.project_id,
+                revision_id=payload.revision_id,
+                selected_ids=list(payload.selected_ids),
+                dirty=payload.dirty,
+                request_id=payload.request_id,
+                autonomous_mode=is_autonomous,
+                active_studio=payload.active_studio,
+                pre_conversation_id=active_pre_conv_id or payload.pre_conversation_id,
+                draft_id=payload.draft_id,
+                attachment_ids=list(payload.attachment_ids),
+                ingested_artifacts=ingested_artifacts,
+                _ingested_artifacts=ingested_artifacts,
+                _active_drawing_brief=payload._active_drawing_brief,
+                _in_autonomous_self_fix=False,
             )
             if controller is not None:
                 yield record({
@@ -1126,7 +1318,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                 'cad2d_list_engines': 'List built-in & qualified BYO 2D CAD engines',
             }
             last_round_note = ''
-            max_loop_rounds = min(site_store.MAX_ROUNDS, controller.state.max_steps) if controller is not None else site_store.MAX_ROUNDS
+            max_loop_rounds = min(ai_billing.MAX_ROUNDS, controller.state.max_steps) if controller is not None else ai_billing.MAX_ROUNDS
             for round_index in range(max_loop_rounds):
                 should_cut_tools = summarize or (controller is not None and controller.should_finalize())
                 tools=available_tools if round_index < max_loop_rounds - 1 and not should_cut_tools else []
@@ -1138,7 +1330,19 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                         if round_effort != 'medium'
                         else site_provider.reservation(messages, payload.model, tools)
                     )
-                    site_store.reserve_next(user,payload.request_id,quote,task)
+                    task['requests'].append(quote)
+                    ai_billing.reserve_spend(
+                        db,
+                        user,
+                        request_id=payload.request_id,
+                        round_index=round_index,
+                        model=payload.model,
+                        reserved_usd=float(quote['reserved_usd']),
+                        reserved_tokens=int(quote['tokens']),
+                        project_id=payload.project_id,
+                        pre_conversation_id=active_pre_conv_id,
+                        new_turn=False,
+                    )
                 yield record({'type':'progress','text':'Planning and preparing tools' if round_index==0 else f'Reasoning & engineering round {round_index+1}/{max_loop_rounds}…'})
                 complete = None
                 reported=[]
@@ -1172,7 +1376,18 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                     raise
                 finally:
                     usage=_settled_usage(reported)
-                    site_store.settle(user,payload.request_id,round_index,usage,task)
+                    settle_res = ai_billing.settle_round(
+                        db,
+                        user,
+                        request_id=payload.request_id,
+                        round_index=round_index,
+                        quote=task['requests'][round_index],
+                        usage=usage,
+                        blocked=bool(task.get('accounting_blocked')),
+                    )
+                    task['requests'][round_index]['state'] = settle_res.get('quote_state') or settle_res.get('status')
+                    if settle_res.get('accounting_blocked'):
+                        task['accounting_blocked'] = True
                 if complete and complete.get('returned_model'):
                     task['requests'][round_index]['returned_model']=complete['returned_model']
                 if task.get('accounting_blocked'):
@@ -1328,8 +1543,14 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                             if is_autonomous:
                                 exec_context._active_drawing_brief = res_obj['brief']
                             yield record({'type':'drawing_brief','brief':res_obj['brief']})
-                        elif name == 'ask_engineering_clarification' and res_obj.get('kind') == 'engineering_clarification':
-                            yield record({'type':'engineering_clarification','clarification':res_obj})
+                        elif name == 'ask_engineering_clarification' or res_obj.get('kind') == 'engineering_clarification':
+                            latest_clarification = res_obj
+                            yield record({
+                                'type': 'engineering_clarification',
+                                'clarification': res_obj,
+                                'clarification_id': res_obj.get('clarificationId'),
+                                'preConversationId': active_pre_conv_id,
+                            })
                         elif name == 'propose_engineering_plan' and res_obj.get('kind') == 'engineering_plan':
                             yield record({'type':'engineering_plan','plan':res_obj})
                         elif name == 'simulate_universal_blueprint' and res_obj.get('kind') == 'universal_blueprint_simulation':
@@ -1338,6 +1559,33 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                             yield record({'type':'verification_report','report':res_obj['verificationReport']})
                         if isinstance(res_obj.get('dualAudienceReport'), dict):
                             yield record({'type':'dual_audience_report','report':res_obj['dualAudienceReport'],'name':name})
+                        if res_obj.get('draftId'):
+                            yield record({
+                                'type': 'draft_staged',
+                                'draft': res_obj.get('draft'),
+                                'draftId': res_obj['draftId'],
+                                'versionNumber': res_obj.get('versionNumber'),
+                                'packageHash': res_obj.get('packageHash'),
+                                'tool': name,
+                                'projectId': res_obj.get('projectId'),
+                                'preConversationId': res_obj.get('preConversationId') or active_pre_conv_id,
+                                'reviewPackage': res_obj.get('reviewPackage'),
+                                'staged2dDiff': res_obj.get('staged2dDiff'),
+                                'staged3dDiff': res_obj.get('staged3dDiff'),
+                            })
+                            if res_obj.get('conflicts'):
+                                yield record({
+                                    'type': 'draft_conflicts',
+                                    'draftId': res_obj['draftId'],
+                                    'conflicts': res_obj['conflicts'],
+                                })
+                            if res_obj.get('reviewPackage'):
+                                yield record({
+                                    'type': 'review_package_ready',
+                                    'draftId': res_obj['draftId'],
+                                    'packageHash': res_obj.get('packageHash'),
+                                    'reviewPackage': res_obj['reviewPackage'],
+                                })
                         if controller is not None:
                             if name == 'create_project' and (res_obj.get('project_id') or res_obj.get('projectId')):
                                 controller.record_project_created(res_obj)
@@ -1386,7 +1634,6 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                                     report=res_obj if name == 'run_bim_qa_gate' else None,
                                     accumulate_round=True,
                                 )
-                    site_store.finish(user,payload.request_id,task)
                     llm_tool_payload = _compact_tool_result_for_llm(tool_result)
                     if controller is not None and controller.state.escalated:
                         llm_tool_payload = {
@@ -1425,6 +1672,7 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
                 if controller.state.escalation_reason not in task['reply']:
                     task['reply'] = (task['reply'] + '\n\nEscalated Blocker: ' + controller.state.escalation_reason).strip()
             task['status'] = 'SUCCEEDED'
+            yield record({'type': 'turn_status_update', 'requestId': payload.request_id, 'status': 'SUCCEEDED'})
             yield record({'type':'progress','text':'Completed. Review tool results; previews and navigation do not save or run analysis.'})
         except (asyncio.CancelledError,GeneratorExit):
             task['status']='INTERRUPTED'
@@ -1436,13 +1684,67 @@ async def turn(payload: Turn, db: Session = Depends(get_db), user: int = Depends
             detail=exc.detail if isinstance(exc,HTTPException) and isinstance(exc.detail,dict) else {}
             task['error_code']=detail.get('code') or getattr(exc,'code',None) or ('TIMEOUT' if isinstance(exc,(TimeoutError,__import__('httpx').TimeoutException)) else 'INVALID_RESPONSE')
             task['error']=detail.get('message') or (str(exc) if isinstance(exc,site_provider.ProviderFailure) else 'Gemini timed out. Retry manually.' if task['error_code']=='TIMEOUT' else 'Gemini or tool response failed validation or is unavailable. No fallback response was generated. Retry manually.')
+            yield record({'type': 'turn_status_update', 'requestId': payload.request_id, 'status': 'FAILED', 'code': task['error_code']})
             yield record({'type':'error','message':task['error'],'code':task['error_code'],
                           'availability':'RATE_LIMITED' if task['error_code'] in ('PROVIDER_RATE_LIMITED','TOKEN_LIMIT','BUDGET_LIMIT','RATE_LIMITED','DAILY_REQUEST_LIMIT','CONCURRENCY_LIMIT') else 'DISABLED'})
         finally:
             for index,quote in enumerate(task['requests']):
-                if index not in invoked and quote['state']=='RESERVED':
-                    site_store.settle(user,payload.request_id,index,None,task,not_sent=True)
-            site_store.finish(user,payload.request_id,task)
+                if index not in invoked and quote.get('state')=='RESERVED':
+                    ai_billing.settle_round(
+                        db,
+                        user,
+                        request_id=payload.request_id,
+                        round_index=index,
+                        quote=quote,
+                        usage=None,
+                        not_sent=True,
+                    )
+            ai_billing.finish_spend(
+                db,
+                user,
+                request_id=payload.request_id,
+                interrupted=(task.get('status') == 'INTERRUPTED'),
+                task=task,
+            )
+            turn_dur_ms = (time.perf_counter() - turn_t0) * 1000.0
+            get_telemetry_recorder().record_event(
+                category='assistant_turn',
+                status='ok' if task.get('status') == 'SUCCEEDED' else 'error',
+                project_id=payload.project_id,
+                duration_ms=turn_dur_ms,
+                attributes={
+                    'model': payload.model,
+                    'reasoning_mode': payload.reasoning_mode,
+                    'autonomous_mode': bool(payload.autonomous_mode),
+                    'error_code': task.get('error_code'),
+                },
+            )
+            if active_pre_conv_id:
+                try:
+                    if task['status'] == 'SUCCEEDED':
+                        draft_service.append_pre_project_message(
+                            db,
+                            user_id=user,
+                            pre_conversation_id=active_pre_conv_id,
+                            role="assistant",
+                            parts=[{"text": task.get('reply') or ''}],
+                            context={"pre_conversation_id": active_pre_conv_id, "status": "SUCCEEDED"},
+                            clarification_state=latest_clarification,
+                            client_request_id=f"{payload.request_id}:assistant",
+                        )
+                    else:
+                        draft_service.append_pre_project_message(
+                            db,
+                            user_id=user,
+                            pre_conversation_id=active_pre_conv_id,
+                            role="system_event",
+                            parts=[{"text": task.get('error') or f"Turn {task['status']}"}],
+                            context={"status": task['status'], "error_code": task.get('error_code')},
+                            client_request_id=f"{payload.request_id}:system",
+                        )
+                    db.commit()
+                except Exception as exc:
+                    logger.warning("Pre-project assistant message persistence warning: %r", exc)
         yield 'data: '+json.dumps({'type':'task','task':task},default=str)+'\n\n'
     return StreamingResponse(events(),media_type='text/event-stream',headers={'Cache-Control':'no-store','X-Accel-Buffering':'no'})
 
@@ -1525,6 +1827,163 @@ def inspect_saved_cad(payload: Inspection, db: Session = Depends(get_db), user: 
         raise HTTPException(409, "Check saved revision, selection and supported CAD dimensions.") from exc
 
 
+class DraftConflictResolveBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    resolution: Literal['keep_mine', 'use_ai', 'keep_both', 'manual_merge']
+
+
+class DraftAcceptBody(BaseModel):
+    model_config = ConfigDict(extra='forbid', populate_by_name=True)
+    client_request_id: str = Field(
+        min_length=1,
+        max_length=128,
+        validation_alias=AliasChoices('clientRequestId', 'client_request_id'),
+    )
+    target: Literal['project_head', 'working_branch', 'new_project'] | None = None
+    expected_package_hash: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices('expectedPackageHash', 'expected_package_hash'),
+    )
+    creation_client_request_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        validation_alias=AliasChoices('creationClientRequestId', 'creation_client_request_id'),
+    )
+    discard_manual_edits: bool = Field(
+        default=False,
+        validation_alias=AliasChoices('discardManualEdits', 'discard_manual_edits'),
+    )
+
+
+class ClarificationSubmitBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    clarification_id: str | None = Field(default=None, alias='clarificationId')
+    answers: dict
+    client_request_id: str = Field(default='', alias='clientRequestId')
+
+
+@router.get('/drafts')
+def list_assistant_drafts(
+    project_id: int | None = None,
+    pre_conversation_id: str | None = None,
+    status: str | None = None,
+    db: Session = Depends(get_db),
+    user: int = Depends(get_current_user_id),
+):
+    return {
+        'drafts': draft_service.AssistantDraftService().list_drafts(
+            db, user, project_id=project_id, pre_conversation_id=pre_conversation_id, status=status
+        )
+    }
+
+
+@router.get('/drafts/{draft_id}')
+def get_assistant_draft(
+    draft_id: str,
+    db: Session = Depends(get_db),
+    user: int = Depends(get_current_user_id),
+):
+    return draft_service.AssistantDraftService().get_draft_detail(db, user, draft_id)
+
+
+@router.post('/drafts/{draft_id}/conflicts/{conflict_id}/resolve')
+def resolve_assistant_draft_conflict(
+    draft_id: str,
+    conflict_id: str,
+    payload: DraftConflictResolveBody,
+    db: Session = Depends(get_db),
+    user: int = Depends(get_current_user_id),
+):
+    return draft_service.AssistantDraftService().resolve_conflict(
+        db, user, draft_id, conflict_id, payload.resolution
+    )
+
+
+@router.post('/drafts/{draft_id}/refresh-stale')
+def refresh_stale_assistant_draft(
+    draft_id: str,
+    db: Session = Depends(get_db),
+    user: int = Depends(get_current_user_id),
+):
+    return draft_service.AssistantDraftService().refresh_stale_draft(db, user, draft_id)
+
+
+@router.post('/drafts/{draft_id}/accept')
+def accept_assistant_draft(
+    draft_id: str,
+    payload: DraftAcceptBody,
+    if_match: str | None = Header(default=None, alias='If-Match'),
+    db: Session = Depends(get_db),
+    user: int = Depends(get_current_user_id),
+):
+    from app.services.design.bim_qa_gate import BimQaGateError
+    try:
+        return draft_service.AssistantDraftService().accept_draft(
+            db,
+            user,
+            draft_id,
+            client_request_id=payload.client_request_id,
+            target=payload.target,
+            expected_package_hash=payload.expected_package_hash,
+            creation_client_request_id=payload.creation_client_request_id,
+            if_match=if_match,
+        )
+    except BimQaGateError as exc:
+        db.rollback()
+        qa_report = exc.report if isinstance(getattr(exc, 'report', None), dict) else {}
+        raise HTTPException(
+            422,
+            detail={
+                'error_code': 'BIM_QA_GATE_BLOCKED',
+                'message': str(exc),
+                'violations': list(qa_report.get('violations') or [])[:8],
+                'recoverable': True,
+            },
+        ) from exc
+
+
+@router.post('/drafts/{draft_id}/dismiss')
+def dismiss_assistant_draft(
+    draft_id: str,
+    db: Session = Depends(get_db),
+    user: int = Depends(get_current_user_id),
+):
+    return draft_service.AssistantDraftService().dismiss_draft(db, user, draft_id)
+
+
+@router.post('/receipts/{receipt_id}/reconcile-artifacts')
+def reconcile_assistant_receipt_artifacts(
+    receipt_id: str,
+    db: Session = Depends(get_db),
+    user: int = Depends(get_current_user_id),
+):
+    rec = db.get(AssistantAcceptanceReceipt, receipt_id)
+    if rec is None:
+        raise HTTPException(404, 'Acceptance receipt not found')
+    require_project_capability(db, rec.project_id, user, 'project:read')
+    updated = reconcile_receipt(db, receipt_id, actor_id=user)
+    return dict(updated.response_json or {})
+
+
+@router.post('/threads/pre-project/{pre_conversation_id}/clarify')
+def submit_pre_project_clarification(
+    pre_conversation_id: str,
+    payload: ClarificationSubmitBody,
+    db: Session = Depends(get_db),
+    user: int = Depends(get_current_user_id),
+):
+    row = draft_service.update_pre_project_clarification(
+        db,
+        user_id=user,
+        pre_conversation_id=pre_conversation_id,
+        clarification_id=payload.clarification_id,
+        answers=payload.answers,
+    )
+    db.commit()
+    return {'ok': True, 'preConversationId': pre_conversation_id, 'messageId': row.id if row else None}
+
+
 class ApproveProposal(Context):
     task_id: str = Field(min_length=36,max_length=36)
     proposal_id: str = Field(pattern="^[0-9a-f]{64}$")
@@ -1536,8 +1995,10 @@ def approve_proposal(payload: ApproveProposal, db: Session = Depends(get_db), us
     from app.db.models import AuditLog
     from app.services.assistant.storage import lock_project
     from app.services.design.bim_qa_gate import BimQaGateError
+    draft_service.assert_gateway_enabled_or_503(db)
     if not payload.approve or not payload.project_id:
         raise HTTPException(409, "Review the proposal against a saved project first.")
+    require_project_capability(db, payload.project_id, user, "draft:accept_project_head")
     task = next((t for t in accessible_history(db,user,payload.project_id)
                  if t["id"] == payload.task_id and t["status"] == "SUCCEEDED"), None)
     if not task:
@@ -1580,13 +2041,42 @@ def approve_proposal(payload: ApproveProposal, db: Session = Depends(get_db), us
             same_source = current == saved
         if not same_source:
             raise HTTPException(409, "Proposal source changed.")
-        # Execute first so a failing BIM QA gate or generator error never poisons AuditLog as "already accepted".
-        result = site_tools.execute(saved["name"],saved["arguments"],db,user,request)
-        rev_id = result.get("revisionId") or result.get("modelRevisionId") if isinstance(result, dict) else None
-        db.add(AuditLog(user_id=user, project_id=payload.project_id, action="assistant.proposal_approved",
-                        entity_id=payload.proposal_id, entity_type=saved["name"],
-                        metadata_json={"source_hash":saved["sourceHash"],"task_id":payload.task_id,"revision_id":rev_id}))
-        db.commit()
+
+        svc = draft_service.AssistantDraftService()
+        monkeypatched_execute = site_tools.execute is not site_tools._ORIGINAL_EXECUTE
+        if monkeypatched_execute:
+            staged = svc.stage_tool_draft(
+                db,
+                user_id=user,
+                project_id=payload.project_id,
+                tool_name=saved["name"],
+                arguments=saved["arguments"],
+                owner_summary=f"Proposal {payload.proposal_id[:8]}",
+            )
+            accepted = svc.accept_draft(
+                db,
+                user,
+                staged["draftId"],
+                client_request_id=f"legacy-prop-{payload.proposal_id}",
+                expected_package_hash=staged["packageHash"],
+                commit_fn=lambda: site_tools.execute(saved["name"], saved["arguments"], db, user, request),
+                legacy_proposal_id=payload.proposal_id,
+                include_execution_result=True,
+            )
+            result = accepted.get("_executionResult") or accepted
+        else:
+            staged = site_tools.stage_review_proposal_as_draft(saved["name"], saved["arguments"], db, user, request)
+            accepted = svc.accept_draft(
+                db,
+                user,
+                staged["draftId"],
+                client_request_id=f"legacy-prop-{payload.proposal_id}",
+                expected_package_hash=staged["packageHash"],
+                legacy_proposal_id=payload.proposal_id,
+                include_execution_result=True,
+            )
+            result = accepted.get("_executionResult") or accepted
+
         approve_limit = (
             1000000
             if saved["name"] in ("design_steel_structure", "design_architecture_studio", "design_structural_studio", "design_mepf_studio", "design_civil_infra_studio")

@@ -1,7 +1,9 @@
 import * as THREE from "three";
-import type { EditableModelComponent } from "@/lib/types";
+import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree, MeshBVH } from "three-mesh-bvh";
+import type { EditableModelComponent, EditableModelDocument } from "@/lib/types";
+import { expandOccurrencePatterns } from "@/lib/editable-model";
 import { componentRotationOrder } from "./editor-transform";
-export { componentRotationOrder };
+export { componentRotationOrder, expandOccurrencePatterns };
 import { nativeGeometry } from "./native-catalog";
 import { cadBufferGeometry } from "@/lib/cad-mesh";
 import { getSharedHardwareGeometry, type HardwareGeometryDetail } from "@/lib/hardware-geometry";
@@ -15,6 +17,8 @@ import { catalogPartGeometry } from "@/lib/catalog-part-geometry";
 import { getSharedSpecialInfraGeometry } from "@/lib/special-infra-geometry";
 import { getSharedTempWorksGeometry } from "@/lib/temp-works-geometry";
 import { buildChamferedHexGeometry } from "@/lib/cad-math-utils";
+import { buildShellGridGeometry, hashShellGrid } from "@/lib/structural-geometry";
+import type { FreeformBooleanShapeSpec, FreeformOpLiteral, FreeformRecipeSpec } from "@/lib/universal-component";
 
 type BatchedSegment = {
   kind?: string;
@@ -219,6 +223,624 @@ export function isMicroHardwareOrInstanced(component: EditableModelComponent, in
   return /bolt|fastener|nut|washer|anchor|rivet|screw|nail|stud|coupler|rebar/i.test(component.category || "");
 }
 
+function signedArea2D(pts: readonly [number, number][]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[(i + 1) % pts.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return 0.5 * a;
+}
+
+function dedupeLoopPoints(pts: readonly number[][]): number[][] {
+  if (pts.length >= 2) {
+    const a = pts[0];
+    const b = pts[pts.length - 1];
+    const d = Math.hypot((a[0] ?? 0) - (b[0] ?? 0), (a[1] ?? 0) - (b[1] ?? 0), (a[2] ?? 0) - (b[2] ?? 0));
+    if (d < 1e-8) return pts.slice(0, -1);
+  }
+  return [...pts];
+}
+
+function resampleClosedLoop(pts: readonly number[][], nOut: number): number[][] {
+  const clean = dedupeLoopPoints(pts);
+  if (clean.length === nOut || clean.length < 3) return clean;
+  const dims = clean[0].length;
+  const closed = [...clean, clean[0]];
+  const cum: number[] = [0];
+  for (let i = 0; i < closed.length - 1; i++) {
+    const p0 = closed[i];
+    const p1 = closed[i + 1];
+    const segLen = Math.hypot(
+      (p1[0] ?? 0) - (p0[0] ?? 0),
+      (p1[1] ?? 0) - (p0[1] ?? 0),
+      dims >= 3 ? (p1[2] ?? 0) - (p0[2] ?? 0) : 0,
+    );
+    cum.push(cum[cum.length - 1] + segLen);
+  }
+  const total = cum[cum.length - 1];
+  if (total <= 1e-12) return clean.slice(0, nOut);
+  const out: number[][] = [];
+  for (let k = 0; k < nOut; k++) {
+    const target = (k / nOut) * total;
+    let seg = 0;
+    while (seg < cum.length - 2 && cum[seg + 1] < target) seg++;
+    const span = Math.max(1e-12, cum[seg + 1] - cum[seg]);
+    const t = Math.max(0, Math.min(1, (target - cum[seg]) / span));
+    const row: number[] = [];
+    for (let d = 0; d < dims; d++) {
+      row.push((closed[seg][d] ?? 0) * (1 - t) + (closed[seg + 1][d] ?? 0) * t);
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function earclip2D(ptsIn: readonly [number, number][]): [number, number, number][] {
+  const n = ptsIn.length;
+  if (n < 3) return [];
+  const area = signedArea2D(ptsIn);
+  const reversed = area < 0;
+  const pts = reversed ? [...ptsIn].reverse() : [...ptsIn];
+  const idxMap = reversed
+    ? Array.from({ length: n }, (_, i) => n - 1 - i)
+    : Array.from({ length: n }, (_, i) => i);
+  const remaining = Array.from({ length: n }, (_, i) => i);
+  const tris: [number, number, number][] = [];
+  const cross = (a: [number, number], b: [number, number], c: [number, number]) =>
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const inTri = (p: [number, number], a: [number, number], b: [number, number], c: [number, number]) =>
+    cross(a, b, p) >= -1e-9 && cross(b, c, p) >= -1e-9 && cross(c, a, p) >= -1e-9;
+
+  let guard = n * n * 2;
+  while (remaining.length > 3 && guard > 0) {
+    guard--;
+    let found = false;
+    const m = remaining.length;
+    for (let i = 0; i < m; i++) {
+      const ip = remaining[(i - 1 + m) % m];
+      const ic = remaining[i];
+      const ix = remaining[(i + 1) % m];
+      const pa = pts[ip];
+      const pb = pts[ic];
+      const pc = pts[ix];
+      if (cross(pa, pb, pc) <= 1e-10) continue;
+      let blocked = false;
+      for (const j of remaining) {
+        if (j !== ip && j !== ic && j !== ix && inTri(pts[j], pa, pb, pc)) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+      tris.push([idxMap[ip], idxMap[ic], idxMap[ix]]);
+      remaining.splice(i, 1);
+      found = true;
+      break;
+    }
+    if (!found) break;
+  }
+  if (remaining.length === 3) {
+    tris.push([idxMap[remaining[0]], idxMap[remaining[1]], idxMap[remaining[2]]]);
+  }
+  return tris;
+}
+
+function skinRingsWatertight(
+  rings3d: THREE.Vector3[][],
+  capStart2d: [number, number][] | null,
+  capEnd2d: [number, number][] | null,
+  flipWinding = false,
+): THREE.BufferGeometry {
+  const nRings = rings3d.length;
+  const nPts = rings3d[0]?.length ?? 0;
+  const positions: number[] = [];
+  const pushTri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => {
+    if (flipWinding) {
+      positions.push(a.x, a.y, a.z, c.x, c.y, c.z, b.x, b.y, b.z);
+    } else {
+      positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    }
+  };
+  for (let r = 0; r < nRings - 1; r++) {
+    for (let j = 0; j < nPts; j++) {
+      const jn = (j + 1) % nPts;
+      const p00 = rings3d[r][j];
+      const p01 = rings3d[r][jn];
+      const p10 = rings3d[r + 1][j];
+      const p11 = rings3d[r + 1][jn];
+      pushTri(p00, p01, p11);
+      pushTri(p00, p11, p10);
+    }
+  }
+  if (capStart2d && capStart2d.length >= 3) {
+    for (const [a, b, c] of earclip2D(capStart2d)) {
+      pushTri(rings3d[0][a], rings3d[0][c], rings3d[0][b]);
+    }
+  }
+  if (capEnd2d && capEnd2d.length >= 3) {
+    const last = rings3d[nRings - 1];
+    for (const [a, b, c] of earclip2D(capEnd2d)) {
+      pushTri(last[a], last[b], last[c]);
+    }
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geom.computeVertexNormals();
+  return geom;
+}
+
+export function resolveFreeformOperation(component: EditableModelComponent): FreeformOpLiteral | null {
+  const u = component.universal;
+  if (!u?.geometry) return null;
+  const op = u.geometry.freeform_recipe?.operation;
+  if (op) return op;
+  const prof = (u.geometry.profile || "").trim().toLowerCase();
+  if (
+    prof === "freeform_loft" ||
+    prof === "freeform_revolve" ||
+    prof === "freeform_sweep" ||
+    prof === "freeform_shell" ||
+    prof === "freeform_boolean"
+  ) {
+    return prof;
+  }
+  const vid = (u.identity?.variant || "").trim().toUpperCase();
+  if (vid.includes("FREEFORM-LOFT") || vid.endsWith("-LOFT")) return "freeform_loft";
+  if (vid.includes("FREEFORM-REVOLVE") || vid.endsWith("-REVOLVE")) return "freeform_revolve";
+  if (vid.includes("FREEFORM-SWEEP") || vid.endsWith("-SWEEP")) return "freeform_sweep";
+  if (vid.includes("FREEFORM-SHELL")) return "freeform_shell";
+  if (vid.includes("FREEFORM-BOOLEAN") || vid.endsWith("-BOOLEAN")) return "freeform_boolean";
+  return null;
+}
+
+export function freeformGeometrySignature(
+  component: EditableModelComponent,
+  detail: HardwareGeometryDetail = "detailed",
+): string | null {
+  const op = resolveFreeformOperation(component);
+  if (!op) return null;
+  const g = component.universal!.geometry;
+  const recipe = g.freeform_recipe;
+  const gridSig = hashShellGrid(
+    recipe?.shell_grid_m ?? g.shell_grid,
+    recipe?.shell_grid_m ? [0, 0, 0] : component.transform?.position ?? [0, 0, 0],
+    recipe?.shell_thickness_mm ?? g.thickness_mm ?? 120,
+  );
+  return JSON.stringify([
+    "freeform",
+    detail,
+    op,
+    g.width_mm ?? 0,
+    g.height_mm ?? 0,
+    g.length_mm ?? 0,
+    g.thickness_mm ?? 0,
+    recipe ?? null,
+    gridSig,
+  ]);
+}
+
+function pointInPolygon2D(px: number, py: number, poly: readonly [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0];
+    const yi = poly[i][1];
+    const xj = poly[j][0];
+    const yj = poly[j][1];
+    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-18) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInShapeSpec(pt: [number, number, number], spec: FreeformBooleanShapeSpec): boolean {
+  const c = spec.center_m ?? [0, 0, 0];
+  const lx = pt[0] - c[0];
+  const ly = pt[1] - c[1];
+  const lz = pt[2] - c[2];
+  if (spec.kind === "box") {
+    const s = spec.size_m ?? [spec.width_m ?? 4, spec.depth_m ?? 4, spec.height_m ?? 4];
+    return Math.abs(lx) <= 0.5 * s[0] && Math.abs(ly) <= 0.5 * s[1] && Math.abs(lz) <= 0.5 * s[2];
+  }
+  if (spec.kind === "cylinder") {
+    const r = spec.radius_m ?? 2;
+    const h = spec.height_m ?? 6;
+    return lx * lx + ly * ly <= r * r && Math.abs(lz) <= 0.5 * h;
+  }
+  if (spec.kind === "twisted_tower") {
+    const w = spec.width_m ?? 12;
+    const d = spec.depth_m ?? 12;
+    const h = spec.height_m ?? 30;
+    if (lz < 0 || lz > h) return false;
+    const t = Math.max(0, Math.min(1, lz / h));
+    const twistRad = THREE.MathUtils.degToRad((spec.total_twist_deg ?? 60) * t);
+    const taper = 1 + ((spec.taper_ratio ?? 1) - 1) * t;
+    const ca = Math.cos(-twistRad);
+    const sa = Math.sin(-twistRad);
+    const ux = (lx * ca - ly * sa) / Math.max(1e-4, taper);
+    const uy = (lx * sa + ly * ca) / Math.max(1e-4, taper);
+    return Math.abs(ux) <= 0.5 * w && Math.abs(uy) <= 0.5 * d;
+  }
+  if (spec.kind === "mesh" && Array.isArray(spec.vertices_m) && Array.isArray(spec.faces)) {
+    const verts = spec.vertices_m;
+    const faces = spec.faces;
+    let hits = 0;
+    const rayDir = new THREE.Vector3(0.31, 0.57, 0.76).normalize();
+    const orig = new THREE.Vector3(pt[0], pt[1], pt[2]);
+    const ray = new THREE.Ray(orig, rayDir);
+    const va = new THREE.Vector3();
+    const vb = new THREE.Vector3();
+    const vc = new THREE.Vector3();
+    const target = new THREE.Vector3();
+    for (const [i0, i1, i2] of faces) {
+      const p0 = verts[i0];
+      const p1 = verts[i1];
+      const p2 = verts[i2];
+      if (!p0 || !p1 || !p2) continue;
+      va.set(p0[0], p0[1], p0[2]);
+      vb.set(p1[0], p1[1], p1[2]);
+      vc.set(p2[0], p2[1], p2[2]);
+      if (ray.intersectTriangle(va, vb, vc, false, target)) hits++;
+    }
+    return hits % 2 === 1;
+  }
+  return pointInPolygon2D(lx, ly, [[-1, -1], [1, -1], [1, 1], [-1, 1]]);
+}
+
+function shapeSpecBounds(spec: FreeformBooleanShapeSpec): [[number, number, number], [number, number, number]] {
+  const c = spec.center_m ?? [0, 0, 0];
+  if (spec.kind === "box") {
+    const s = spec.size_m ?? [spec.width_m ?? 4, spec.depth_m ?? 4, spec.height_m ?? 4];
+    return [
+      [c[0] - 0.5 * s[0], c[1] - 0.5 * s[1], c[2] - 0.5 * s[2]],
+      [c[0] + 0.5 * s[0], c[1] + 0.5 * s[1], c[2] + 0.5 * s[2]],
+    ];
+  }
+  if (spec.kind === "cylinder") {
+    const r = spec.radius_m ?? 2;
+    const h = spec.height_m ?? 6;
+    return [[c[0] - r, c[1] - r, c[2] - 0.5 * h], [c[0] + r, c[1] + r, c[2] + 0.5 * h]];
+  }
+  if (spec.kind === "twisted_tower") {
+    const w = spec.width_m ?? 12;
+    const d = spec.depth_m ?? 12;
+    const h = spec.height_m ?? 30;
+    const rad = 0.5 * Math.hypot(w, d) * Math.max(1, spec.taper_ratio ?? 1);
+    return [[c[0] - rad, c[1] - rad, c[2]], [c[0] + rad, c[1] + rad, c[2] + h]];
+  }
+  if (spec.kind === "mesh" && Array.isArray(spec.vertices_m) && spec.vertices_m.length > 0) {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const [x, y, z] of spec.vertices_m) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
+    }
+    return [[minX, minY, minZ], [maxX, maxY, maxZ]];
+  }
+  return [[c[0] - 2, c[1] - 2, c[2] - 2], [c[0] + 2, c[1] + 2, c[2] + 2]];
+}
+
+function buildBooleanCsgGeometry(
+  recipe: FreeformRecipeSpec | null | undefined,
+  wM: number,
+  lM: number,
+  hM: number,
+  detail: HardwareGeometryDetail,
+): THREE.BufferGeometry {
+  const op = recipe?.boolean_op ?? "difference";
+  const shapeA: FreeformBooleanShapeSpec = recipe?.shape_a ?? {
+    kind: "box",
+    center_m: [0, 0, 0],
+    size_m: [wM, lM, hM],
+  };
+  const shapeB: FreeformBooleanShapeSpec = recipe?.shape_b ?? {
+    kind: "cylinder",
+    center_m: [0, 0, 0],
+    radius_m: Math.max(0.15, Math.min(wM, lM) * 0.28),
+    height_m: hM * 1.2,
+  };
+  const [minA, maxA] = shapeSpecBounds(shapeA);
+  const [minB, maxB] = shapeSpecBounds(shapeB);
+  const bMin: [number, number, number] = [
+    Math.min(minA[0], minB[0]),
+    Math.min(minA[1], minB[1]),
+    Math.min(minA[2], minB[2]),
+  ];
+  const bMax: [number, number, number] = [
+    Math.max(maxA[0], maxB[0]),
+    Math.max(maxA[1], maxB[1]),
+    Math.max(maxA[2], maxB[2]),
+  ];
+  const res = detail === "simplified" ? 16 : 26;
+  const dx = Math.max(1e-3, (bMax[0] - bMin[0]) / res);
+  const dy = Math.max(1e-3, (bMax[1] - bMin[1]) / res);
+  const dz = Math.max(1e-3, (bMax[2] - bMin[2]) / res);
+  const occ = new Uint8Array(res * res * res);
+  const idxOf = (ix: number, iy: number, iz: number) => (ix * res + iy) * res + iz;
+
+  for (let ix = 0; ix < res; ix++) {
+    const x = bMin[0] + (ix + 0.5) * dx;
+    for (let iy = 0; iy < res; iy++) {
+      const y = bMin[1] + (iy + 0.5) * dy;
+      for (let iz = 0; iz < res; iz++) {
+        const z = bMin[2] + (iz + 0.5) * dz;
+        const inA = pointInShapeSpec([x, y, z], shapeA);
+        const inB = pointInShapeSpec([x, y, z], shapeB);
+        const inside =
+          op === "union" ? inA || inB : op === "intersection" ? inA && inB : inA && !inB;
+        if (inside) occ[idxOf(ix, iy, iz)] = 1;
+      }
+    }
+  }
+
+  const positions: number[] = [];
+  const emitQuad = (
+    p0: [number, number, number],
+    p1: [number, number, number],
+    p2: [number, number, number],
+    p3: [number, number, number],
+  ) => {
+    positions.push(
+      p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2],
+      p0[0], p0[1], p0[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2],
+    );
+  };
+  const hx = 0.5 * dx;
+  const hy = 0.5 * dy;
+  const hz = 0.5 * dz;
+  for (let ix = 0; ix < res; ix++) {
+    const cx = bMin[0] + (ix + 0.5) * dx;
+    for (let iy = 0; iy < res; iy++) {
+      const cy = bMin[1] + (iy + 0.5) * dy;
+      for (let iz = 0; iz < res; iz++) {
+        if (!occ[idxOf(ix, iy, iz)]) continue;
+        const cz = bMin[2] + (iz + 0.5) * dz;
+        if (ix === 0 || !occ[idxOf(ix - 1, iy, iz)])
+          emitQuad([cx - hx, cy - hy, cz - hz], [cx - hx, cy - hy, cz + hz], [cx - hx, cy + hy, cz + hz], [cx - hx, cy + hy, cz - hz]);
+        if (ix === res - 1 || !occ[idxOf(ix + 1, iy, iz)])
+          emitQuad([cx + hx, cy - hy, cz - hz], [cx + hx, cy + hy, cz - hz], [cx + hx, cy + hy, cz + hz], [cx + hx, cy - hy, cz + hz]);
+        if (iy === 0 || !occ[idxOf(ix, iy - 1, iz)])
+          emitQuad([cx - hx, cy - hy, cz - hz], [cx + hx, cy - hy, cz - hz], [cx + hx, cy - hy, cz + hz], [cx - hx, cy - hy, cz + hz]);
+        if (iy === res - 1 || !occ[idxOf(ix, iy + 1, iz)])
+          emitQuad([cx - hx, cy + hy, cz - hz], [cx - hx, cy + hy, cz + hz], [cx + hx, cy + hy, cz + hz], [cx + hx, cy + hy, cz - hz]);
+        if (iz === 0 || !occ[idxOf(ix, iy, iz - 1)])
+          emitQuad([cx - hx, cy - hy, cz - hz], [cx - hx, cy + hy, cz - hz], [cx + hx, cy + hy, cz - hz], [cx + hx, cy - hy, cz - hz]);
+        if (iz === res - 1 || !occ[idxOf(ix, iy, iz + 1)])
+          emitQuad([cx - hx, cy - hy, cz + hz], [cx + hx, cy - hy, cz + hz], [cx + hx, cy + hy, cz + hz], [cx - hx, cy + hy, cz + hz]);
+      }
+    }
+  }
+  if (positions.length === 0) {
+    return new THREE.BoxGeometry(Math.max(0.1, wM), Math.max(0.1, lM), Math.max(0.1, hM));
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geom.computeVertexNormals();
+  return geom;
+}
+
+export function buildFreeformBufferGeometry(
+  component: EditableModelComponent,
+  detail: HardwareGeometryDetail = "detailed",
+): THREE.BufferGeometry | null {
+  const op = resolveFreeformOperation(component);
+  if (!op) return null;
+  const g = component.universal!.geometry;
+  const recipe = g.freeform_recipe;
+  const wM = Math.max(0.1, (g.width_mm ?? 4000) / 1000);
+  const lM = Math.max(0.1, (g.length_mm ?? g.width_mm ?? 4000) / 1000);
+  const hM = Math.max(0.1, (g.height_mm ?? 4000) / 1000);
+  const thkM = Math.max(0.02, ((recipe?.shell_thickness_mm ?? g.thickness_mm ?? 140) / 1000));
+
+  if (op === "freeform_loft") {
+    const rawProfiles =
+      recipe?.profiles_xy_or_xyz_m && recipe.profiles_xy_or_xyz_m.length >= 2
+        ? recipe.profiles_xy_or_xyz_m
+        : [
+            [[-0.5 * wM, -0.5 * lM], [0.5 * wM, -0.5 * lM], [0.5 * wM, 0.5 * lM], [-0.5 * wM, 0.5 * lM]],
+            [[-0.35 * wM, -0.35 * lM], [0.35 * wM, -0.35 * lM], [0.35 * wM, 0.35 * lM], [-0.35 * wM, 0.35 * lM]],
+          ];
+    const hasZ = (rawProfiles[0]?.[0]?.length ?? 0) >= 3;
+    const heights =
+      recipe?.heights_m && recipe.heights_m.length === rawProfiles.length
+        ? recipe.heights_m
+        : rawProfiles.map((_, idx) => (idx / Math.max(1, rawProfiles.length - 1)) * hM);
+    const cleaned = rawProfiles.map((p) => dedupeLoopPoints(p));
+    const nTarget = Math.max(3, ...cleaned.map((p) => p.length));
+    const sameCount = cleaned.every((p) => p.length === nTarget);
+    const rings3d: THREE.Vector3[][] = [];
+    const rings2d: [number, number][][] = [];
+    cleaned.forEach((loop, idx) => {
+      let loopN = sameCount ? loop : resampleClosedLoop(loop, nTarget);
+      let xy = loopN.map((pt): [number, number] => [pt[0] ?? 0, pt[1] ?? 0]);
+      if (signedArea2D(xy) < 0) {
+        loopN = [...loopN].reverse();
+        xy = [...xy].reverse();
+      }
+      const zDefault = heights[idx] ?? 0;
+      rings3d.push(
+        loopN.map((pt) => new THREE.Vector3(pt[0] ?? 0, pt[1] ?? 0, hasZ && pt.length >= 3 ? (pt[2] ?? zDefault) : zDefault)),
+      );
+      rings2d.push(xy);
+    });
+    return skinRingsWatertight(rings3d, rings2d[0], rings2d[rings2d.length - 1]);
+  }
+
+  if (op === "freeform_revolve") {
+    const rawProf =
+      recipe?.profile_rz_m && recipe.profile_rz_m.length >= 3
+        ? recipe.profile_rz_m
+        : [
+            [Math.max(0.15, 0.25 * wM), -0.5 * hM],
+            [Math.max(0.25, 0.5 * wM), -0.2 * hM],
+            [Math.max(0.2, 0.35 * wM), 0.5 * hM],
+            [Math.max(0.1, 0.15 * wM), 0.5 * hM],
+          ];
+    let clean = dedupeLoopPoints(rawProf).map((pt): [number, number] => [Math.max(1e-5, pt[0] ?? 0), pt[1] ?? 0]);
+    if (signedArea2D(clean) < 0) clean = clean.reverse();
+    const angleDeg = Math.max(1, Math.min(360, recipe?.angle_deg ?? 360));
+    const fullRev = angleDeg >= 359.999;
+    const segs = Math.max(6, detail === "simplified" ? Math.min(16, recipe?.segments ?? 16) : (recipe?.segments ?? 32));
+    const nRings = fullRev ? segs : segs + 1;
+    const axis = recipe?.axis ?? "z";
+    const rings: THREE.Vector3[][] = [];
+    for (let s = 0; s < nRings; s++) {
+      const ang = ((fullRev ? s / segs : s / segs) * angleDeg * Math.PI) / 180;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      rings.push(
+        clean.map(([r, z]) => {
+          if (axis === "y") return new THREE.Vector3(r * ca, z, r * sa);
+          if (axis === "x") return new THREE.Vector3(z, r * ca, r * sa);
+          return new THREE.Vector3(r * ca, r * sa, z);
+        }),
+      );
+    }
+    const flipWinding = axis === "z" || axis === "x";
+    if (fullRev) {
+      rings.push(rings[0]);
+      return skinRingsWatertight(rings, null, null, flipWinding);
+    }
+    return skinRingsWatertight(rings, clean, clean, flipWinding);
+  }
+
+  if (op === "freeform_sweep") {
+    const rawSec =
+      recipe?.section_xy_m && recipe.section_xy_m.length >= 3
+        ? recipe.section_xy_m
+        : [
+            [-0.5 * thkM, -0.5 * thkM],
+            [0.5 * thkM, -0.5 * thkM],
+            [0.5 * thkM, 0.5 * thkM],
+            [-0.5 * thkM, 0.5 * thkM],
+          ];
+    let sec = dedupeLoopPoints(rawSec).map((pt): [number, number] => [pt[0] ?? 0, pt[1] ?? 0]);
+    if (signedArea2D(sec) < 0) sec = sec.reverse();
+    const rawSpine =
+      recipe?.spine_points_m && recipe.spine_points_m.length >= 2
+        ? recipe.spine_points_m
+        : g.centerline_m && g.centerline_m.length >= 2
+          ? g.centerline_m
+          : [
+              [-0.5 * lM, 0, 0] as [number, number, number],
+              [0, 0.25 * wM, 0.25 * hM] as [number, number, number],
+              [0.5 * lM, 0, 0] as [number, number, number],
+            ];
+    const segs = Math.max(4, detail === "simplified" ? Math.min(16, recipe?.segments ?? 16) : (recipe?.segments ?? 32));
+    const spineVecs = rawSpine.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+    const centers: THREE.Vector3[] = [];
+    const tangents: THREE.Vector3[] = [];
+    if (spineVecs.length >= 3) {
+      const curve = new THREE.CatmullRomCurve3(spineVecs, false, "centripetal");
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        centers.push(curve.getPointAt(u));
+        tangents.push(curve.getTangentAt(u).normalize());
+      }
+    } else {
+      const p0 = spineVecs[0];
+      const p1 = spineVecs[spineVecs.length - 1];
+      const tan = p1.clone().sub(p0).normalize();
+      for (let i = 0; i <= segs; i++) {
+        centers.push(p0.clone().lerp(p1, i / segs));
+        tangents.push(tan.clone());
+      }
+    }
+    const t0 = tangents[0];
+    const ref = Math.abs(t0.x) < 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+    const nCur = new THREE.Vector3().crossVectors(t0, ref).normalize();
+    let bCur = new THREE.Vector3().crossVectors(t0, nCur).normalize();
+    let tCur = t0.clone();
+    const twistTotal = recipe?.twist_deg ?? 0;
+    const rings: THREE.Vector3[][] = [];
+    for (let i = 0; i < centers.length; i++) {
+      const tNext = tangents[i];
+      if (i > 0) {
+        const q = new THREE.Quaternion().setFromUnitVectors(tCur, tNext);
+        nCur.applyQuaternion(q);
+        nCur.addScaledVector(tNext, -nCur.dot(tNext));
+        if (nCur.lengthSq() > 1e-12) nCur.normalize();
+        bCur = new THREE.Vector3().crossVectors(tNext, nCur).normalize();
+      }
+      tCur = tNext;
+      const tw = THREE.MathUtils.degToRad(twistTotal * (i / Math.max(1, centers.length - 1)));
+      const nRot = nCur.clone().multiplyScalar(Math.cos(tw)).addScaledVector(bCur, Math.sin(tw));
+      const bRot = nCur.clone().multiplyScalar(-Math.sin(tw)).addScaledVector(bCur, Math.cos(tw));
+      rings.push(
+        sec.map(([sx, sy]) =>
+          centers[i].clone().addScaledVector(nRot, sx).addScaledVector(bRot, sy),
+        ),
+      );
+    }
+    return skinRingsWatertight(rings, sec, sec);
+  }
+
+  if (op === "freeform_shell") {
+    if (recipe?.shell_grid_m && recipe.shell_grid_m.length >= 2 && recipe.shell_grid_m[0].length >= 2) {
+      return buildShellGridGeometry(recipe.shell_grid_m, [0, 0, 0], thkM);
+    }
+    if (g.shell_grid && g.shell_grid.length >= 2 && g.shell_grid[0].length >= 2) {
+      return buildShellGridGeometry(g.shell_grid, component.transform?.position ?? [0, 0, 0], thkM);
+    }
+    const rows = 5;
+    const cols = 5;
+    const fallbackGrid: [number, number, number][][] = [];
+    for (let r = 0; r < rows; r++) {
+      const u = r / (rows - 1);
+      const x = (u - 0.5) * wM;
+      const row: [number, number, number][] = [];
+      for (let c = 0; c < cols; c++) {
+        const v = c / (cols - 1);
+        const y = (v - 0.5) * lM;
+        const z = 0.25 * hM * Math.sin(u * Math.PI) * Math.sin(v * Math.PI);
+        row.push([x, y, z]);
+      }
+      fallbackGrid.push(row);
+    }
+    return buildShellGridGeometry(fallbackGrid, [0, 0, 0], thkM);
+  }
+
+  if (op === "freeform_boolean") {
+    return buildBooleanCsgGeometry(recipe, wM, lM, hM, detail);
+  }
+
+  return null;
+}
+
+function buildInlineNativeMeshGeometry(component: EditableModelComponent): THREE.BufferGeometry | null {
+  const metaMesh = component.metadata?._native_mesh;
+  const uniMesh = (component.universal as { _native_mesh?: unknown } | undefined)?._native_mesh;
+  const raw = (metaMesh ?? uniMesh) as
+    | { positions?: number[][]; triangles?: number[][]; vertices?: number[][]; faces?: number[][] }
+    | undefined;
+  if (!raw || typeof raw !== "object") return null;
+  const pts = Array.isArray(raw.positions) ? raw.positions : Array.isArray(raw.vertices) ? raw.vertices : null;
+  const tris = Array.isArray(raw.triangles) ? raw.triangles : Array.isArray(raw.faces) ? raw.faces : null;
+  if (!pts || !tris || pts.length < 3 || tris.length < 1) return null;
+  const posArr = new Float32Array(pts.length * 3);
+  for (let i = 0; i < pts.length; i++) {
+    posArr[i * 3] = Number(pts[i][0]) || 0;
+    posArr[i * 3 + 1] = Number(pts[i][1]) || 0;
+    posArr[i * 3 + 2] = Number(pts[i][2]) || 0;
+  }
+  const idxArr = new Uint32Array(tris.length * 3);
+  for (let i = 0; i < tris.length; i++) {
+    idxArr[i * 3] = tris[i][0] ?? 0;
+    idxArr[i * 3 + 1] = tris[i][1] ?? 0;
+    idxArr[i * 3 + 2] = tris[i][2] ?? 0;
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
+  geom.setIndex(new THREE.BufferAttribute(idxArr, 1));
+  geom.computeVertexNormals();
+  return geom;
+}
+
 export function resolveComponentBufferGeometry(
   component: EditableModelComponent,
   detail: HardwareGeometryDetail,
@@ -250,19 +872,24 @@ export function resolveComponentBufferGeometry(
   } catch {
     native = null;
   }
+  const inlineNative = native ? null : buildInlineNativeMeshGeometry(component);
   const hasUniversalGeom = Boolean(component.universal?.geometry && component.universal?.identity);
-  const sharedHardwareGeom = native ?? (hasUniversalGeom
-    ? (catalogPartGeometry(component) ??
-      getSharedTempWorksGeometry(component, detail) ??
-      getSharedSpecialInfraGeometry(component, detail) ??
-      getSharedTransportGeometry(component, detail) ??
-      getSharedMepGeometry(component, detail) ??
-      getSharedArchGeometry(component, detail) ??
-      getSharedStructuralGeometry(component, detail) ??
-      getSharedGeotechGeometry(component, detail) ??
-      getSharedDetailingGeometry(component, detail) ??
-      getSharedHardwareGeometry(component, detail))
-    : null);
+  const sharedHardwareGeom =
+    native ??
+    inlineNative ??
+    (hasUniversalGeom
+      ? (buildFreeformBufferGeometry(component, detail) ??
+        catalogPartGeometry(component) ??
+        getSharedTempWorksGeometry(component, detail) ??
+        getSharedSpecialInfraGeometry(component, detail) ??
+        getSharedTransportGeometry(component, detail) ??
+        getSharedMepGeometry(component, detail) ??
+        getSharedArchGeometry(component, detail) ??
+        getSharedStructuralGeometry(component, detail) ??
+        getSharedGeotechGeometry(component, detail) ??
+        getSharedDetailingGeometry(component, detail) ??
+        getSharedHardwareGeometry(component, detail))
+      : null);
 
   if (sharedHardwareGeom) {
     return { bufferGeometry: sharedHardwareGeom, geometryIncludesScale: Boolean(native) };
@@ -358,30 +985,155 @@ export function componentObject(
   return group;
 }
 
-function componentBatchSignature(component: EditableModelComponent): string | null {
+export function componentBatchSignature(component: EditableModelComponent): string | null {
   if (extractInstanceTransforms(component).length >= 2) return null;
+  const matKey = componentMaterialKey(component);
+  const freeformSig = freeformGeometrySignature(component, "detailed");
+  if (freeformSig) {
+    return `${freeformSig}::${matKey}`;
+  }
+  const typeId =
+    component.type_id ??
+    (typeof component.metadata?.type_id === "string" ? component.metadata.type_id : null) ??
+    (component.universal?.identity?.catalog_id && component.universal?.geometry
+      ? `${component.universal.identity.catalog_id}:${component.universal.identity.variant ?? ""}`
+      : null);
+  if (typeId) {
+    return `type|${typeId}|${matKey}`;
+  }
   const u = component.universal;
   if (u?.identity?.catalog_id && u?.geometry) {
-    return [
-      "u",
-      u.identity.catalog_id,
-      u.identity.variant ?? "",
-      component.material?.color || FALLBACK_MATERIAL.color,
-      component.material?.roughness ?? FALLBACK_MATERIAL.roughness,
-      component.material?.metalness ?? FALLBACK_MATERIAL.metalness,
-    ].join("|");
+    return `u|${u.identity.catalog_id}|${u.identity.variant ?? ""}|${matKey}`;
   }
   if (component.geometry?.kind === "box") {
-    return [
-      "box",
-      component.category,
-      component.geometry.size.join("x"),
-      component.material?.color || FALLBACK_MATERIAL.color,
-      component.material?.roughness ?? FALLBACK_MATERIAL.roughness,
-      component.material?.metalness ?? FALLBACK_MATERIAL.metalness,
-    ].join("|");
+    return `box|${component.category}|${component.geometry.size.join("x")}|${matKey}`;
   }
   return null;
+}
+
+export function componentMaterialKey(component: EditableModelComponent): string {
+  const color = (component.material?.color || FALLBACK_MATERIAL.color).toLowerCase();
+  const roughness = Number(component.material?.roughness ?? FALLBACK_MATERIAL.roughness).toFixed(2);
+  const metalness = Number(component.material?.metalness ?? FALLBACK_MATERIAL.metalness).toFixed(2);
+  return `${color}:${roughness}:${metalness}`;
+}
+
+export function componentTypePoolKey(component: EditableModelComponent): string | null {
+  if (extractInstanceTransforms(component).length >= 2) return null;
+  const matKey = componentMaterialKey(component);
+  const freeformSig = freeformGeometrySignature(component, "detailed");
+  if (freeformSig) {
+    return `${freeformSig}::${matKey}`;
+  }
+  const typeId =
+    component.type_id ??
+    (typeof component.metadata?.type_id === "string" ? component.metadata.type_id : null) ??
+    (component.universal?.identity?.catalog_id && component.universal?.geometry
+      ? `${component.universal.identity.catalog_id}:${component.universal.identity.variant ?? ""}`
+      : null);
+  if (typeId) {
+    return `${typeId}::${matKey}`;
+  }
+  return componentBatchSignature(component);
+}
+
+export function ensureGeometryBvh(geometry: THREE.BufferGeometry): MeshBVH | null {
+  const pos = geometry.getAttribute("position");
+  if (!pos || pos.count < 3) return null;
+  const bvhGeom = geometry as THREE.BufferGeometry & {
+    boundsTree?: MeshBVH;
+    computeBoundsTree?: typeof computeBoundsTree;
+    disposeBoundsTree?: typeof disposeBoundsTree;
+  };
+  if (!bvhGeom.boundsTree) {
+    if (typeof bvhGeom.computeBoundsTree !== "function") {
+      bvhGeom.computeBoundsTree = computeBoundsTree;
+    }
+    if (typeof bvhGeom.disposeBoundsTree !== "function") {
+      bvhGeom.disposeBoundsTree = disposeBoundsTree;
+    }
+    try {
+      bvhGeom.boundsTree = new MeshBVH(geometry);
+    } catch {
+      return null;
+    }
+  }
+  return bvhGeom.boundsTree ?? null;
+}
+
+export function disposeGeometryBvh(geometry: THREE.BufferGeometry): void {
+  const bvhGeom = geometry as THREE.BufferGeometry & {
+    boundsTree?: MeshBVH;
+    disposeBoundsTree?: typeof disposeBoundsTree;
+  };
+  if (bvhGeom.boundsTree) {
+    if (typeof bvhGeom.disposeBoundsTree === "function") {
+      bvhGeom.disposeBoundsTree();
+    } else {
+      bvhGeom.boundsTree = undefined;
+    }
+  }
+}
+
+export function installBvhRaycast(mesh: THREE.Mesh): void {
+  mesh.raycast = acceleratedRaycast;
+  ensureGeometryBvh(mesh.geometry);
+}
+
+export interface PooledInstancedBucket {
+  poolKey: string;
+  typeId: string;
+  materialKey: string;
+  prototype: EditableModelComponent;
+  components: EditableModelComponent[];
+  occurrenceIds: string[];
+}
+
+export function partitionComponentsForPooledInstancing(
+  componentsOrDoc: EditableModelComponent[] | EditableModelDocument,
+  minPoolSize = 2,
+): {
+  pools: PooledInstancedBucket[];
+  singles: EditableModelComponent[];
+} {
+  const components = Array.isArray(componentsOrDoc)
+    ? componentsOrDoc
+    : expandOccurrencePatterns(componentsOrDoc);
+  const grouped = new Map<string, EditableModelComponent[]>();
+  const singles: EditableModelComponent[] = [];
+
+  for (const comp of components) {
+    const key = componentTypePoolKey(comp);
+    if (!key) {
+      singles.push(comp);
+      continue;
+    }
+    const list = grouped.get(key) ?? [];
+    list.push(comp);
+    grouped.set(key, list);
+  }
+
+  const pools: PooledInstancedBucket[] = [];
+  for (const [poolKey, list] of grouped.entries()) {
+    if (list.length < minPoolSize) {
+      singles.push(...list);
+      continue;
+    }
+    const proto = list[0];
+    const typeId =
+      proto.type_id ??
+      (typeof proto.metadata?.type_id === "string" ? proto.metadata.type_id : poolKey.split("::")[0]);
+    pools.push({
+      poolKey,
+      typeId,
+      materialKey: componentMaterialKey(proto),
+      prototype: proto,
+      components: list,
+      occurrenceIds: list.map((c) => c.occurrence_id ?? c.id),
+    });
+  }
+
+  return { pools, singles };
 }
 
 /**
@@ -425,6 +1177,7 @@ export function buildInstancedComponentsGroup(
       metalness: proto.material?.metalness ?? FALLBACK_MATERIAL.metalness,
     });
     const instanced = new THREE.InstancedMesh(resolved.bufferGeometry, material, groupComps.length);
+    installBvhRaycast(instanced);
     const hasNative = Boolean(nativeGeometry(proto, detail));
     const dummy = new THREE.Object3D();
     for (let i = 0; i < groupComps.length; i++) {
@@ -446,6 +1199,7 @@ export function buildInstancedComponentsGroup(
     instanced.computeBoundingBox();
     instanced.computeBoundingSphere();
     instanced.userData.componentIds = groupComps.map((c) => c.id);
+    instanced.userData.occurrenceIds = groupComps.map((c) => c.occurrence_id ?? c.id);
     instanced.userData.isInstancedHardware = true;
     instanced.userData.omitEdges = true;
     instanced.castShadow = true;
@@ -472,6 +1226,7 @@ export function releaseComponentObject(root: THREE.Object3D) {
     }
     if (object instanceof THREE.Mesh) {
       if (!object.geometry.userData?.sharedHardware) {
+        disposeGeometryBvh(object.geometry);
         object.geometry.dispose();
       }
       const materials = Array.isArray(object.material) ? object.material : [object.material];

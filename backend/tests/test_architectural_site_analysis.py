@@ -137,7 +137,7 @@ def test_analyze_site_and_explore_architecture_options_synthesis():
     with (
         patch("app.services.geospatial.osm_overpass.fetch_osm_features", side_effect=_mock_urban_osm),
         patch("app.services.geospatial.terrain.sample_elevations", side_effect=_mock_sloped_elevations),
-        patch("app.services.assistant.site_tools.get_owned_project", return_value=proj),
+        patch("app.services.assistant.site_tools.require_project_access", return_value=(proj, "owner", [])),
         patch(
             "app.services.assistant.site_tools.context",
             return_value={"project": {"id": 37, "revisionId": 1, "stale": False, "selected": [], "documentHash": "h"}},
@@ -341,6 +341,8 @@ def test_overpass_mirror_failover_on_ban_json_and_initial_concept_proposal(db_se
     from app.db.session import get_db
     from app.services.assistant import site_store
 
+    from app.services.ai import billing as ai_billing
+
     with tempfile.TemporaryDirectory() as td:
         orig_hist = settings.ASSISTANT_HISTORY_DB
         settings.ASSISTANT_HISTORY_DB = str(pathlib.Path(td) / "hist.db")
@@ -376,13 +378,22 @@ def test_overpass_mirror_failover_on_ban_json_and_initial_concept_proposal(db_se
                 "model": turn_req.model,
                 "requests": [],
             }
-            site_store.reserve(11, 38, tid, turn_req.model, 0.01, 10, task)
-            site_store.finish(11, tid, task)
+            ai_billing.reserve_spend(
+                db_session,
+                11,
+                request_id=tid,
+                round_index=0,
+                model=turn_req.model,
+                reserved_usd=0.01,
+                reserved_tokens=10,
+                project_id=38,
+                task=task,
+            )
+            ai_billing.finish_spend(db_session, 11, request_id=tid, task=task)
 
             with (
                 patch("app.services.geospatial.osm_overpass.fetch_osm_features", side_effect=_mock_urban_osm),
                 patch("app.services.geospatial.terrain.sample_elevations", side_effect=_mock_sloped_elevations),
-                patch("app.services.jobs.submit_design_generation", return_value="job-qa-38"),
                 TestClient(app) as client,
             ):
                 resp = client.post(
@@ -400,6 +411,7 @@ def test_overpass_mirror_failover_on_ban_json_and_initial_concept_proposal(db_se
             assert resp.status_code == 200, resp.text
             body = resp.json()
             assert body["kind"] == "design_generation"
-            assert body["jobId"] == "job-qa-38"
+            assert body["saved"] is True
+            assert body["revisionId"] is not None
         finally:
             settings.ASSISTANT_HISTORY_DB = orig_hist

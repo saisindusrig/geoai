@@ -4,12 +4,21 @@ import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
 import { isMarketingThemePath } from "@/lib/theme";
+import { useUserPreferences } from "@/lib/user-preferences";
 
 const LEGACY_THEME_STORAGE_KEY = "planning-portal-theme";
 const SYSTEM_THEME_STORAGE_KEY = "struvocivil-system-theme";
 
 function SystemThemeSync({ isMarketing }: { isMarketing: boolean }) {
   const { theme, setTheme } = useTheme();
+  const { preferences } = useUserPreferences();
+
+  useEffect(() => {
+    const lang = preferences.language || "en";
+    if (document.documentElement.lang !== lang) {
+      document.documentElement.lang = lang;
+    }
+  }, [preferences.language]);
 
   useEffect(() => {
     try {

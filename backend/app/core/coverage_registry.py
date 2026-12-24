@@ -12,6 +12,7 @@ duplicate/alias links, target implementation plan (PLAN_01..PLAN_10), and LOD su
 from __future__ import annotations
 
 import json
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -22,11 +23,15 @@ from app.services.design.universal_spec import ALL_ARCHETYPES, ARCHETYPE_TO_PROJ
 
 REGISTRY_JSON_PATH = Path(__file__).with_name("coverage_registry.json")
 
-DEFAULT_MASTER_LIST_PATH = Path(
-    r"C:\Users\ADMIN\Downloads\Master List of Civil Engineering Structures & Infrastructure.txt"
+DEFAULT_MASTER_LIST_PATH: Path | None = (
+    Path(os.environ["STRUVO_MASTER_LIST_PATH"])
+    if os.environ.get("STRUVO_MASTER_LIST_PATH")
+    else None
 )
-DEFAULT_COMPONENT_LIST_PATH = Path(
-    r"C:\Users\ADMIN\Downloads\3D Modeling Component List — Civil, BIM, MEPF & LOD Hierarchy.txt"
+DEFAULT_COMPONENT_LIST_PATH: Path | None = (
+    Path(os.environ["STRUVO_COMPONENT_LIST_PATH"])
+    if os.environ.get("STRUVO_COMPONENT_LIST_PATH")
+    else None
 )
 
 # Maps Master List category number (1..17) -> (discipline, default target plan, category slug)
@@ -536,13 +541,29 @@ def build_asset_and_archetype_entries() -> list[dict[str, Any]]:
     return entries
 
 
+def _assign_stable_test_refs(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ensure every registry entry carries a deterministic REG-001..REG-NNN test_ref."""
+    for idx, item in enumerate(entries, start=1):
+        item["test_ref"] = f"REG-{idx:03d}"
+    return entries
+
+
 def build_coverage_registry(
-    master_path: Path = DEFAULT_MASTER_LIST_PATH,
-    component_path: Path = DEFAULT_COMPONENT_LIST_PATH,
+    master_path: Path | None = DEFAULT_MASTER_LIST_PATH,
+    component_path: Path | None = DEFAULT_COMPONENT_LIST_PATH,
 ) -> dict[str, Any]:
     """Build the complete searchable coverage registry across all supplied reference lists."""
-    master_text = master_path.read_text(encoding="utf-8")
-    comp_text = component_path.read_text(encoding="utf-8")
+    if master_path is None or component_path is None:
+        if REGISTRY_JSON_PATH.exists():
+            data = json.loads(REGISTRY_JSON_PATH.read_text(encoding="utf-8"))
+            _assign_stable_test_refs(data.get("entries", []))
+            return data
+        raise FileNotFoundError(
+            "coverage_registry.json not found and STRUVO_MASTER_LIST_PATH / STRUVO_COMPONENT_LIST_PATH not set."
+        )
+
+    master_text = Path(master_path).read_text(encoding="utf-8")
+    comp_text = Path(component_path).read_text(encoding="utf-8")
 
     master_entries = parse_master_list(master_text)
     component_entries = parse_component_list(comp_text)
@@ -557,7 +578,18 @@ def build_coverage_registry(
         )
     catalog_entries = build_asset_and_archetype_entries()
 
-    all_entries = master_entries + component_entries + catalog_entries
+    all_entries = _assign_stable_test_refs(master_entries + component_entries + catalog_entries)
+    if REGISTRY_JSON_PATH.exists():
+        existing_by_id = {
+            e["registry_id"]: e
+            for e in json.loads(REGISTRY_JSON_PATH.read_text(encoding="utf-8")).get("entries", [])
+        }
+        for item in all_entries:
+            existing = existing_by_id.get(item["registry_id"])
+            if existing and "disposition" in existing:
+                item["disposition"] = existing["disposition"]
+            if existing and "canonical_registry_id" in existing:
+                item["canonical_registry_id"] = existing["canonical_registry_id"]
     status_counts: dict[str, int] = {}
     for item in all_entries:
         st = item["implementation_status"]
@@ -586,7 +618,9 @@ def build_coverage_registry(
 @lru_cache(maxsize=1)
 def load_coverage_registry() -> dict[str, Any]:
     if REGISTRY_JSON_PATH.exists():
-        return json.loads(REGISTRY_JSON_PATH.read_text(encoding="utf-8"))
+        data = json.loads(REGISTRY_JSON_PATH.read_text(encoding="utf-8"))
+        _assign_stable_test_refs(data.get("entries", []))
+        return data
     return build_coverage_registry()
 
 

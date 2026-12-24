@@ -1,6 +1,7 @@
 "use client";
 
-import { CheckCircle2, Layers, AlertTriangle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Layers } from "lucide-react";
+import { useProjectStore } from "@/stores/projectStore";
 
 export interface PipelineStageCardPayload {
   action?: string;
@@ -10,6 +11,7 @@ export interface PipelineStageCardPayload {
   paused_for_review?: boolean;
   unlocked_parts?: string[];
   stale_parts?: string[];
+  draft_id?: string;
   part?: {
     zone_id: string;
     part_id: string;
@@ -25,67 +27,85 @@ export interface PipelineStageCardPayload {
 
 export function PipelineStageCard({
   payload,
-  onSendPrompt,
+  onSendPrompt: _unusedOnSendPrompt,
 }: {
   payload: PipelineStageCardPayload;
   onSendPrompt?: (prompt: string) => void;
 }) {
+  void _unusedOnSendPrompt;
   const part = payload.part;
   const concept = payload.pipeline?.concept;
   const title = part ? part.title : concept?.title ? `Stage 0 · ${concept.title}` : "Project Pipeline Update";
   const status = part ? part.state : concept?.status ?? payload.action ?? "updated";
+  const needsHumanReview =
+    Boolean(payload.paused_for_review) ||
+    concept?.status === "draft" ||
+    part?.state === "awaiting_review" ||
+    Boolean(payload.draft_id);
+
+  const openCombinedReview = () => {
+    const store = useProjectStore.getState();
+    store.setReviewDrawerOpen(true);
+    store.setIsDraftPreviewActive(true);
+  };
+
+  const openStageReview = () => {
+    const store = useProjectStore.getState();
+    store.setActiveWorkflowStage("review");
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("geoai:show-review"));
+    }
+  };
 
   return (
     <div
       data-testid="pipeline-stage-card"
-      className="my-2 rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-800 shadow-xs dark:border-[#383C44] dark:bg-[#25272B] dark:text-[#F1F2F4]"
+      className="my-2 rounded-lg border border-border bg-card p-3 text-xs text-foreground shadow-xs"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-[#F1F2F4]">
-          <Layers className="size-3.5 text-teal-700 dark:text-white" />
+        <div className="flex items-center gap-1.5 font-semibold text-foreground">
+          <Layers className="size-3.5 text-primary" aria-hidden="true" />
           <span>{title}</span>
         </div>
-        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium uppercase text-slate-700 dark:bg-[#1E2024] dark:text-[#D1D5DB]">
+        <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium uppercase text-muted-foreground">
           {String(status).replace("_", " ")}
         </span>
       </div>
 
-      {payload.summary && <p className="mt-1.5 text-slate-600 dark:text-[#B8C0CC]">{payload.summary}</p>}
+      {payload.summary && <p className="mt-1.5 text-muted-foreground">{payload.summary}</p>}
 
       {payload.paused_for_review && (
-        <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-amber-800 dark:text-[#FCD581]">
-          <CheckCircle2 className="size-3.5 text-amber-600 dark:text-[#F5B94A]" />
-          Paused for your review. Inspect the 3D viewport and approve before unlocking the next part.
+        <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-warning-text">
+          <CheckCircle2 className="size-3.5" aria-hidden="true" />
+          Paused for your review. Inspect the 3D viewport and approve in Review before unlocking the next part.
         </p>
       )}
 
       {(payload.stale_parts?.length ?? 0) > 0 && (
-        <p className="mt-1.5 flex items-center gap-1 text-[11px] text-orange-800 dark:text-[#FDBA74]">
-          <AlertTriangle className="size-3.5 text-orange-500" />
+        <p className="mt-1.5 flex items-center gap-1 text-[11px] text-warning-text">
+          <AlertTriangle className="size-3.5" aria-hidden="true" />
           Reopened for re-check: {payload.stale_parts!.join(", ")}
         </p>
       )}
 
-      {onSendPrompt && (
+      {needsHumanReview && (
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {concept?.status === "draft" && !part && (
+          {payload.draft_id && (
             <button
               type="button"
-              onClick={() => onSendPrompt("Approve the project concept and unlock the first stage parts.")}
-              className="rounded bg-teal-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-teal-800 dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
+              onClick={openCombinedReview}
+              className="cursor-pointer rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition hover:opacity-90"
             >
-              Approve Concept
+              Open Draft Review
             </button>
           )}
-          {part?.state === "awaiting_review" && (
-            <button
-              type="button"
-              onClick={() => onSendPrompt(`Approve pipeline part ${part.zone_id}:${part.part_id}.`)}
-              className="rounded bg-emerald-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-800"
-            >
-              Approve Part
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={openStageReview}
+            className="cursor-pointer rounded border border-border bg-background-secondary px-2.5 py-1 text-[11px] font-medium text-foreground transition hover:bg-surface-hover"
+          >
+            Open Stage Review
+          </button>
         </div>
       )}
     </div>

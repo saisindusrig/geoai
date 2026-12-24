@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AntigravityStepChecklist,
+  BespokeZoneDecompositionCard,
   DualAudienceEngineeringCard,
   DualAudienceSteelCard,
   EngineeringClarificationCard,
@@ -541,5 +542,154 @@ describe("UniversalEngineeringCards & Assistant Presentation", () => {
     const sent = onSubmitAnswers.mock.calls[0][0] as string;
     expect(sent).toContain("Call design_steel_structure with the chosen options.");
     expect(sent).not.toContain("propose_engineering_plan");
+  });
+
+  it("unlocks EngineeringClarificationCard options on turnFailed while preserving selections", () => {
+    const onSubmitAnswers = vi.fn();
+    const clarification = {
+      kind: "engineering_clarification" as const,
+      title: "Bridge Span Choices",
+      contextSummary: "Confirm span configuration",
+      questions: [
+        {
+          id: "span",
+          question: "Main span length?",
+          options: ["60 m", "90 m"],
+          recommendedIndex: 0,
+        },
+      ],
+    };
+    const { rerender } = render(
+      <EngineeringClarificationCard
+        clarification={clarification}
+        onSubmitAnswers={onSubmitAnswers}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /90 m/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm & Continue/i }));
+    expect(screen.getByRole("button", { name: /Submitted choices/i })).toBeDisabled();
+
+    rerender(
+      <EngineeringClarificationCard
+        clarification={clarification}
+        turnFailed
+        onSubmitAnswers={onSubmitAnswers}
+      />,
+    );
+
+    const opt90 = screen.getByRole("button", { name: /90 m/i });
+    expect(opt90).toBeEnabled();
+    expect(opt90).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Confirm & Continue/i })).toBeEnabled();
+  });
+
+  it("renders Bespoke Zone Decomposition and Needs Specialist Review badge from canonical backend schemas", () => {
+    const bespokeReport: DualAudienceReport = {
+      discipline: "architecture",
+      project_id: 42,
+      revision_id: 1,
+      owner_summary: {
+        title: "Freeform Canopy Pavilion",
+        plain_english_overview: "Sculptural doubly-curved steel shell canopy.",
+        dimensions_summary: "24 m × 16 m × 9 m",
+        readiness_state: "DETAILED",
+        readiness_label: "Detailed Freeform",
+        safety_status_plain: "Preliminary equilibrium verified; specialist peer review required.",
+        assumed_inputs: ["Wind tunnel Cp distribution assumed from IS 875 Part 3"],
+        signoff_notice: "Requires licensed structural engineer sign-off.",
+      },
+      zone_decomposition: [
+        {
+          zone_id: "zone_01_shell",
+          title: "Sculpted Grid Canopy",
+          occupancy_domain: "cultural_pavilion",
+          morphology: "curved_shell",
+          structural_system: "Diagrid hollow steel ribs",
+          catalog_id: "arch_parametric_freeform_shell",
+          variant_id: "FREEFORM-SHELL",
+          profile: "freeform_shell",
+          origin_m: [0, 0, 0],
+          yaw_deg: 0,
+          load_path_summary: "Shell ribs -> ring beam -> 4 Y-columns -> pile caps",
+        },
+      ],
+      specialist_review_badges: [
+        {
+          code: "BESPOKE_AEROELASTIC_WIND",
+          label: "Needs Specialist Review",
+          discipline: "STRUCTURAL",
+          reason: "Long-span doubly-curved canopy requires wind-tunnel aeroelastic verification.",
+          check_ids: ["custom_aeroelastic_wind_tunnel"],
+        },
+      ],
+      engineer_deliverables: {
+        design_code: "IS 800:2007",
+        catalog_edition: "SP6_1964",
+        ifc_schema: "IFC4X3",
+        solver_version: "1.0.0",
+        independent_verifier_passed: true,
+        global_equilibrium_residual_kn: 0.001,
+        max_utilization_ratio: 0.72,
+        audit_entries_count: 12,
+        glb_available: true,
+        ifc_available: true,
+        dstv_nc1_ready: false,
+        code_coverage_summary: [
+          {
+            code_id: "BESPOKE_FREEFORM_SUPPLEMENT",
+            standard_name: "Bespoke Freeform Geometry Supplement",
+            check_coverage: {
+              shell_buckling_nonlinear: "PARTIAL",
+              membrane_tension_ring: "SUPPORTED",
+            },
+            unsupported_reasons: {
+              shell_buckling_nonlinear: "Non-linear shell buckling check requires specialist FEA verification.",
+            },
+          },
+        ],
+      },
+    };
+
+    render(<DualAudienceEngineeringCard report={bespokeReport} />);
+    expect(screen.getByTestId("bespoke-zone-decomposition-card")).toBeInTheDocument();
+    expect(screen.getByTestId("needs-specialist-review-badge")).toHaveTextContent(/Needs Specialist Review/i);
+    expect(screen.getByText("Sculpted Grid Canopy")).toBeInTheDocument();
+    expect(screen.getByText("arch_parametric_freeform_shell:FREEFORM-SHELL")).toBeInTheDocument();
+    expect(screen.getByText(/curved_shell/i)).toBeInTheDocument();
+    expect(screen.getByText(/Diagrid hollow steel ribs/i)).toBeInTheDocument();
+    expect(screen.getByText(/Shell ribs -> ring beam -> 4 Y-columns -> pile caps/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Long-span doubly-curved canopy requires wind-tunnel aeroelastic verification/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("custom_aeroelastic_wind_tunnel")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Non-linear shell buckling check requires specialist FEA verification/i),
+    ).toBeInTheDocument();
+
+    render(
+      <BespokeZoneDecompositionCard
+        zones={[
+          {
+            zone_id: "z2",
+            title: "Twisted Atrium Spine",
+            morphology: "twisted_diagrid",
+            structural_system: "Box-girder torsion core",
+            load_path_summary: "Helix -> base ring -> mat slab",
+          },
+        ]}
+        specialistBadges={[
+          {
+            code: "BESPOKE_TORSION_REVIEW",
+            label: "Needs Specialist Review",
+            discipline: "STRUCTURAL",
+            reason: "Warping torsion beyond prismatic beam tables.",
+            check_ids: ["warping_torsion_check"],
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText("Twisted Atrium Spine")).toBeInTheDocument();
+    expect(screen.getByText(/Warping torsion beyond prismatic beam tables/i)).toBeInTheDocument();
   });
 });

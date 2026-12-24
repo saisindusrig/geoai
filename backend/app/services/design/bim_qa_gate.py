@@ -20,9 +20,7 @@ from app.services.design.bbs_and_clash import check_internal_rebar_clearances
 from app.services.design.bim_coordination import (
     _SpatialProxy,
     _build_spatial_proxy,
-    _obb_obb_metrics,
-    _segment_obb_metrics,
-    _segment_segment_closest,
+    exact_proxy_gap_m,
     run_bim_clash_detection,
 )
 from app.services.design.catalog_identity import (
@@ -31,6 +29,8 @@ from app.services.design.catalog_identity import (
     is_placeholder_catalog_id,
     is_registered_catalog_id,
 )
+from app.services.design.construction_stage_checker import check_construction_stage_feasibility
+from app.services.design.editable_model import expand_occurrence_patterns
 
 
 class BimQaGateError(GeneratorExecutionError):
@@ -48,6 +48,7 @@ def _check_component_identity(
     *,
     exempt_cad_mesh: bool = False,
     exempt_conceptual_platform: bool = False,
+    exempt_legacy_component_ids: frozenset[str] | set[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     violations: list[dict[str, Any]] = []
     cid_str = str(comp.get("id") or comp.get("name") or f"components[{idx}]")
@@ -112,8 +113,23 @@ def _check_component_identity(
             "message": f"{cid_str}: top-level catalog_id '{top_cat}' != identity.catalog_id '{ident_cat}'.",
         })
 
-    is_exempt = (exempt_cad_mesh and kind == "cad_mesh") or (
-        exempt_conceptual_platform and meta.get("engineering_status") == "conceptual_unverified"
+    is_supervised_conceptual = (
+        meta.get("source") == "assistant_supervised_primitive"
+        and meta.get("engineering") == "UNVERIFIED_GEOMETRY_ONLY"
+        and (comp.get("quantity") or {}).get("included") is False
+    )
+    is_legacy_preserved = (
+        cid_str in exempt_legacy_component_ids
+        and "identity" not in comp
+        and "catalog_id" not in comp
+    )
+    is_exempt = (
+        (exempt_cad_mesh and kind == "cad_mesh")
+        or (
+            exempt_conceptual_platform
+            and (meta.get("engineering_status") == "conceptual_unverified" or is_supervised_conceptual)
+        )
+        or is_legacy_preserved
     )
     if is_exempt:
         return violations
@@ -192,17 +208,7 @@ def _aabb_gap_m(a: _SpatialProxy, b: _SpatialProxy) -> float:
 
 
 def _exact_proxy_gap_m(a: _SpatialProxy, b: _SpatialProxy) -> float:
-    if a.shape == "segment" and b.shape == "segment":
-        dist, _ = _segment_segment_closest(a.seg_start, a.seg_end, b.seg_start, b.seg_end)
-        return dist - (a.radius_m + b.radius_m)
-    if a.shape == "segment" and b.shape == "obb":
-        pen, _ = _segment_obb_metrics(a, b)
-        return -pen
-    if a.shape == "obb" and b.shape == "segment":
-        pen, _ = _segment_obb_metrics(b, a)
-        return -pen
-    pen, _ = _obb_obb_metrics(a, b)
-    return -pen
+    return exact_proxy_gap_m(a, b)
 
 
 def _is_connector_det(comp: dict[str, Any], proxy: _SpatialProxy) -> bool:
@@ -659,6 +665,10 @@ def _check_4d_sequencing(components: list[dict[str, Any]]) -> tuple[list[dict[st
             })
             break
 
+    stage_rep = check_construction_stage_feasibility(components)
+    for sv in stage_rep.get("violations") or []:
+        violations.append(sv)
+
     schedule_summary: dict[str, Any] = {"temporary_count": temp_count, "total_duration_days": 0}
     if temp_count > 0 or any(pred_map.values()):
         try:
@@ -727,13 +737,23 @@ def _check_evidence_and_false_pass(
     for comp in components:
         if not isinstance(comp, dict):
             continue
-        u_eng = (comp.get("universal") or {}).get("engineering") if isinstance(comp.get("universal"), dict) else {}
+        univ = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+        u_eng = univ.get("engineering") if isinstance(univ.get("engineering"), dict) else {}
+        u_bim = univ.get("bim") if isinstance(univ.get("bim"), dict) else {}
+        u_bim_props = u_bim.get("properties") if isinstance(u_bim.get("properties"), dict) else {}
+        c_meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
         if isinstance(u_eng, dict):
             for item in u_eng.get("missing_evidence") or []:
                 tok = str(item or "").strip().upper()
                 if tok:
                     unverified_tags.add(tok)
-            if u_eng.get("assumed_geotech_default") or u_eng.get("ASSUMED_GEOTECH_DEFAULT"):
+            if (
+                str(u_eng.get("engineering_status") or "").strip().lower() == "assumed_geotech_default"
+                or u_bim_props.get("AssumedGeotechDefault")
+                or c_meta.get("assumed_geotech_default")
+                or u_eng.get("assumed_geotech_default")
+                or u_eng.get("ASSUMED_GEOTECH_DEFAULT")
+            ):
                 unverified_tags.add("SOIL_BEARING_CAPACITY")
 
     cframe = meta.get("coordinate_frame") if isinstance(meta.get("coordinate_frame"), dict) else {}
@@ -796,14 +816,22 @@ def evaluate_pre_save_bim_qa(
     require_math_to_bim_gates: bool = False,
     exempt_cad_mesh: bool = False,
     exempt_conceptual_platform: bool = False,
+    exempt_legacy_component_ids: frozenset[str] | set[str] | None = None,
 ) -> dict[str, Any]:
     """Evaluate all 6 Pre-Save BIM QA gates on a document or object list without mutating it."""
-    components = list(document.get("components") or document.get("objects") or [])
+    if isinstance(document, dict) and document.get("occurrence_patterns"):
+        components = expand_occurrence_patterns(document)
+    else:
+        components = list(document.get("components") or document.get("objects") or [])
     if not components:
         return {
             "passed": False,
             "release_status": "BLOCKED",
+            "release_eligible": False,
             "strict_catalog_identity": strict_catalog_identity,
+            "floating_parts_count": 0,
+            "critical_clash_count": 0,
+            "duplicate_id_count": 0,
             "violations": [{"gate": "empty_model", "code": "EMPTY_COMPONENTS", "message": "Model contains zero components."}],
             "counts": {
                 "identity_and_catalog": 0,
@@ -818,6 +846,37 @@ def evaluate_pre_save_bim_qa(
         }
 
     identity_violations: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    duplicate_id_count = 0
+    known_ids: set[str] = set()
+    for comp in components:
+        if not isinstance(comp, dict):
+            continue
+        for cand_id in (
+            comp.get("id"),
+            (comp.get("identity") or {}).get("component_id") if isinstance(comp.get("identity"), dict) else None,
+            (comp.get("metadata") or {}).get("element_uid") if isinstance(comp.get("metadata"), dict) else None,
+        ):
+            if isinstance(cand_id, str) and cand_id.strip():
+                known_ids.add(cand_id.strip())
+
+    for idx, comp in enumerate(components):
+        if not isinstance(comp, dict):
+            continue
+        raw_id = comp.get("id")
+        if isinstance(raw_id, str) and raw_id.strip():
+            cid_norm = raw_id.strip()
+            if cid_norm in seen_ids:
+                duplicate_id_count += 1
+                identity_violations.append({
+                    "gate": "identity_and_catalog",
+                    "component_id": cid_norm,
+                    "code": "DUPLICATE_COMPONENT_ID",
+                    "message": f"Duplicate component id '{cid_norm}' detected at components[{idx}].",
+                })
+            else:
+                seen_ids.add(cid_norm)
+
     if strict_catalog_identity:
         for idx, comp in enumerate(components):
             if not isinstance(comp, dict):
@@ -834,8 +893,29 @@ def evaluate_pre_save_bim_qa(
                     idx,
                     exempt_cad_mesh=exempt_cad_mesh,
                     exempt_conceptual_platform=exempt_conceptual_platform,
+                    exempt_legacy_component_ids=exempt_legacy_component_ids or frozenset(),
                 )
             )
+            # Host / parent referential integrity checks for explicit component references
+            univ = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+            u_conn = univ.get("connections") if isinstance(univ.get("connections"), dict) else {}
+            cid_str = str(comp.get("id") or comp.get("name") or f"components[{idx}]")
+            host_refs: list[tuple[str, Any]] = [
+                ("universal.connections.host_component_id", u_conn.get("host_component_id")),
+            ]
+            for c_idx, c_spec in enumerate(u_conn.get("constraints") or []):
+                if isinstance(c_spec, dict):
+                    host_refs.append((f"universal.connections.constraints[{c_idx}].target_component_id", c_spec.get("target_component_id")))
+            for ref_field, ref_val in host_refs:
+                if isinstance(ref_val, str) and ref_val.strip():
+                    rv = ref_val.strip()
+                    if rv not in known_ids:
+                        identity_violations.append({
+                            "gate": "identity_and_catalog",
+                            "component_id": cid_str,
+                            "code": "MISSING_HOST_REFERENCE",
+                            "message": f"{cid_str}: {ref_field} references missing component '{rv}'.",
+                        })
 
     connectivity_violations = _check_structural_connectivity(components) if check_connectivity else []
     clash_violations, clash_report = _check_bim_clashes(components) if check_clashes else ([], {})
@@ -892,11 +972,21 @@ def evaluate_pre_save_bim_qa(
         first_msg = all_violations[0].get("message") or ""
         summary = f"Pre-Save BIM QA Gate blocked save ({', '.join(non_zero)}): {first_msg}"
 
+    floating_parts_count = len(connectivity_violations)
+    critical_clash_count = sum(
+        1 for v in clash_violations if str(v.get("severity") or "").lower() == "critical"
+    )
+    release_eligible = bool(passed and release_status == "PASS")
+
     return {
         "passed": passed,
         "release_status": release_status,
+        "release_eligible": release_eligible,
         "strict_catalog_identity": strict_catalog_identity,
         "component_count": len(components),
+        "floating_parts_count": floating_parts_count,
+        "critical_clash_count": critical_clash_count,
+        "duplicate_id_count": duplicate_id_count,
         "counts": counts,
         "violations": all_violations[:50],
         "advisory_findings": ev_advisory,
@@ -921,6 +1011,7 @@ def enforce_pre_save_bim_qa(
     require_math_to_bim_gates: bool = False,
     exempt_cad_mesh: bool = False,
     exempt_conceptual_platform: bool = False,
+    exempt_legacy_component_ids: frozenset[str] | set[str] | None = None,
 ) -> dict[str, Any]:
     """Run `evaluate_pre_save_bim_qa` and raise `BimQaGateError` if any blocking defect is found."""
     report = evaluate_pre_save_bim_qa(

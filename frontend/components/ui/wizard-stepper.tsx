@@ -35,7 +35,7 @@ export default function WizardStepper({
               className={cn(
                 "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all duration-200",
                 active &&
-                  "bg-[rgba(59,130,246,0.15)] text-primary border border-primary/35 shadow-[var(--shadow-glow-primary)]",
+                  "bg-[var(--surface-active-tool,var(--surface-active))] text-primary border border-ring",
                 done && "text-[#10B981] hover:bg-[rgba(16,185,129,0.08)] cursor-pointer",
                 future && "text-muted-foreground cursor-default",
               )}
@@ -44,7 +44,7 @@ export default function WizardStepper({
                 className={cn(
                   "flex h-6 w-6 items-center justify-center rounded-full text-[10px] border transition-all",
                   done && "bg-[rgba(16,185,129,0.15)] border-[rgba(16,185,129,0.4)]",
-                  active && "border-[var(--primary)] bg-[rgba(59,130,246,0.12)]",
+                  active && "border-ring bg-[var(--surface-active-tool,var(--surface-active))]",
                   future && "border-[rgba(148,163,184,0.2)]",
                 )}
               >

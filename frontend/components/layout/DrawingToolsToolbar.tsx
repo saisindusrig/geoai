@@ -55,10 +55,10 @@ function ToolbarButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "h-8 w-8 flex items-center justify-center rounded-lg border transition-all shrink-0 disabled:opacity-35 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/50",
+        "h-8 w-8 flex items-center justify-center rounded-lg border transition-all shrink-0 disabled:opacity-35 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
         active
-          ? "border-primary/50 bg-primary/20 text-foreground shadow-[var(--shadow-glow-primary)]"
-          : "border-border bg-background-secondary/90 text-foreground-secondary hover:border-primary/35 hover:bg-primary/10 hover:text-foreground disabled:hover:border-border disabled:hover:bg-background-secondary/90",
+          ? "border-ring bg-[var(--surface-active-tool,var(--surface-active))] text-primary"
+          : "border-border bg-background-secondary/90 text-foreground-secondary hover:border-ring/50 hover:bg-surface-hover hover:text-foreground disabled:hover:border-border disabled:hover:bg-background-secondary/90",
       )}
     >
       <Icon className="h-4 w-4 shrink-0" />
@@ -75,7 +75,7 @@ function ToolGroup({ children }: { label: string; children: React.ReactNode }) {
 }
 
 function Divider() {
-  return <div className="w-px h-7 bg-[rgba(148,163,184,0.16)] shrink-0 mx-0.5" aria-hidden />;
+  return <div className="w-px h-7 bg-border shrink-0 mx-0.5" aria-hidden />;
 }
 
 function GenerateMenu({
@@ -131,7 +131,7 @@ function GenerateMenu({
         type="button"
         disabled={generating}
         onClick={openMenu}
-        className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-primary btn-primary-gradient px-2.5 text-[11px] font-semibold text-primary-foreground shadow-[var(--shadow-glow-primary)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/50 disabled:opacity-60"
+        className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-primary btn-primary-gradient px-2.5 text-[11px] font-semibold text-primary-foreground transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
         aria-haspopup="menu"
         data-expanded={open ? "true" : "false"}
         title="Generate design"
@@ -154,7 +154,7 @@ function GenerateMenu({
             />
             <div
               role="menu"
-              className="fixed z-[101] w-72 rounded-xl border border-border bg-[rgba(11,17,28,0.98)] p-2 shadow-2xl backdrop-blur-xl"
+              className="fixed z-[101] w-72 rounded-xl border border-border bg-card p-2 text-foreground shadow-2xl"
               style={{ top: pos.top, right: pos.right }}
             >
               <div className="px-2 pb-2 pt-1">
@@ -170,8 +170,8 @@ function GenerateMenu({
                       className={cn(
                         "rounded-lg border px-2.5 py-2 text-left text-[11px] transition-all",
                         generationMode === mode
-                          ? "border-primary/35 bg-primary/10 text-foreground"
-                          : "border-transparent text-muted-foreground hover:border-border hover:bg-white/[0.05]",
+                          ? "border-ring bg-[var(--surface-active-tool,var(--surface-active))] text-foreground"
+                          : "border-transparent text-muted-foreground hover:border-border hover:bg-surface-hover",
                       )}
                     >
                       <span className="font-medium">{GENERATION_MODE_LABELS[mode]}</span>
@@ -184,7 +184,7 @@ function GenerateMenu({
                   ))}
                 </div>
               </div>
-              <div className="my-2 h-px bg-[rgba(148,163,184,0.12)]" />
+              <div className="my-2 h-px bg-border" />
               <div className="px-2 pb-2 pt-1">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                   AI generation
@@ -207,16 +207,16 @@ function GenerateMenu({
                     className={cn(
                       "flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[12px] transition-all",
                       primary
-                        ? "border-primary/30 bg-primary/10 text-foreground"
-                        : "border-transparent text-foreground-secondary hover:border-border hover:bg-white/[0.05]",
+                        ? "border-ring/50 bg-[var(--surface-active-tool,var(--surface-active))] text-foreground"
+                        : "border-transparent text-foreground-secondary hover:border-border hover:bg-surface-hover",
                     )}
                   >
-                    <Icon className={cn("h-3.5 w-3.5 shrink-0", primary ? "text-accent" : "text-muted-foreground")} />
+                    <Icon className={cn("h-3.5 w-3.5 shrink-0", primary ? "text-primary" : "text-muted-foreground")} />
                     <span>{label}</span>
                   </button>
                 ))}
               </div>
-              <div className="mt-2 rounded-lg border border-warning/30 bg-warning-muted px-2 py-1.5 text-[10px] leading-snug text-warning">
+              <div className="mt-2 rounded-lg border border-warning/30 bg-warning-muted px-2 py-1.5 text-[10px] leading-snug text-warning-text">
                 Final engineering drawings and quantities require survey data and licensed review.
               </div>
             </div>

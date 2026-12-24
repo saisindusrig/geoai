@@ -22,6 +22,7 @@ from app.domain.structure_intent import (
 )
 from app.services.design.alignment_geometry import AlignmentContext, polyline_length_xy
 from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
+from app.services.design.capability_admission import admit_capability, match_gated_facility_concept
 from app.services.design.editable_model import document_to_geometry_spec, geometry_spec_to_document, validate_document
 from app.services.design.transport_alignment import ParametricAlignmentSpec
 from app.services.design.semantic_intent import build_semantic_design_spec
@@ -44,6 +45,9 @@ _SYNONYMS = {
     "office building": "STRUC-02-001",
     "commercial office": "STRUC-02-001",
     "glulam hall": "STRUC-03-012",
+    "timber hall": "STRUC-03-012",
+    "clt hall": "STRUC-03-012",
+    "glulam timber": "STRUC-03-012",
     "municipal hall": "STRUC-03-020",
     "city hall": "STRUC-03-020",
     "space dome": "STRUC-04-002",
@@ -139,11 +143,77 @@ _SYNONYMS = {
     "landscape retaining wall": "STRUC-16-014",
     "security barrier": "STRUC-17-008",
     "cyclone shelter": "STRUC-17-010",
+    # Wave 6 Promoted 23 Verified Specialist Facilities
+    "cement plant": "STRUC-05-012",
+    "clinker plant": "STRUC-05-012",
+    "chemical plant": "STRUC-05-013",
+    "petrochemical plant": "STRUC-05-013",
+    "chemical and petrochemical plant": "STRUC-05-013",
+    "oil refinery": "STRUC-05-014",
+    "petroleum refinery": "STRUC-05-014",
+    "paper mill": "STRUC-05-015",
+    "pulp mill": "STRUC-05-015",
+    "paper and pulp mill": "STRUC-05-015",
+    "textile mill": "STRUC-05-016",
+    "spinning mill": "STRUC-05-016",
+    "weaving mill": "STRUC-05-016",
+    "food and beverage plant": "STRUC-05-017",
+    "food and beverage processing plant": "STRUC-05-017",
+    "food processing plant": "STRUC-05-017",
+    "beverage plant": "STRUC-05-017",
+    "brewery": "STRUC-05-018",
+    "distillery": "STRUC-05-018",
+    "pharmaceutical plant": "STRUC-05-019",
+    "pharma plant": "STRUC-05-019",
+    "mining headframe": "STRUC-05-021",
+    "shaft tower": "STRUC-05-021",
+    "mine shaft tower": "STRUC-05-021",
+    "ore processing plant": "STRUC-05-022",
+    "ore crushing plant": "STRUC-05-022",
+    "ore processing and crushing plant": "STRUC-05-022",
+    "deep geological waste repository": "STRUC-09-022",
+    "geological waste repository": "STRUC-09-022",
+    "nuclear waste repository": "STRUC-09-022",
+    "underground research lab": "STRUC-09-023",
+    "particle accelerator tunnel": "STRUC-09-023",
+    "spaceport": "STRUC-10-016",
+    "rocket launch pad": "STRUC-10-017",
+    "flame trench": "STRUC-10-017",
+    "rocket launch pad and flame trench": "STRUC-10-017",
+    "vehicle assembly building": "STRUC-10-018",
+    "rocket vehicle assembly building": "STRUC-10-018",
+    "rocket engine test stand": "STRUC-10-019",
+    "static rocket engine test stand": "STRUC-10-019",
+    "waste to energy plant": "STRUC-12-044",
+    "waste to energy wte plant": "STRUC-12-044",
+    "wte plant": "STRUC-12-044",
+    "incinerator": "STRUC-12-044",
+    "lng marine terminal": "STRUC-13-004",
+    "oil and lng marine terminal": "STRUC-13-004",
+    "oil lng marine terminal": "STRUC-13-004",
+    "lng terminal": "STRUC-13-004",
+    "offshore oil and gas platform": "STRUC-13-032",
+    "offshore oil gas platform": "STRUC-13-032",
+    "offshore jacket platform": "STRUC-13-032",
+    "offshore platform": "STRUC-13-032",
+    "thermal power plant": "STRUC-14-003",
+    "coal power plant": "STRUC-14-003",
+    "combined cycle power plant": "STRUC-14-003",
+    "nuclear power plant": "STRUC-14-004",
+    "nuclear reactor": "STRUC-14-004",
+    "reactor containment": "STRUC-14-004",
+    "underground missile silo": "STRUC-17-003",
+    "missile silo": "STRUC-17-003",
+    "particle accelerator": "STRUC-17-015",
+    "particle accelerator and synchrotron facility": "STRUC-17-015",
+    "particle accelerator synchrotron facility": "STRUC-17-015",
+    "synchrotron facility": "STRUC-17-015",
+    "synchrotron": "STRUC-17-015",
 }
 
 
 def _words(value: str) -> str:
-    return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
+    return " ".join(re.findall(r"[a-z0-9]+", value.casefold().replace("&", " and ")))
 
 
 def _find(registry_id: str):
@@ -165,9 +235,18 @@ def _candidates(intent: StructureGenerationIntent, project_type: str | None) -> 
                 matches[contract.canonical_registry_id] = (1.0, "Exact catalog label")
             elif len(label.split()) > 1 and f" {label} " in f" {brief} ":
                 matches.setdefault(contract.canonical_registry_id, (0.86, "Complete catalog phrase"))
-        for alias, registry_id in _SYNONYMS.items():
-            if f" {alias} " in f" {brief} ":
-                canonical = _find(registry_id).canonical_registry_id
+        matched_aliases: list[tuple[str, str]] = [
+            (alias, _find(registry_id).canonical_registry_id)
+            for alias, registry_id in _SYNONYMS.items()
+            if f" {alias} " in f" {brief} "
+        ]
+        suppressed_aliases = {
+            a
+            for a, _ in matched_aliases
+            if any(a != b and len(b) > len(a) and f" {a} " in f" {b} " for b, _ in matched_aliases)
+        }
+        for alias, canonical in matched_aliases:
+            if alias not in suppressed_aliases:
                 matches.setdefault(canonical, (0.93, "Registered structure synonym"))
 
     for registry_id in intent.candidate_ids:
@@ -204,6 +283,46 @@ class PreparedGeneration:
 
 class UnifiedStructureRouter:
     def resolve_intent(self, intent: StructureGenerationIntent, project_type: str | None = None):
+        raw_spec = intent.design_spec if isinstance(intent.design_spec, dict) else None
+        raw_bp = raw_spec.get("blueprint") if raw_spec and isinstance(raw_spec.get("blueprint"), dict) else None
+        raw_bespoke = raw_spec.get("bespoke_plan") if raw_spec and isinstance(raw_spec.get("bespoke_plan"), dict) else None
+        bespoke_plan_payload: dict | None = dict(raw_bespoke) if raw_bespoke is not None else None
+        if intent.master_registry_id or intent.asset_catalog_id or intent.capability_id or intent.archetype or intent.structure_form or raw_bp is not None or raw_bespoke is not None:
+            admit_capability(
+                master_registry_id=intent.master_registry_id,
+                asset_catalog_id=intent.asset_catalog_id,
+                capability_id=intent.capability_id,
+                archetype=intent.archetype or (raw_spec or {}).get("archetype"),
+                structure_form=intent.structure_form,
+                brief=intent.brief,
+                design_spec=raw_spec,
+                semantic_profile=intent.semantic_profile if isinstance(intent.semantic_profile, dict) else None,
+                explicit_requirements=list(intent.explicit_requirements),
+                blueprint=raw_bp,
+                bespoke_plan=raw_bespoke,
+                context="unified_router.resolve_intent.pre",
+            )
+        else:
+            gated_hit = match_gated_facility_concept(
+                intent.brief,
+                " ".join(intent.explicit_requirements),
+            )
+            if gated_hit is not None:
+                matched_id, matched_term = gated_hit
+                gated_contract = REGISTRY_GENERATION_CONTRACTS[matched_id]
+                raise UnsupportedStructureTypeError(
+                    f"Facility '{gated_contract.label}' ({matched_id}) requires a verified specialized generator.",
+                    details={
+                        "matched_gated_id": matched_id,
+                        "matched_term": matched_term,
+                        "label": gated_contract.label,
+                        "disposition": gated_contract.disposition,
+                        "test_ref": gated_contract.test_ref,
+                        "context": "unified_router.resolve_intent.pre",
+                        "bypass_blocked": True,
+                    },
+                )
+
         explicit = []
         if intent.master_registry_id:
             explicit.append(_find(intent.master_registry_id))
@@ -220,12 +339,17 @@ class UnifiedStructureRouter:
         archetype = intent.archetype or (intent.design_spec or {}).get("archetype")
         if archetype is not None:
             explicit.append(_find(f"ARCH-{archetype}"))
-        if intent.design_spec is not None and archetype is None and not explicit:
+        if intent.design_spec is not None and archetype is None and raw_bespoke is None and not explicit:
             raise InvalidDesignBasisError("The structured design specification must identify its archetype or capability.")
 
         choices = []
         allowed = None
-        if explicit:
+        if raw_bespoke is not None and not explicit:
+            explicit.append(_find("ARCH-custom_parametric"))
+            allowed = {"compiler.universal_blueprint"}
+            record = explicit[0]
+            confidence = 1.0
+        elif explicit:
             record = explicit[0]
             allowed = set(record.capability_ids)
             for item in explicit[1:]:
@@ -255,13 +379,35 @@ class UnifiedStructureRouter:
                     same_capability_tie = True
             if (not choices or choices[0].score < MIN_CONFIDENCE
                     or (len(choices) > 1 and choices[0].score - choices[1].score < AMBIGUITY_MARGIN and not same_capability_tie)):
-                raise AmbiguousStructureIntentError(
-                    "Select the intended structure before generating.",
-                    details={"candidates": [choice.model_dump(mode="json") for choice in choices]},
-                    suggested_actions=["Choose a catalog entry or provide an explicit capability ID."],
-                )
-            record = _find(choices[0].registry_id)
-            confidence = choices[0].score
+                if (
+                    not choices
+                    and intent.brief
+                    and intent.brief.strip()
+                    and intent.category_number is None
+                    and not intent.candidate_ids
+                ):
+                    try:
+                        from app.services.assistant.bespoke_project_planner import plan_bespoke_project
+
+                        bplan = plan_bespoke_project(
+                            intent.brief,
+                            overrides={**(raw_spec or {}), **dict(intent.dimensions.values)},
+                        )
+                        bespoke_plan_payload = bplan.model_dump(mode="json")
+                        record = _find("ARCH-custom_parametric")
+                        allowed = {"compiler.universal_blueprint"}
+                        confidence = 0.92
+                    except UnifiedRoutingError:
+                        bespoke_plan_payload = None
+                if bespoke_plan_payload is None:
+                    raise AmbiguousStructureIntentError(
+                        "Select the intended structure before generating.",
+                        details={"candidates": [choice.model_dump(mode="json") for choice in choices]},
+                        suggested_actions=["Choose a catalog entry or provide an explicit capability ID."],
+                    )
+            else:
+                record = _find(choices[0].registry_id)
+                confidence = choices[0].score
 
         if not record.capability_ids:
             raise UnsupportedStructureTypeError(
@@ -321,13 +467,36 @@ class UnifiedStructureRouter:
             )
             if has_compositional_form:
                 target_cap_id = (
-                    "compiler.industrial_truss_shed"
+                    "glulam_clt_hall"
+                    if p_sem.structural_system == "timber_glulam"
+                    else "compiler.industrial_truss_shed"
                     if p_sem.structural_system == "peb_truss"
                     else "compiler.building_steel_frame"
                     if p_sem.structural_system in ("steel_moment_frame", "composite_steel_rcc", "diagrid_braced")
                     else "compiler.building_rcc_frame"
                 )
                 capability = GENERATOR_CAPABILITY_MATRIX[target_cap_id]
+
+        eff_design_spec = raw_spec
+        if bespoke_plan_payload is not None:
+            eff_design_spec = {**(raw_spec or {}), "bespoke_plan": bespoke_plan_payload}
+
+        admit_capability(
+            master_registry_id=record.canonical_registry_id if record.canonical_registry_id.startswith("STRUC-") else intent.master_registry_id,
+            asset_catalog_id=intent.asset_catalog_id,
+            capability_id=capability.capability_id,
+            archetype=capability.archetype_alias,
+            structure_form=capability.structure_form,
+            brief=intent.brief,
+            design_spec=eff_design_spec,
+            semantic_profile=sem_profile_payload,
+            explicit_requirements=explicit_reqs,
+            blueprint=raw_bp,
+            bespoke_plan=bespoke_plan_payload,
+            resolved_contract=record,
+            resolved_capability=capability,
+            context="unified_router.resolve_intent",
+        )
 
         return intent.model_copy(update={
             "capability_id": capability.capability_id, "category_number": capability.category_number,
@@ -337,10 +506,27 @@ class UnifiedStructureRouter:
             "archetype": capability.archetype_alias, "resolution_confidence": confidence, "candidate_matches": choices,
             "semantic_profile": sem_profile_payload,
             "explicit_requirements": explicit_reqs,
+            **({"design_spec": eff_design_spec} if bespoke_plan_payload is not None else {}),
         }), capability
 
     def prepare(self, project, intent: StructureGenerationIntent, *, db=None) -> PreparedGeneration:
         resolved, capability = self.resolve_intent(intent, project.project_type)
+        prep_spec = resolved.design_spec if isinstance(resolved.design_spec, dict) else None
+        admit_capability(
+            master_registry_id=resolved.master_registry_id,
+            asset_catalog_id=resolved.asset_catalog_id,
+            capability_id=capability.capability_id,
+            archetype=resolved.archetype,
+            structure_form=resolved.structure_form,
+            brief=resolved.brief,
+            design_spec=prep_spec,
+            semantic_profile=resolved.semantic_profile if isinstance(resolved.semantic_profile, dict) else None,
+            explicit_requirements=list(resolved.explicit_requirements),
+            blueprint=prep_spec.get("blueprint") if prep_spec else None,
+            resolved_contract=REGISTRY_GENERATION_CONTRACTS.get(capability.registry_id),
+            resolved_capability=capability,
+            context="unified_router.prepare",
+        )
         basis = resolved.design_basis
         basis = basis.model_copy(update={"provenance": {
             **{key: "user_provided" if getattr(basis, key) is not None else "missing"
@@ -428,11 +614,11 @@ class UnifiedStructureRouter:
                                                   details={"requested_length_m": supplied_length, "alignment_length_m": actual_length})
         inputs = capability.validate_dimensions(values)
         if capability.capability_id == "compiler.universal_blueprint":
-            from app.domain.universal_blueprint import UniversalStructureBlueprint
+            from app.domain.universal_blueprint import BespokeAssemblyPlan, UniversalStructureBlueprint
             from app.services.design.universal_blueprint_compiler import default_universal_blueprint
 
             allowed_bp_keys = {
-                "blueprint", "max_auto_size_iterations", "include_member_self_weight",
+                "blueprint", "bespoke_plan", "max_auto_size_iterations", "include_member_self_weight",
                 "include_environmental_loads", "compile_subsystems", "verification_digest",
                 "title", "design_intent",
             }
@@ -442,16 +628,23 @@ class UnifiedStructureRouter:
                     "Unknown keys in universal blueprint design_spec.",
                     details={"unexpected_keys": sorted(extra_keys)},
                 )
+            raw_bplan = design_spec.get("bespoke_plan")
             raw_bp = design_spec.get("blueprint")
-            if raw_bp is not None:
+            if raw_bplan is not None:
+                bplan = BespokeAssemblyPlan.model_validate(raw_bplan)
+                blueprint = bplan.blueprint
+            elif raw_bp is not None:
+                bplan = None
                 blueprint = UniversalStructureBlueprint.model_validate(raw_bp)
             else:
+                bplan = None
                 blueprint = default_universal_blueprint()
             max_iters = int(design_spec.get("max_auto_size_iterations", 4))
             if not 1 <= max_iters <= 4:
                 raise InvalidDesignBasisError("max_auto_size_iterations must be between 1 and 4.")
             return {
                 "blueprint": blueprint.model_dump(mode="json"),
+                **({"bespoke_plan": bplan.model_dump(mode="json")} if bplan is not None else {}),
                 "max_auto_size_iterations": max_iters,
                 "include_member_self_weight": bool(design_spec.get("include_member_self_weight", True)),
                 "include_environmental_loads": bool(design_spec.get("include_environmental_loads", True)),
@@ -534,8 +727,38 @@ class UnifiedStructureRouter:
             module = import_module(f"app.services.design.{capability.engine}")
             generator = getattr(module, capability.factory)
             if capability.capability_id == "compiler.universal_blueprint":
-                from app.domain.universal_blueprint import UniversalStructureBlueprint
+                from app.domain.universal_blueprint import BespokeAssemblyPlan, UniversalStructureBlueprint
+                from app.services.design.bespoke_3d_composer import compose_bespoke_assembly
                 from app.services.design.engineering_verification_loop import verify_and_optimize_blueprint
+
+                if prepared.inputs.get("bespoke_plan") is not None:
+                    bplan = BespokeAssemblyPlan.model_validate(prepared.inputs["bespoke_plan"])
+                    comp_res = compose_bespoke_assembly(
+                        bplan,
+                        include_subsystems=bool(prepared.inputs.get("compile_subsystems", True)),
+                    )
+                    bdoc = dict(comp_res.document)
+                    bdoc["project_id"] = project.id
+                    bdoc["scenario_id"] = scenario.id
+                    bdoc["project_type"] = project.project_type
+                    geometry = document_to_geometry_spec(bdoc)
+                    return {
+                        "derived": {
+                            "assembly_id": bplan.plan_id,
+                            "title": bplan.title,
+                            "admission_mode": "bespoke_first_principles",
+                            "verification_summary": comp_res.verification_summary,
+                            "readiness_state": comp_res.readiness_state,
+                            "specialist_review_badges": comp_res.specialist_review_badges,
+                            "zone_decomposition": comp_res.zone_decomposition,
+                        },
+                        "geometry_spec": geometry,
+                        "universal_blueprint_verification": comp_res.verification_summary,
+                        "dual_audience_report": comp_res.dual_audience_report,
+                        "code_coverage": comp_res.code_coverage,
+                        "readiness_state": comp_res.readiness_state,
+                        "elapsed_ms": round((perf_counter() - started) * 1000.0, 2),
+                    }
 
                 bp = UniversalStructureBlueprint.model_validate(prepared.inputs["blueprint"])
                 verification = verify_and_optimize_blueprint(
@@ -729,8 +952,54 @@ class UnifiedStructureRouter:
                     }
                     if sem_dict:
                         document["metadata"]["semantic_profile"] = sem_dict
+                    result_meta = result.get("metadata") if isinstance(result.get("metadata"), dict) else {}
+                    doc_result_meta = (
+                        result["document"].get("metadata")
+                        if isinstance(result.get("document"), dict) and isinstance(result["document"].get("metadata"), dict)
+                        else {}
+                    )
+                    for gov_key in (
+                        "governance",
+                        "independent_verification",
+                        "completeness_report",
+                        "code_coverage",
+                        "readiness_state",
+                        "dual_audience_report",
+                        "solver_meta",
+                        "expected_assembly_spec",
+                        "audit_trail",
+                        "cost_summary",
+                        "construction_stages",
+                        "ids_validation",
+                    ):
+                        val = result.get(gov_key)
+                        if val is None:
+                            val = result_meta.get(gov_key)
+                        if val is None:
+                            val = doc_result_meta.get(gov_key)
+                        if val is not None:
+                            document["metadata"][gov_key] = val
+                    if doc_result_meta.get("ifc_schema"):
+                        document["metadata"]["ifc_schema"] = doc_result_meta["ifc_schema"]
                     geometry = document_to_geometry_spec(document)
                     output = {"derived": {"assembly_id": result.get("assembly_id")}, "geometry_spec": geometry}
+                    for gov_key in (
+                        "governance",
+                        "independent_verification",
+                        "completeness_report",
+                        "code_coverage",
+                        "readiness_state",
+                        "dual_audience_report",
+                        "solver_meta",
+                        "ids_validation",
+                    ):
+                        val = result.get(gov_key)
+                        if val is None:
+                            val = result_meta.get(gov_key)
+                        if val is None:
+                            val = doc_result_meta.get(gov_key)
+                        if val is not None:
+                            output[gov_key] = val
             frame = prepared.site.coordinate_frame
             # Editable model schema uses zero as a local drawing origin. Absolute height lives in placement provenance.
             document["origin"] = {"lng": frame.origin_longitude if frame.origin_longitude is not None else 0.0,
@@ -768,6 +1037,43 @@ class UnifiedStructureRouter:
                     "soil_bearing_kpa": bp.soil_bearing_kpa,
                     "summary": compact_verification.get("summary"),
                 }
+            _sem_profile = prepared.intent.semantic_profile if isinstance(prepared.intent.semantic_profile, dict) else {}
+            if capability.capability_id == "glulam_clt_hall" or (
+                _sem_profile.get("structural_system") == "timber_glulam"
+            ):
+                from app.services.design.timber_design_engine import design_timber_longspan_hall
+                from app.services.governance.multidiscipline_verifiers import get_verifier
+
+                dims_in = prepared.inputs if isinstance(prepared.inputs, dict) else {}
+                timber_code = "IS883" if prepared.intent.design_basis.jurisdiction == "IN" and str(dims_in.get("timber_grade", "")).upper().startswith("IS883") else "EN1995"
+                timber_grade = str(dims_in.get("timber_grade") or ("IS883_GROUP_A" if timber_code == "IS883" else "GL28h"))
+                timber_res = design_timber_longspan_hall(
+                    span_m=float(dims_in.get("span_m") or dims_in.get("width_m") or 18.0),
+                    length_m=float(dims_in.get("length_m") or dims_in.get("depth_m") or 24.0),
+                    bays=int(dims_in.get("bays") or 3),
+                    rise_m=float(dims_in.get("rise_m") or 4.5),
+                    roof_load_kn_m=float(dims_in.get("roof_load_kn_m") or 9.0),
+                    grade=timber_grade,
+                    code=timber_code,
+                )
+                timber_iv = get_verifier("timber").verify(
+                    document,
+                    {"timber_density_kg_m3": timber_res["solver_results"]["timber_density_kg_m3"]},
+                    timber_res["solver_results"],
+                )
+                timber_payload = {
+                    "code": timber_res["code"],
+                    "grade": timber_res["grade"],
+                    "passed": timber_res["passed"],
+                    "ur_max": timber_res["ur_max"],
+                    "k_c": timber_res["k_c"],
+                    "fv_rd_total_kn": timber_res["fv_rd_total_kn"],
+                    "audit_entries": [e.model_dump(mode="json") for e in timber_res["audit_entries"]],
+                    "independent_verification": timber_iv.model_dump(mode="json"),
+                }
+                output["timber_design"] = timber_payload
+                document.setdefault("metadata", {})["timber_design"] = timber_payload
+                solved_phys = {**(solved_phys or {}), "timber_design": timber_payload}
             if solved_phys is not None:
                 output["solved_physics"] = solved_phys
                 output.setdefault("derived", {})["solved_physics"] = solved_phys

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Final, Literal, Protocol, runtime_checkable
 
 from pydantic import Field, field_validator
 
@@ -136,6 +136,8 @@ class OwnerSummary(StrictModel):
     assumed_inputs: list[str] = Field(default_factory=list)
     signoff_notice: str = Field(min_length=10, max_length=500)
     next_steps_plain: list[str] = Field(default_factory=list)
+    specialist_review_badges: list[dict[str, Any]] = Field(default_factory=list)
+    zone_decomposition: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class EngineerDossierRow(StrictModel):
@@ -198,6 +200,8 @@ class DualAudienceReport(StrictModel):
     engineer_deliverables: EngineerDeliverables
     governance_summary: dict[str, Any] = Field(default_factory=dict)
     escalation: EscalationReport | None = None
+    specialist_review_badges: list[dict[str, Any]] = Field(default_factory=list)
+    zone_decomposition: list[dict[str, Any]] = Field(default_factory=list)
 
 
 @runtime_checkable
@@ -264,16 +268,29 @@ _STUDIO_LAZY_ALIASES: Final[frozenset[str]] = frozenset({
     "civil", "infra", "infrastructure", "geotech", "geotechnical", "highway", "rail", "bridge",
 })
 
+_TIMBER_LAZY_ALIASES: Final[frozenset[str]] = frozenset({
+    "timber", "glulam", "clt", "glulam_clt_hall", "mass_timber", "wood",
+})
+
+_LAZY_DISCIPLINE_MODULES: Final[dict[str, str]] = {
+    **{k: "app.services.assistant.steel_intelligence" for k in ("steel", "structural_steel", "peb", "peb_warehouse", "arched_glazed_hall", "hybrid_steel_frame")},
+    **{k: "app.services.assistant.studio_intelligence_adapters" for k in _STUDIO_LAZY_ALIASES},
+    **{k: "app.services.design.timber_design_engine" for k in _TIMBER_LAZY_ALIASES},
+}
+
 
 def get_discipline_adapter(key: str) -> DisciplineIntelligenceAdapter:
     """Fetch a registered discipline intelligence adapter."""
     norm = str(key or "").strip().lower()
     if norm not in _DISCIPLINE_ADAPTERS:
-        # Lazy-import steel adapter so callers don't need explicit bootstrap imports
-        if norm in ("steel", "structural_steel", "peb", "peb_warehouse", "arched_glazed_hall", "hybrid_steel_frame"):
+        # Lazy-import adapter module so cold callers don't need explicit bootstrap imports
+        mod_path = _LAZY_DISCIPLINE_MODULES.get(norm)
+        if mod_path == "app.services.assistant.steel_intelligence":
             from app.services.assistant import steel_intelligence  # noqa: F401
-        elif norm in _STUDIO_LAZY_ALIASES:
+        elif mod_path == "app.services.assistant.studio_intelligence_adapters":
             from app.services.assistant import studio_intelligence_adapters  # noqa: F401
+        elif mod_path == "app.services.design.timber_design_engine":
+            from app.services.design import timber_design_engine  # noqa: F401
     if norm not in _DISCIPLINE_ADAPTERS:
         raise KeyError(f"No DisciplineIntelligenceAdapter registered for '{key}'.")
     return _DISCIPLINE_ADAPTERS[norm]
@@ -281,10 +298,14 @@ def get_discipline_adapter(key: str) -> DisciplineIntelligenceAdapter:
 
 def has_discipline_adapter(key: str) -> bool:
     norm = str(key or "").strip().lower()
-    if norm in ("steel", "structural_steel", "peb", "peb_warehouse", "arched_glazed_hall", "hybrid_steel_frame"):
-        from app.services.assistant import steel_intelligence  # noqa: F401
-    elif norm in _STUDIO_LAZY_ALIASES:
-        from app.services.assistant import studio_intelligence_adapters  # noqa: F401
+    if norm not in _DISCIPLINE_ADAPTERS:
+        mod_path = _LAZY_DISCIPLINE_MODULES.get(norm)
+        if mod_path == "app.services.assistant.steel_intelligence":
+            from app.services.assistant import steel_intelligence  # noqa: F401
+        elif mod_path == "app.services.assistant.studio_intelligence_adapters":
+            from app.services.assistant import studio_intelligence_adapters  # noqa: F401
+        elif mod_path == "app.services.design.timber_design_engine":
+            from app.services.design import timber_design_engine  # noqa: F401
     return norm in _DISCIPLINE_ADAPTERS
 
 

@@ -421,6 +421,8 @@ def _commit_cad_delta(
     inverse_payload: dict[str, Any],
     event_summary: dict[str, Any],
     studio_id: str = "architecture",
+    commit: bool = True,
+    emit_event: bool = True,
 ) -> tuple[int, str, str]:
     resolved_studio = _validate_studio_id(studio_id)
     if next_doc.studio_id != resolved_studio:
@@ -446,26 +448,30 @@ def _commit_cad_delta(
     )
     db.add(journal_row)
 
-    head.event_sequence = int(head.event_sequence or 0) + 1
-    ev = ProjectEvent(
-        project_id=project.id,
-        sequence=head.event_sequence,
-        event_type="cad2d.delta_applied",
-        revision_id=head.head_revision_id,
-        etag=new_etag,
-        actor_id=actor_id,
-        studio_id=resolved_studio,
-        payload_json={
-            "studio_id": resolved_studio,
-            "journal_seq": next_seq,
-            "cad_etag": new_etag,
-            "blob_sha256": next_sha,
-            "command_id": command_id,
-            **event_summary,
-        },
-    )
-    db.add(ev)
-    db.commit()
+    if emit_event:
+        head.event_sequence = int(head.event_sequence or 0) + 1
+        ev = ProjectEvent(
+            project_id=project.id,
+            sequence=head.event_sequence,
+            event_type="cad2d.delta_applied",
+            revision_id=head.head_revision_id,
+            etag=new_etag,
+            actor_id=actor_id,
+            studio_id=resolved_studio,
+            payload_json={
+                "studio_id": resolved_studio,
+                "journal_seq": next_seq,
+                "cad_etag": new_etag,
+                "blob_sha256": next_sha,
+                "command_id": command_id,
+                **event_summary,
+            },
+        )
+        db.add(ev)
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return next_seq, new_etag, next_sha
 
 
@@ -519,7 +525,7 @@ _DISCIPLINE_ENTITY_TYPES: tuple[type[Any], ...] = tuple(cls for cls, _ in _DISCI
 
 
 def _pt_transform_fn(op_name: str, op: Any) -> Any:
-    if op_name in ("move_entities", "copy_entities"):
+    if op_name in ("move_entities", "copy_entities", "stretch_entities"):
         dx, dy = float(op.dx), float(op.dy)
         return lambda p: (float(p[0]) + dx, float(p[1]) + dy)
     if op_name == "rotate_entities":
@@ -617,13 +623,16 @@ def _dispatch_commands_with_discipline(
             cur_doc.entities.append(ent)
             created_ids.append(ent.entity_id)
             dirty_ids.add(ent.entity_id)
-        elif op_name in ("move_entities", "rotate_entities", "scale_entities", "mirror_entities", "copy_entities"):
+        elif op_name in ("move_entities", "stretch_entities", "rotate_entities", "scale_entities", "mirror_entities", "copy_entities"):
+            wall_or_opening_ids = {w.entity_id for w in cur_doc.walls} | {o.entity_id for o in cur_doc.openings}
             disc_map = {
                 e.entity_id: (idx, e)
                 for idx, e in enumerate(cur_doc.entities)
                 if isinstance(e, _DISCIPLINE_ENTITY_TYPES)
             }
             req_ids = list(getattr(op, "entity_ids", []) or [])
+            if any(eid in wall_or_opening_ids for eid in req_ids):
+                walls_touched = True
             disc_ids = [eid for eid in req_ids if eid in disc_map]
             std_ids = [eid for eid in req_ids if eid not in disc_map]
             if std_ids:
@@ -652,7 +661,12 @@ def _dispatch_commands_with_discipline(
                     dirty_ids.add(eid)
         else:
             if op_name in ("add_wall", "add_opening", "delete_entities"):
-                walls_touched = True
+                if op_name != "delete_entities":
+                    walls_touched = True
+                else:
+                    wall_or_op_ids = {w.entity_id for w in cur_doc.walls} | {o.entity_id for o in cur_doc.openings}
+                    if any(eid in wall_or_op_ids for eid in (getattr(op, "entity_ids", None) or [])):
+                        walls_touched = True
             res = dispatcher.dispatch(cur_doc, [op], recompute_associativity=False, refresh_topology=False)
             cur_doc = res.document
             created_ids.extend(res.created_ids)
@@ -662,11 +676,20 @@ def _dispatch_commands_with_discipline(
             dirty_ids.update(res.modified_ids)
             dirty_ids.update(res.deleted_ids)
 
+    if (
+        {w.entity_id: w.model_dump(mode="json") for w in cur_doc.walls} != before_walls
+        or {o.entity_id: o.model_dump(mode="json") for o in cur_doc.openings} != before_openings
+    ):
+        walls_touched = True
+
+    if refresh_topology and walls_touched:
+        evaluate_document_topology(cur_doc)
+        for rm in cur_doc.rooms:
+            dirty_ids.add(rm.entity_id)
+            dirty_ids.add(rm.room_id)
     assoc_updated: list[str] = []
     if recompute_associativity and dirty_ids:
         assoc_updated = recompute_dependents(cur_doc, dirty_ids=dirty_ids)
-    if refresh_topology and walls_touched:
-        evaluate_document_topology(cur_doc)
 
     after_entities = {e.entity_id: e.model_dump(mode="json") for e in cur_doc.entities}
     after_walls = {w.entity_id: w.model_dump(mode="json") for w in cur_doc.walls}
@@ -949,6 +972,8 @@ class Cad2DService:
         recompute_associativity: bool = True,
         refresh_topology: bool = False,
         studio_id: str = "architecture",
+        commit: bool = True,
+        emit_event: bool = True,
     ) -> dict[str, Any]:
         resolved_studio = _validate_studio_id(studio_id)
         project, role, _ = require_cad_access(
@@ -1040,6 +1065,8 @@ class Cad2DService:
                 "deleted_ids": dispatch_res.deleted_ids,
             },
             studio_id=resolved_studio,
+            commit=commit,
+            emit_event=emit_event,
         )
         return {
             "project_id": project.id,
@@ -1412,6 +1439,8 @@ class Cad2DService:
         payload: dict[str, Any],
         if_match: str | None,
         studio_id: str = "architecture",
+        commit: bool = True,
+        emit_event: bool = True,
     ) -> dict[str, Any]:
         resolved_studio = _validate_studio_id(studio_id)
         project, role, _ = require_cad_access(
@@ -1471,6 +1500,8 @@ class Cad2DService:
             inverse_payload={"kind": "snapshot_restore", "before_blob_sha256": state["blob_sha256"]},
             event_summary={"action": "upsert_sheet", "sheet_id": sheet_id},
             studio_id=resolved_studio,
+            commit=commit,
+            emit_event=emit_event,
         )
         return {
             "project_id": project.id,
@@ -1491,6 +1522,8 @@ class Cad2DService:
         sheet_id: str,
         if_match: str | None,
         studio_id: str = "architecture",
+        commit: bool = True,
+        emit_event: bool = True,
     ) -> dict[str, Any]:
         resolved_studio = _validate_studio_id(studio_id)
         project, role, _ = require_cad_access(
@@ -1531,6 +1564,8 @@ class Cad2DService:
             inverse_payload={"kind": "snapshot_restore", "before_blob_sha256": state["blob_sha256"]},
             event_summary={"action": "delete_sheet", "sheet_id": sheet_id},
             studio_id=resolved_studio,
+            commit=commit,
+            emit_event=emit_event,
         )
         return {
             "project_id": project.id,
@@ -1725,6 +1760,8 @@ class Cad2DService:
         pts_dst: list[tuple[float, float]],
         if_match: str | None,
         studio_id: str = "architecture",
+        commit: bool = True,
+        emit_event: bool = True,
     ) -> dict[str, Any]:
         resolved_studio = _validate_studio_id(studio_id)
         project, _, _ = require_cad_access(
@@ -1795,6 +1832,8 @@ class Cad2DService:
             inverse_payload={"kind": "snapshot_restore", "before_blob_sha256": state["blob_sha256"]},
             event_summary={"action": "calibrate_underlay", "underlay_id": uid, "scale": scale, "rotation_deg": rotation_deg},
             studio_id=resolved_studio,
+            commit=commit,
+            emit_event=emit_event,
         )
         return {
             "project_id": project.id,
@@ -2164,6 +2203,7 @@ class Cad2DService:
         ctb: str | None = None,
         publish: bool = False,
         studio_id: str = "architecture",
+        commit: bool = True,
     ) -> CadExportArtifact:
         resolved_studio = _validate_studio_id(studio_id)
         if publish:
@@ -2313,7 +2353,10 @@ class Cad2DService:
                 actor_id=user_id,
             )
             db.add(pub)
-            db.commit()
+            if commit:
+                db.commit()
+            else:
+                db.flush()
 
         return artifact
 
@@ -2625,6 +2668,148 @@ class Cad2DService:
             "journal_seq": state["journal_seq"],
             "blob_sha256": blob_sha,
             "quantities": commit_res.quantities,
+        }
+
+    def list_sections(
+        self,
+        db: Session,
+        project_id: int,
+        user_id: int,
+        *,
+        studio_id: str = "architecture",
+    ) -> dict[str, Any]:
+        from app.services.cad_kernel.models import SectionCutMarker2D
+
+        resolved_studio = _validate_studio_id(studio_id)
+        project, _, _ = require_cad_access(
+            db, project_id, user_id, min_role="viewer", studio_id=resolved_studio
+        )
+        state = _load_current_cad_state(db, project.id, studio_id=resolved_studio)
+        doc: CadDocumentV1 = state["document"]
+        markers = [
+            e.model_dump(mode="json")
+            for e in doc.entities
+            if isinstance(e, SectionCutMarker2D)
+        ]
+        section_sheets = [
+            s.model_dump(mode="json")
+            for s in doc.sheets
+            if s.view_kind == "section"
+        ]
+        return {
+            "project_id": project.id,
+            "studio_id": resolved_studio,
+            "cad_etag": state["cad_etag"],
+            "journal_seq": state["journal_seq"],
+            "markers": markers,
+            "section_sheets": section_sheets,
+        }
+
+    def slice_section(
+        self,
+        db: Session,
+        project_id: int,
+        user_id: int,
+        *,
+        plane_payload: dict[str, Any],
+        components_override: list[dict[str, Any]] | None = None,
+        commit: bool = False,
+        if_match: str | None = None,
+        plan_sheet_id: str | None = None,
+        studio_id: str = "architecture",
+    ) -> dict[str, Any]:
+        from app.services.cad_kernel.models import SectionPlaneSpec
+        from app.services.cad_kernel.section_cut_projector import (
+            slice_components_by_section_plane,
+            sync_section_slice_to_document,
+        )
+
+        resolved_studio = _validate_studio_id(studio_id)
+        min_role = "editor" if commit else "viewer"
+        project, _, _ = require_cad_access(
+            db, project_id, user_id, min_role=min_role, studio_id=resolved_studio
+        )
+        if commit:
+            lock_project(db, project.id)
+        state = _load_current_cad_state(db, project.id, studio_id=resolved_studio)
+        if commit:
+            require_if_match(if_match, state["cad_etag"], changed_scope="cad2d.section.slice")
+
+        try:
+            plane = SectionPlaneSpec.model_validate(plane_payload)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "INVALID_SECTION_PLANE", "message": str(exc)},
+            ) from exc
+
+        if components_override is not None:
+            components = list(components_override)
+        elif state["head_rev"] is not None and isinstance(state["head_rev"].document_json, dict):
+            components = list(state["head_rev"].document_json.get("components") or [])
+        else:
+            components = []
+
+        cur_doc: CadDocumentV1 = state["document"]
+        resolved_plan_sheet = plan_sheet_id or cur_doc.active_sheet_id
+        slice_result = slice_components_by_section_plane(
+            components,
+            plane,
+            target_sheet_id=plane.sheet_id,
+            plan_sheet_id=resolved_plan_sheet,
+        )
+
+        if not commit:
+            return {
+                "project_id": project.id,
+                "studio_id": resolved_studio,
+                "committed": False,
+                "journal_seq": state["journal_seq"],
+                "cad_etag": state["cad_etag"],
+                "blob_sha256": state["blob_sha256"],
+                "slice": slice_result.model_dump(mode="json"),
+            }
+
+        next_doc = sync_section_slice_to_document(
+            cur_doc,
+            slice_result,
+            plan_sheet_id=resolved_plan_sheet,
+        )
+        next_seq, new_etag, next_sha = _commit_cad_delta(
+            db,
+            project=project,
+            actor_id=user_id,
+            command_id=f"sec-{uuid.uuid4().hex[:16]}",
+            base_doc=cur_doc,
+            base_sha=state["blob_sha256"],
+            next_doc=next_doc,
+            cur_seq=state["journal_seq"],
+            ops_payload={
+                "action": "section_slice",
+                "section_id": slice_result.section_id,
+                "section_label": slice_result.section_label,
+                "sheet_id": slice_result.sheet_id,
+            },
+            inverse_payload={
+                "kind": "snapshot_restore",
+                "before_blob_sha256": state["blob_sha256"],
+            },
+            event_summary={
+                "action": "section_slice",
+                "section_id": slice_result.section_id,
+                "section_label": slice_result.section_label,
+            },
+            studio_id=resolved_studio,
+        )
+        return {
+            "project_id": project.id,
+            "studio_id": resolved_studio,
+            "committed": True,
+            "journal_seq": next_seq,
+            "cad_etag": new_etag,
+            "blob_sha256": next_sha,
+            "slice": slice_result.model_dump(mode="json"),
+            "document": next_doc.model_dump(mode="json"),
         }
 
 

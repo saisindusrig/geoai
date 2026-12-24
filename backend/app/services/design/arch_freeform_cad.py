@@ -409,9 +409,9 @@ def _sweep_trimesh(
 
 def _build_primitive_trimesh(spec: dict[str, Any]) -> trimesh.Trimesh:
     kind = str(spec.get("kind") or "box").strip().lower()
-    center = np.asarray(spec.get("center") or [0.0, 0.0, 0.0], dtype=np.float64)
+    center = np.asarray(spec.get("center") or spec.get("center_m") or [0.0, 0.0, 0.0], dtype=np.float64)
     if kind == "box":
-        size = np.asarray(spec.get("size") or [4.0, 4.0, 4.0], dtype=np.float64)
+        size = np.asarray(spec.get("size") or spec.get("size_m") or [4.0, 4.0, 4.0], dtype=np.float64)
         mesh = trimesh.creation.box(extents=size)
         mesh.apply_translation(center)
         return mesh
@@ -435,12 +435,16 @@ def _build_primitive_trimesh(spec: dict[str, Any]) -> trimesh.Trimesh:
         mesh = res.to_trimesh()
         mesh.apply_translation(center)
         return mesh
-    if kind == "mesh" and "vertices" in spec and "faces" in spec:
-        return trimesh.Trimesh(
-            vertices=np.asarray(spec["vertices"], dtype=np.float64),
+    verts_raw = spec.get("vertices") or spec.get("vertices_m")
+    if kind == "mesh" and verts_raw is not None and "faces" in spec:
+        mesh = trimesh.Trimesh(
+            vertices=np.asarray(verts_raw, dtype=np.float64),
             faces=np.asarray(spec["faces"], dtype=np.int64),
             process=True,
         )
+        if np.any(center != 0.0):
+            mesh.apply_translation(center)
+        return mesh
     raise ValueError(f"Unsupported primitive spec kind '{kind}'.")
 
 
@@ -601,7 +605,7 @@ def _result_from_worker_or_fallback(
         backend="trimesh_fallback",
         step_base64=None,
         facade_panel_schedule=facade_panel_schedule,
-        diagnostics={**(diagnostics or {}), **extra_diag},
+        diagnostics={**(diagnostics or {}), **extra_diag, "worker_brep_valid": False},
     )
 
 
@@ -899,6 +903,7 @@ def diagrid_freeform_facade(
             "v_divisions": v_div,
             "export_step_requested": export_step,
             "worker_skipped_for_multi_strut": bool(use_worker),
+            "worker_brep_valid": False,
         },
     )
 
@@ -946,19 +951,86 @@ def boolean_massing(
 
 
 def _ocp_build_primitive(spec: dict[str, Any]) -> Any:
+    from OCP.BRepBuilderAPI import (
+        BRepBuilderAPI_MakeFace,
+        BRepBuilderAPI_MakePolygon,
+        BRepBuilderAPI_MakeSolid,
+        BRepBuilderAPI_Sewing,
+    )
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    from OCP.ShapeFix import ShapeFix_Solid
+    from OCP.TopAbs import TopAbs_SHELL
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
     from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
     kind = str(spec.get("kind") or "box").strip().lower()
-    cx, cy, cz = [float(v) for v in (spec.get("center") or [0.0, 0.0, 0.0])]
+    cx, cy, cz = [float(v) for v in (spec.get("center") or spec.get("center_m") or [0.0, 0.0, 0.0])]
     if kind == "box":
-        sx, sy, sz = [float(v) for v in (spec.get("size") or [4.0, 4.0, 4.0])]
+        sx, sy, sz = [float(v) for v in (spec.get("size") or spec.get("size_m") or [4.0, 4.0, 4.0])]
         return BRepPrimAPI_MakeBox(gp_Pnt(cx - 0.5 * sx, cy - 0.5 * sy, cz - 0.5 * sz), sx, sy, sz).Shape()
     if kind == "cylinder":
         rad = float(spec.get("radius_m", 2.0))
         h = float(spec.get("height_m", 6.0))
         ax = gp_Ax2(gp_Pnt(cx, cy, cz - 0.5 * h), gp_Dir(0, 0, 1))
         return BRepPrimAPI_MakeCylinder(ax, rad, h).Shape()
+    if kind == "twisted_tower":
+        w_m = float(spec.get("width_m", 12.0))
+        d_m = float(spec.get("depth_m", 12.0))
+        h_m = float(spec.get("height_m", 30.0))
+        twist_deg = float(spec.get("total_twist_deg", 60.0))
+        taper = float(spec.get("taper_ratio", 1.0))
+        n_floors = max(2, int(spec.get("storeys", 10)))
+        n_rings = max(n_floors, int(math.ceil(abs(twist_deg) / 4.0)) + 2)
+        hw, hd = 0.5 * w_m, 0.5 * d_m
+        base_rect = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+        builder = BRepOffsetAPI_ThruSections(True, True, 1e-6)
+        for k in range(n_rings + 1):
+            t = k / n_rings
+            ang = math.radians(twist_deg * t)
+            sc = 1.0 + (taper - 1.0) * t
+            ca, sa = math.cos(ang), math.sin(ang)
+            poly = BRepBuilderAPI_MakePolygon()
+            for x, y in base_rect:
+                px = cx + (x * sc) * ca - (y * sc) * sa
+                py = cy + (x * sc) * sa + (y * sc) * ca
+                pz = cz - 0.5 * h_m + h_m * t
+                poly.Add(gp_Pnt(float(px), float(py), float(pz)))
+            poly.Close()
+            builder.AddWire(poly.Wire())
+        builder.Build()
+        if not builder.IsDone():
+            raise ValueError("OCP twisted_tower ThruSections failed.")
+        return builder.Shape()
+    verts_raw = spec.get("vertices") or spec.get("vertices_m")
+    if kind == "mesh" and verts_raw is not None and "faces" in spec:
+        verts = np.asarray(verts_raw, dtype=np.float64) + np.array([cx, cy, cz], dtype=np.float64)
+        sew = BRepBuilderAPI_Sewing(1e-3)
+        for tri in spec["faces"]:
+            a, b, c = verts[int(tri[0])], verts[int(tri[1])], verts[int(tri[2])]
+            if float(np.linalg.norm(np.cross(b - a, c - a))) <= 1e-9:
+                continue
+            poly = BRepBuilderAPI_MakePolygon(
+                gp_Pnt(float(a[0]), float(a[1]), float(a[2])),
+                gp_Pnt(float(b[0]), float(b[1]), float(b[2])),
+                gp_Pnt(float(c[0]), float(c[1]), float(c[2])),
+                True,
+            )
+            if poly.IsDone():
+                face = BRepBuilderAPI_MakeFace(poly.Wire(), True)
+                if face.IsDone():
+                    sew.Add(face.Face())
+        sew.Perform()
+        sewed = sew.SewedShape()
+        exp = TopExp_Explorer(sewed, TopAbs_SHELL)
+        if exp.More():
+            ms = BRepBuilderAPI_MakeSolid(TopoDS.Shell(exp.Current()))
+            if ms.IsDone():
+                fixer = ShapeFix_Solid(ms.Solid())
+                fixer.Perform()
+                return fixer.Solid()
+        raise ValueError("OCP mesh solid sewing failed.")
     raise ValueError(f"OCP worker primitive '{kind}' not directly supported; fallback handles it.")
 
 
@@ -969,6 +1041,7 @@ def _ocp_tessellate_and_metrics(shape: Any, *, export_step: bool) -> dict[str, A
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.GProp import GProp_GProps
     from OCP.IFSelect import IFSelect_RetDone
+    from OCP.Interface import Interface_Static
     from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
     from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED
     from OCP.TopExp import TopExp_Explorer
@@ -1015,6 +1088,7 @@ def _ocp_tessellate_and_metrics(shape: Any, *, export_step: bool) -> dict[str, A
     if export_step:
         with tempfile.TemporaryDirectory() as tmpd:
             step_path = Path(tmpd) / "freeform.step"
+            Interface_Static.SetCVal_s("write.step.schema", "AP242DIS")
             writer = STEPControl_Writer()
             writer.Transfer(shape, STEPControl_AsIs)
             if writer.Write(str(step_path)) == IFSelect_RetDone and step_path.exists():
@@ -1036,12 +1110,20 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
     if "ifcopenshell" in sys.modules:
         raise RuntimeError("Dual-OCCT safety violation: ifcopenshell must never coexist with OCP.")
 
+    from OCP.BRep import BRep_Tool
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
-    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+    from OCP.BRepBuilderAPI import (
+        BRepBuilderAPI_MakeEdge,
+        BRepBuilderAPI_MakeFace,
+        BRepBuilderAPI_MakePolygon,
+        BRepBuilderAPI_MakeVertex,
+        BRepBuilderAPI_MakeWire,
+    )
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell, BRepOffsetAPI_ThruSections
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeRevol
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
-    from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt
+    from OCP.GeomAPI import GeomAPI_PointsToBSpline
+    from OCP.collections import Array1_gp_Pnt
+    from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 
     op = str(req.get("op") or "")
     export_step = bool(req.get("export_step", False))
@@ -1083,6 +1165,101 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
         ax = gp_Ax1(gp_Pnt(0, 0, 0), dir_map[axis_name])
         shape = BRepPrimAPI_MakeRevol(face, ax, angle_rad, True).Shape()
         return _ocp_tessellate_and_metrics(shape, export_step=export_step)
+
+    if op == "sweep_along_spline":
+        sec = _dedupe_loop(np.asarray(req["section_xy"], dtype=np.float64))[:, :2]
+        if _polygon_signed_area_xy(sec) < 0.0:
+            sec = sec[::-1].copy()
+        raw_spine = np.asarray(req["spine_points"], dtype=np.float64)
+        if len(raw_spine) < 2:
+            raise ValueError("sweep_along_spline requires at least 2 spine points.")
+        clean_spine = [raw_spine[0]]
+        for pt in raw_spine[1:]:
+            if float(np.linalg.norm(pt - clean_spine[-1])) > 1e-7:
+                clean_spine.append(pt)
+        if len(clean_spine) < 2:
+            raise ValueError("spine_points has zero length.")
+        twist_deg = float(req.get("twist_deg", 0.0))
+
+        if len(clean_spine) == 2:
+            edge = BRepBuilderAPI_MakeEdge(
+                gp_Pnt(float(clean_spine[0][0]), float(clean_spine[0][1]), float(clean_spine[0][2])),
+                gp_Pnt(float(clean_spine[1][0]), float(clean_spine[1][1]), float(clean_spine[1][2])),
+            ).Edge()
+            curve, u_min, u_max = BRep_Tool.Curve_s(edge)
+        else:
+            spine_arr = np.asarray(clean_spine, dtype=np.float64)
+            if len(spine_arr) >= 4:
+                seg_d = np.linalg.norm(np.diff(spine_arr, axis=0), axis=1)
+                s_raw = np.concatenate([[0.0], np.cumsum(seg_d)])
+                u_raw = s_raw / max(1e-9, float(s_raw[-1]))
+                cs = CubicSpline(u_raw, spine_arr, axis=0, bc_type="natural")
+                sampled = cs(np.linspace(0.0, 1.0, 33))
+            else:
+                sampled = spine_arr
+            arr = Array1_gp_Pnt(1, len(sampled))
+            for i, pt in enumerate(sampled, 1):
+                arr.SetValue(i, gp_Pnt(float(pt[0]), float(pt[1]), float(pt[2])))
+            curve = GeomAPI_PointsToBSpline(arr).Curve()
+            edge = BRepBuilderAPI_MakeEdge(curve).Edge()
+            u_min, u_max = curve.FirstParameter(), curve.LastParameter()
+
+        path = BRepBuilderAPI_MakeWire(edge).Wire()
+        builder = BRepOffsetAPI_MakePipeShell(path)
+        builder.SetMode(False)
+        n_sec = 1 if (len(clean_spine) == 2 and abs(twist_deg) <= 1e-6) else max(9, min(25, len(clean_spine) * 4))
+        n_cur = b_cur = t_cur = None
+        for k in range(n_sec):
+            frac = k / max(1, n_sec - 1) if n_sec > 1 else 0.0
+            u = u_min + (u_max - u_min) * frac
+            p = gp_Pnt()
+            v = gp_Vec()
+            curve.D1(u, p, v)
+            if v.Magnitude() <= 1e-9:
+                raise ValueError("Degenerate spine tangent.")
+            v.Normalize()
+            t_next = np.array([v.X(), v.Y(), v.Z()], dtype=np.float64)
+            if k == 0 or n_cur is None or t_cur is None:
+                ref = np.array([1.0, 0.0, 0.0]) if abs(t_next[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+                n_cur = np.cross(t_next, ref)
+                n_cur /= np.linalg.norm(n_cur)
+                b_cur = np.cross(t_next, n_cur)
+            else:
+                cr = np.cross(t_cur, t_next)
+                s_v = float(np.linalg.norm(cr))
+                c_v = float(np.dot(t_cur, t_next))
+                if s_v > 1e-9:
+                    k_mat = np.array(
+                        [
+                            [0.0, -cr[2], cr[1]],
+                            [cr[2], 0.0, -cr[0]],
+                            [-cr[1], cr[0], 0.0],
+                        ],
+                        dtype=np.float64,
+                    )
+                    rot = np.eye(3) + k_mat + (k_mat @ k_mat) * ((1.0 - c_v) / (s_v * s_v))
+                    n_cur = rot @ n_cur
+                    n_cur -= np.dot(n_cur, t_next) * t_next
+                    n_cur /= np.linalg.norm(n_cur)
+                    b_cur = np.cross(t_next, n_cur)
+            t_cur = t_next
+            tw = math.radians(twist_deg * frac)
+            n_rot = math.cos(tw) * n_cur + math.sin(tw) * b_cur
+            b_rot = -math.sin(tw) * n_cur + math.cos(tw) * b_cur
+            c_pt = np.array([p.X(), p.Y(), p.Z()], dtype=np.float64)
+            poly = BRepBuilderAPI_MakePolygon()
+            for x, y in sec:
+                pt3 = c_pt + float(x) * n_rot + float(y) * b_rot
+                poly.Add(gp_Pnt(float(pt3[0]), float(pt3[1]), float(pt3[2])))
+            poly.Close()
+            if n_sec == 1:
+                builder.Add(poly.Wire())
+            else:
+                builder.Add(poly.Wire(), BRepBuilderAPI_MakeVertex(p).Vertex(), False, False)
+        builder.Build()
+        if not builder.IsDone() or not builder.MakeSolid():
+            raise ValueError("OCP MakePipeShell sweep failed.")
+        return _ocp_tessellate_and_metrics(builder.Shape(), export_step=export_step)
 
     if op == "boolean_massing":
         bop = str(req["boolean_op"])

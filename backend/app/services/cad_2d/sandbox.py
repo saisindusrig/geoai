@@ -202,6 +202,11 @@ def validate_executable_path(
     return resolved
 
 
+def validate_work_dir_containment(path: str | Path, *, work_dir: Path, must_exist: bool = False) -> Path:
+    """Ensure a file path is strictly contained inside the sandboxed work_dir without symlinks or traversal."""
+    return validate_untrusted_path(path, trusted_root=work_dir, must_exist=must_exist)
+
+
 def validate_input_bytes(data: bytes, *, max_bytes: int = MAX_SANDBOX_INPUT_BYTES) -> bytes:
     """Enforce input size <= 25 MB (26,214,400 bytes)."""
     if len(data) > max_bytes:
@@ -479,14 +484,19 @@ def run_sandboxed_subprocess(
     allow_xvfb: bool = True,
 ) -> SandboxExecutionResult:
     """Execute an external CAD binary in a scrubbed, process-tree-isolated sandbox."""
+    if not work_dir.is_dir() or work_dir.is_symlink():
+        raise SandboxSecurityError(f"Sandbox work_dir must be a real existing directory: {work_dir}")
+    resolved_work_dir = work_dir.resolve(strict=True)
     exe_path = validate_executable_path(executable, trusted_root=trusted_exe_root)
     for arg in args:
         if "\x00" in str(arg):
             raise SandboxSecurityError("Subprocess argument contains forbidden NUL byte.")
 
     eff_timeout = float(timeout_s if timeout_s is not None else getattr(settings, "CAD_2D_SUBPROCESS_TIMEOUT_S", 45) or 45)
+    if eff_timeout <= 0 or not (eff_timeout < 3600):
+        raise SandboxSecurityError(f"Invalid sandbox timeout_s={eff_timeout!r}; must be in (0, 3600).")
     cap_bytes = _max_output_bytes(max_output_bytes)
-    env = build_scrubbed_env(work_dir, extra_env=extra_env)
+    env = build_scrubbed_env(resolved_work_dir, extra_env=extra_env)
 
     cmd = [str(exe_path), *[str(a) for a in args]]
     if allow_xvfb:
@@ -495,7 +505,7 @@ def run_sandboxed_subprocess(
     t0 = time.monotonic()
     job_handle: int | None = _create_kill_on_close_job() if sys.platform == "win32" else None
     popen_kwargs: dict[str, object] = {
-        "cwd": str(work_dir),
+        "cwd": str(resolved_work_dir),
         "env": env,
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.PIPE,

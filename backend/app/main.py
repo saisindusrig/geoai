@@ -43,13 +43,51 @@ async def lifespan(app: FastAPI):
         readiness.get("production_ready"),
         readiness.get("critical_count"),
     )
+    from app.db.session import SessionLocal
+    from app.services.assistant.artifact_outbox import (
+        reconcile_pending_outbox,
+        sweep_orphan_draft_staging,
+    )
+    from app.services.assistant.draft_service import (
+        cancel_open_drafts_when_gateway_disabled,
+        is_gateway_enabled,
+    )
     from app.services.design.finalization_pipeline import drain_unified_generation_outbox
 
+    def _run_startup_draft_and_outbox_maintenance() -> None:
+        with SessionLocal() as db:
+            if not is_gateway_enabled():
+                cancel_open_drafts_when_gateway_disabled(db)
+            reconcile_pending_outbox(db)
+            sweep_orphan_draft_staging(db)
+
+    try:
+        _run_startup_draft_and_outbox_maintenance()
+    except Exception as exc:
+        logger.warning("Startup outbox/draft maintenance warning: %r", exc)
+
+    async def _periodic_artifact_outbox_reconcile() -> None:
+        interval = max(5, int(getattr(settings, "ARTIFACT_OUTBOX_RECONCILE_INTERVAL_SECONDS", 30) or 30))
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                with SessionLocal() as db:
+                    reconcile_pending_outbox(db)
+                    sweep_orphan_draft_staging(db)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Periodic artifact outbox reconcile warning: %r", exc)
+
     generation_outbox = asyncio.create_task(drain_unified_generation_outbox())
+    artifact_outbox = asyncio.create_task(_periodic_artifact_outbox_reconcile())
     try:
         yield
     finally:
+        artifact_outbox.cancel()
         generation_outbox.cancel()
+        with suppress(asyncio.CancelledError):
+            await artifact_outbox
         with suppress(asyncio.CancelledError):
             await generation_outbox
 
@@ -249,4 +287,12 @@ from app.api.routes import cad2d
 app.include_router(cad2d.router)
 from app.api.routes import studio_collaboration_routes
 app.include_router(studio_collaboration_routes.router)
+from app.api.routes import admin_licenses
+app.include_router(admin_licenses.router)
+from app.api.routes import part_edits
+app.include_router(part_edits.router)
+from app.api.routes import equipment
+app.include_router(equipment.router)
+from app.api.routes import standards
+app.include_router(standards.router)
 app.include_router(pipeline.router)

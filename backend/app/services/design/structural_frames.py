@@ -398,6 +398,7 @@ def generate_rcc_building_frame(spec: RccFrameSpec) -> dict[str, Any]:
             )
         )
 
+    seq_summary = _annotate_frame_erection_sequence(components, system="rcc_building_frame")
     return {
         "assembly_id": spec.assembly_id,
         "system": "rcc_building_frame",
@@ -405,6 +406,7 @@ def generate_rcc_building_frame(spec: RccFrameSpec) -> dict[str, Any]:
         "component_count": len(components),
         "components": components,
         "solved_physics": phys,
+        "erection_sequence": seq_summary,
     }
 
 
@@ -656,6 +658,7 @@ def generate_steel_peb_shed(spec: PebShedSpec) -> dict[str, Any]:
                         )
                     )
 
+    seq_summary = _annotate_frame_erection_sequence(components, system="steel_peb_shed")
     return {
         "assembly_id": spec.assembly_id,
         "system": "steel_peb_shed",
@@ -663,6 +666,7 @@ def generate_steel_peb_shed(spec: PebShedSpec) -> dict[str, Any]:
         "component_count": len(components),
         "components": components,
         "solved_physics": phys,
+        "erection_sequence": seq_summary,
     }
 
 
@@ -935,14 +939,15 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
         grid: list[list[tuple[float, float, float]]] = []
         a = w_m * 0.5
         b = l_m * 0.5
-        # Hyperbolic paraboloid z = z_mid + rise * ((x/a)^2 - (y/b)^2)
+        # Ruled saddle hyperbolic paraboloid z = z_mid + 0.5*rise * (x/a)*(y/b)
+        # Straight boundary lines align strictly parallel under perimeter stay cables
         z_mid = oz + spec.eave_height_m + spec.rise_m * 0.5
         for j in range(ny + 1):
             row: list[tuple[float, float, float]] = []
             yv = -b + (2.0 * b * j) / ny
             for i in range(nx + 1):
                 xv = -a + (2.0 * a * i) / nx
-                zv = z_mid + (spec.rise_m * 0.5) * ((xv / a) ** 2 - (yv / b) ** 2)
+                zv = z_mid + (spec.rise_m * 0.5) * (xv / a) * (yv / b)
                 row.append((round(cx + xv, 4), round(cy + yv, 4), round(zv, 4)))
             grid.append(row)
 
@@ -1015,6 +1020,7 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
         )
         nid = 9
 
+    seq_summary = _annotate_frame_erection_sequence(components, system=f"long_span_{spec.roof_type}")
     return {
         "assembly_id": spec.assembly_id,
         "system": f"long_span_{spec.roof_type}",
@@ -1022,6 +1028,87 @@ def generate_timber_long_span_roof(spec: LongSpanSpec) -> dict[str, Any]:
         "component_count": len(components),
         "components": components,
         "solved_physics": phys,
+        "erection_sequence": seq_summary,
+    }
+
+
+def _annotate_frame_erection_sequence(
+    components: list[dict[str, Any]],
+    *,
+    system: str,
+) -> dict[str, Any]:
+    """Attach deterministic per-stage erection sequence, temporary bracing & crane access clearances."""
+    comp_ids = {str(c.get("id")) for c in components if isinstance(c, dict) and c.get("id")}
+    ped_or_bp_ids = [
+        str(c.get("id"))
+        for c in components
+        if str(((c.get("universal") or {}).get("construction") or {}).get("assembly_role") or "")
+        in ("pedestal", "baseplate", "post_shoe")
+    ]
+    col_ids = [
+        str(c.get("id"))
+        for c in components
+        if str(((c.get("universal") or {}).get("construction") or {}).get("assembly_role") or "")
+        in ("column", "peb_column", "perimeter_column", "tensile_mast")
+    ]
+    brace_ids = [
+        str(c.get("id"))
+        for c in components
+        if str(((c.get("universal") or {}).get("construction") or {}).get("assembly_role") or "")
+        in ("wind_brace", "dome_hoop", "stay_cable")
+    ]
+
+    stage_counts: dict[str, int] = {}
+    for comp in components:
+        u = comp.setdefault("universal", {})
+        con = u.setdefault("construction", {})
+        role = str(con.get("assembly_role") or "").lower()
+        host_id = str((u.get("connections") or {}).get("host_component_id") or "")
+
+        if role in ("pedestal", "baseplate", "post_shoe", "anchor_bolt"):
+            stage, install_day, dur, crane_req = "stage_1_substructure_and_baseplates", 1.0, 4.0, False
+            preds = []
+        elif role in ("column", "peb_column", "perimeter_column", "tensile_mast"):
+            stage, install_day, dur, crane_req = "stage_2_vertical_columns_and_bracing", 6.0, 5.0, True
+            preds = [host_id] if (host_id and host_id in comp_ids) else ped_or_bp_ids[:1]
+        elif role in ("wind_brace", "gusset_plate", "moment_connection"):
+            stage, install_day, dur, crane_req = "stage_2_vertical_columns_and_bracing", 8.0, 3.0, False
+            preds = [host_id] if (host_id and host_id in comp_ids) else col_ids[:1]
+        elif role in ("primary_beam", "secondary_beam", "peb_rafter", "glulam_arch", "dome_rib", "dome_hoop", "mero_node", "ridge_connection", "ridge_purlin", "stay_cable"):
+            stage, install_day, dur, crane_req = "stage_3_primary_roof_and_beams", 12.0, 6.0, True
+            preds = [host_id] if (host_id and host_id in comp_ids) else (brace_ids[:1] or col_ids[:1])
+        elif role in ("floor_slab", "drop_panel", "clt_deck", "tensile_shell", "purlin", "shear_core", "staircase"):
+            stage, install_day, dur, crane_req = "stage_4_decks_slabs_and_envelope", 19.0, 7.0, False
+            preds = [host_id] if (host_id and host_id in comp_ids) else col_ids[:1]
+        else:
+            stage, install_day, dur, crane_req = "stage_4_decks_slabs_and_envelope", 20.0, 4.0, False
+            preds = [host_id] if (host_id and host_id in comp_ids) else []
+
+        con["installation_stage"] = stage
+        con["install_day"] = install_day
+        con["duration_days"] = dur
+        con["predecessor_ids"] = [p for p in preds if p and p != comp.get("id") and p in comp_ids]
+        meta = comp.setdefault("metadata", {})
+        meta["erection_stage"] = stage
+        meta["install_day"] = install_day
+        meta["duration_days"] = dur
+        meta["predecessor_ids"] = list(con["predecessor_ids"])
+        meta["requires_crane_access"] = crane_req
+        meta["crane_access_clear_m"] = 6.0 if crane_req else 2.0
+        meta["temporary_bracing_required"] = role in ("peb_column", "peb_rafter", "glulam_arch", "column")
+        if role in ("floor_slab", "drop_panel"):
+            meta["cure_days"] = 14.0
+        stage_counts[stage] = stage_counts.get(stage, 0) + 1
+
+    return {
+        "system": system,
+        "stages": [
+            {"stage_id": "stage_1_substructure_and_baseplates", "day_range": [1.0, 5.0], "temporary_bracing": False},
+            {"stage_id": "stage_2_vertical_columns_and_bracing", "day_range": [6.0, 11.0], "temporary_bracing": True, "crane_corridor_m": 6.0},
+            {"stage_id": "stage_3_primary_roof_and_beams", "day_range": [12.0, 18.0], "temporary_bracing": True, "crane_corridor_m": 6.0},
+            {"stage_id": "stage_4_decks_slabs_and_envelope", "day_range": [19.0, 26.0], "temporary_bracing": False, "slab_cure_days": 14.0},
+        ],
+        "stage_component_counts": stage_counts,
     }
 
 

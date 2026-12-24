@@ -1,12 +1,80 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
 const desktop = path.resolve(__dirname, '..');
+const repoRoot = path.resolve(desktop, '..');
 const { _electron: electron } = require(path.join(desktop, '.build/workspace/node_modules/playwright'));
 const { ORIGIN } = require('../shell/workspace.cjs');
+
+async function verifyStagedExportFonts() {
+  const manifestPath = path.join(repoRoot, 'backend/app/services/exports/assets/fonts/manifest.json');
+  const manifest = JSON.parse(fsSync.readFileSync(manifestPath, 'utf8'));
+  const expectedFiles = ['manifest.json', ...(manifest.fonts || []).map(f => f.filename)];
+  for (const candidateRoot of [
+    path.join(desktop, '.build/backend/app/services/exports/assets/fonts'),
+    path.join(desktop, '.release/backend/app/services/exports/assets/fonts'),
+  ]) {
+    if (!fsSync.existsSync(candidateRoot)) continue;
+    for (const file of expectedFiles) {
+      assert.ok(fsSync.existsSync(path.join(candidateRoot, file)), `Staged desktop backend missing font ${file} in ${candidateRoot}`);
+    }
+  }
+}
+
+async function verifyDesktopThemeBoot(instance, page) {
+  const initialThemeSource = await instance.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+  assert.equal(initialThemeSource, 'system');
+
+  await instance.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+  const darkWindowBg = await instance.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].getBackgroundColor().toUpperCase(),
+  );
+  assert.equal(darkWindowBg, '#18191C');
+  const darkBodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  assert.equal(darkBodyBg, 'rgb(24, 25, 28)');
+
+  await instance.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'light'; });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForFunction(() => !document.documentElement.classList.contains('dark'));
+  const lightWindowBg = await instance.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].getBackgroundColor().toUpperCase(),
+  );
+  assert.equal(lightWindowBg, '#FFFFFF');
+  await instance.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'system'; });
+}
+
+async function switchToCesium(page) {
+  await page.getByTestId('studio-shell').waitFor({ timeout: 60_000 });
+  const btn = page.getByTestId('viewport-mode-cesium');
+  if (await btn.isVisible()) {
+    await btn.click();
+  } else {
+    const select = page.getByRole('combobox', { name: 'Viewport Mode' });
+    await select.waitFor({ state: 'visible', timeout: 60_000 });
+    await select.selectOption('cesium');
+  }
+}
+
+async function openAssistant(page) {
+  const assistant = page.getByRole('complementary', { name: 'StruvoCivil Assistant' });
+  const studioToggle = page.getByTestId('studio-ai-toggle');
+  const legacyToggle = page.getByRole('button', { name: 'StruvoCivil Assistant', exact: true });
+  await assistant.or(studioToggle).or(legacyToggle).first().waitFor({ timeout: 30_000 });
+  if (await assistant.isVisible().catch(() => false)) return assistant;
+  if (await studioToggle.isVisible().catch(() => false)) {
+    await studioToggle.click();
+  } else {
+    await legacyToggle.click();
+  }
+  await assistant.waitFor({ timeout: 30_000 });
+  return assistant;
+}
 
 async function run() {
   const data = await fs.mkdtemp(path.join(os.tmpdir(), 'struvo-ui-'));
@@ -22,11 +90,17 @@ async function run() {
     const page = await instance.firstWindow({ timeout: 120_000 });
     page.on('pageerror', error => console.error(error.message));
     page.on('console', msg => { if (msg.type() === 'error') console.error(msg.text()); });
+    await page.addLocatorHandler(
+      page.getByRole('button', { name: 'Dismiss standards update banner' }),
+      async btn => { await btn.click(); },
+    );
     await page.waitForURL(`${ORIGIN}/dashboard`);
     return page;
   }
   try {
+    await verifyStagedExportFonts();
     let page = await open();
+    await verifyDesktopThemeBoot(instance, page);
     await page.goto(ORIGIN);
     await page.waitForURL(`${ORIGIN}/dashboard`);
     assert.equal(await page.getByText('Demo Flyover (Bengaluru)', { exact: true }).count(), 0);
@@ -39,6 +113,7 @@ async function run() {
     await page.waitForURL(/\/projects\/\d+\/workspace/);
     const workspaceUrl = page.url();
     const projectId = Number(new URL(workspaceUrl).pathname.split('/')[2]);
+    await switchToCesium(page);
     await page.locator('.cesium-widget canvas').waitFor({ timeout: 60_000 });
     const canvas = await page.evaluate(() => {
       const gl = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' });
@@ -51,7 +126,11 @@ async function run() {
     // Exercise the actual component viewer and downloads with external browser traffic blocked.
     const offline = route => new URL(route.request().url()).origin === ORIGIN ? route.continue() : route.abort();
     await page.route('**/*', offline);
-    await page.getByRole('tab', { name: 'Catalog', exact: true }).click();
+    await page.getByTestId('studio-switch-structural').click();
+    await page.locator('[data-testid="studio-shell"][data-active-studio="structural"]').waitFor({ timeout: 60_000 });
+    await page.getByTestId('workflow-step-design').click();
+    await page.getByRole('button', { name: /Add Structural Parts & Components/i }).click();
+    await page.getByRole('button', { name: 'Hardware & Plates', exact: true }).click();
     const inspector = page.getByLabel('Live 3D Precision Component Inspector');
     await inspector.getByText(/Native CAD/).waitFor({ timeout: 60000 });
     await inspector.locator('canvas').waitFor();
@@ -92,7 +171,7 @@ async function run() {
       else assert.equal(text, 'desktop export smoke test');
     }
     await page.unroute('**/*', offline);
-    await page.getByRole('tab', { name: 'Catalog', exact: true }).click();
+    await page.getByRole('button', { name: /Add Structural Parts & Components/i }).click();
     console.log('Native offline component preview and STEP / IFC4 downloads passed.');
     const managedOrigin = 'https://struvocivil-api-agskpyxofa-el.a.run.app';
     const credential = 'offline-smoke-credential-test';
@@ -152,9 +231,9 @@ async function run() {
         .run(scenario, revision);
     } finally { database.close(); }
     await page.goto(workspaceUrl);
+    await switchToCesium(page);
     await page.locator('.cesium-widget canvas').waitFor({ timeout: 60_000 });
-    const assistant = page.getByRole('complementary', { name: 'StruvoCivil Assistant' });
-    await page.getByRole('button', { name: 'StruvoCivil Assistant', exact: true }).click();
+    const assistant = await openAssistant(page);
     const prompt = assistant.getByRole('textbox', { name: 'Project task' });
     const runTask = assistant.getByRole('button', { name: 'Run task' });
     await prompt.fill('Inspect saved components and summarize quantities');
@@ -200,7 +279,16 @@ async function run() {
       const turn = assistant.locator('article').filter({ hasText: 'Preview a column' }).nth(proposalIndex++);
       await turn.getByRole('button', { name: 'Review 3D preview' }).click();
       const review = page.getByRole('region', { name: 'Supervised column review' });
-      await review.getByRole('button', { name: 'Apply column' }).waitFor();
+      const applyBtn = review.getByRole('button', { name: 'Apply column' });
+      await applyBtn.waitFor();
+      await page.waitForFunction(
+        () => {
+          const btn = Array.from(document.querySelectorAll('section[aria-label="Supervised column review"] button')).find(b => b.textContent?.includes('Apply column'));
+          return Boolean(btn && !btn.hasAttribute('disabled'));
+        },
+        undefined,
+        { timeout: 30_000 },
+      );
       return { task, review };
     };
     const savedRevision = () => page.evaluate(async project => {
@@ -210,7 +298,7 @@ async function run() {
     const first = await openProposal();
     await first.review.getByRole('button', { name: 'Cancel proposal' }).click();
     assert.equal((await savedRevision()).revision_number, 1);
-    if (!(await assistant.isVisible())) await page.getByRole('button', { name: 'StruvoCivil Assistant', exact: true }).click();
+    if (!(await assistant.isVisible())) await openAssistant(page);
     const second = await openProposal();
     assert.notEqual(second.task.id, first.task.id);
     await second.review.getByRole('button', { name: 'Apply column' }).click();
@@ -238,8 +326,8 @@ async function run() {
     page = await open();
     await page.getByRole('button', { name: `Project options for ${name} saved` }).waitFor();
     await page.goto(workspaceUrl);
-    await page.getByRole('button', { name: 'StruvoCivil Assistant', exact: true }).click();
-    await page.getByText('42.25 m³', { exact: true }).waitFor();
+    const reopenedAssistant = await openAssistant(page);
+    await reopenedAssistant.getByText('42.25 m³', { exact: true }).waitFor();
     console.log('Electron launch, local agent evidence, consent, offline handling, preview approval, and UI persistence passed.');
   } finally {
     await instance?.close();

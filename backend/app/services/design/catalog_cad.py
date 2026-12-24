@@ -6,6 +6,7 @@ import math
 from copy import deepcopy
 from threading import Lock
 from collections import OrderedDict
+from typing import Any
 
 from app.domain.universal_component import UniversalGeometryMeta, resolve_effective_profile
 from app.experimental.cad_worker import run_catalog_worker, WorkerFailure
@@ -14,6 +15,68 @@ VERSION = "universal-cad/1"
 _cache = OrderedDict()
 _cache_lock = Lock()
 _MAX_CACHE = 96_000_000
+
+
+def is_trimesh_fallback_component(component: dict[str, Any] | Any) -> bool:
+    """Return True if a component fell back to trimesh_fallback or has worker_brep_valid=False."""
+    if not isinstance(component, dict):
+        return False
+    meta = component.get("metadata") if isinstance(component.get("metadata"), dict) else {}
+    diag = component.get("diagnostics") if isinstance(component.get("diagnostics"), dict) else {}
+    meta_diag = meta.get("diagnostics") if isinstance(meta.get("diagnostics"), dict) else {}
+    u = component.get("universal") if isinstance(component.get("universal"), dict) else {}
+    u_cad = u.get("cad") if isinstance(u.get("cad"), dict) else {}
+    u_cad_diag = u_cad.get("diagnostics") if isinstance(u_cad.get("diagnostics"), dict) else {}
+
+    for cand in (
+        component.get("geometry_backend"),
+        meta.get("geometry_backend"),
+        u_cad.get("geometry_backend"),
+    ):
+        if str(cand or "").strip().lower() == "trimesh_fallback":
+            return True
+
+    for flag in (
+        diag.get("worker_brep_valid"),
+        meta.get("worker_brep_valid"),
+        meta_diag.get("worker_brep_valid"),
+        u_cad.get("worker_brep_valid"),
+        u_cad_diag.get("worker_brep_valid"),
+    ):
+        if flag is False:
+            return True
+
+    return False
+
+
+def stamp_trimesh_fallback_diagnostics(component: dict[str, Any]) -> dict[str, Any]:
+    """Stamp diagnostics.worker_brep_valid = False when a component uses trimesh_fallback."""
+    if not isinstance(component, dict):
+        return component
+    if is_trimesh_fallback_component(component):
+        component.setdefault("diagnostics", {})["worker_brep_valid"] = False
+        if isinstance(component.get("metadata"), dict):
+            component["metadata"].setdefault("diagnostics", {})["worker_brep_valid"] = False
+        if isinstance(component.get("universal"), dict):
+            cad = component["universal"].setdefault("cad", {})
+            if isinstance(cad, dict):
+                cad.setdefault("geometry_backend", "trimesh_fallback")
+                cad.setdefault("diagnostics", {})["worker_brep_valid"] = False
+    return component
+
+
+def _canonicalize_freeform_recipe(recipe_dict: dict[str, Any]) -> dict[str, Any]:
+    """Recursively canonicalize float lists/tuples inside freeform_recipe for stable SHA-256 keys."""
+    def _norm(val: Any) -> Any:
+        if isinstance(val, float):
+            return round(val, 9)
+        if isinstance(val, (list, tuple)):
+            return [_norm(v) for v in val]
+        if isinstance(val, dict):
+            return {str(k): _norm(v) for k, v in sorted(val.items()) if v is not None}
+        return val
+
+    return _norm(recipe_dict)
 
 
 def recipe_for(component):
@@ -62,6 +125,8 @@ def recipe_for(component):
             entry = lookup(cid, variant)
             if entry and g.get("dimension_source") != "custom":
                 g["thickness_mm"] = entry["selected_variant"]["geometry"]["thickness_mm"]
+        if "freeform_recipe" in g and isinstance(g["freeform_recipe"], dict):
+            g["freeform_recipe"] = _canonicalize_freeform_recipe(g["freeform_recipe"])
         for key in (
             "start_pt_m",
             "end_pt_m",
@@ -173,14 +238,26 @@ def attach_results(components, results):
         if result.get("length_m") is not None:
             q["length_m"] = result["length_m"]
         u["cad"] = {k: v for k, v in result.items() if k != "mesh"}
+        if is_trimesh_fallback_component(c):
+            stamp_trimesh_fallback_diagnostics(c)
+            u["cad"]["geometry_backend"] = "trimesh_fallback"
+            u["cad"].setdefault("diagnostics", {})["worker_brep_valid"] = False
         for snap in (u.get("placement") or {}).get("snap_points", []):
             if snap["id"] in result["anchors"]:
                 snap["local_m"] = result["anchors"][snap["id"]]
 
 
 def resolved_document(document, *, meshes=False):
+    from app.services.design.editable_model import expand_occurrence_patterns
+
     doc = deepcopy(document)
+    doc["components"] = expand_occurrence_patterns(doc)
+    if "occurrence_patterns" in doc:
+        doc["occurrence_patterns"] = []
     sync_host_geometry(doc["components"])
+    for c in doc["components"]:
+        if is_trimesh_fallback_component(c):
+            stamp_trimesh_fallback_diagnostics(c)
     components = [c for c in doc["components"] if c.get("universal")]
     if components:
         results = native_results(components)
@@ -221,12 +298,28 @@ def exchange_transform(component):
 
 
 def export_step(document):
+    from app.services.design.editable_model import expand_occurrence_patterns
+
     document = deepcopy(document)
-    sync_host_geometry(document["components"])
+    doc_meta = document.get("metadata") if isinstance(document.get("metadata"), dict) else {}
+    if (
+        str(doc_meta.get("geometry_backend") or "").strip().lower() == "trimesh_fallback"
+        or doc_meta.get("worker_brep_valid") is False
+    ):
+        raise ValueError("AP242DIS STEP export blocked: document geometry fell back to trimesh_fallback (worker_brep_valid=False).")
+
+    all_components = expand_occurrence_patterns(document)
+    sync_host_geometry(all_components)
     requests = []
-    for component in document["components"]:
+    for component in all_components:
         if not component.get("visible", True):
             continue
+        if is_trimesh_fallback_component(component):
+            stamp_trimesh_fallback_diagnostics(component)
+            raise ValueError(
+                f"{component.get('id')}: AP242DIS STEP export blocked because component fell back to "
+                "trimesh_fallback (diagnostics.worker_brep_valid=False)."
+            )
         try:
             recipe = recipe_for(component)
         except (ValueError, TypeError, KeyError) as exc:

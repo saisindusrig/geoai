@@ -32,6 +32,8 @@ from app.domain.rebar_standards import (
     resolve_code_profile,
     resolve_required_cover_mm,
 )
+from app.services.design.construction_stage_checker import check_construction_stage_feasibility
+from app.services.design.editable_model import expand_occurrence_patterns
 from app.services.design.rebar_anchorage_seismic import (
     compute_development_and_lap,
     compute_seismic_confinement_spec,
@@ -151,7 +153,7 @@ def _effective_status_with_overrides(
 
 
 def evaluate_reinforcement_validation_matrix(
-    items: list[dict[str, Any]],
+    items: list[dict[str, Any]] | dict[str, Any],
     *,
     code_profile_id: str | None = None,
     jurisdiction: str | None = None,
@@ -166,6 +168,8 @@ def evaluate_reinforcement_validation_matrix(
     project_overrides: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run complete 10-pillar Handbook Validation Matrix and produce discrete findings + ReleaseGateReport."""
+    if isinstance(items, dict):
+        items = expand_occurrence_patterns(items)
     cp: CodeProfile = resolve_code_profile(code_profile_id, jurisdiction=jurisdiction)
     findings: list[ValidationFinding] = []
     f_seq = 0
@@ -1195,6 +1199,40 @@ def evaluate_reinforcement_validation_matrix(
 
     parsed_hps = [PrePourHoldPoint.model_validate(h) for h in (hold_points or [])]
     hold_points_ready = bool(parsed_hps) and all(hp.status in ("PASSED", "APPROVED_CONCESSION") and int(hp.approved_revision_id) == int(design_revision) for hp in parsed_hps)
+
+    # 11. 4D Per-Stage Curing, Shore-Removal & Rebar-Before-Pour Checks
+    stage_rep = check_construction_stage_feasibility(items)
+    for sv in stage_rep.get("violations") or []:
+        if sv.get("code") == "PREMATURE_SHORE_REMOVAL":
+            add_finding(
+                rule_id="CONSTRUCTABILITY.PREMATURE_SHORE_REMOVAL",
+                rule_group="constructability",
+                member_id=str(sv.get("supported_component_id") or sv.get("component_id") or "SHORING"),
+                affected_bar_ids=[],
+                status="FAIL",
+                severity="CRITICAL",
+                source_clause="IS 456 Cl. 11.3 / ACI 347 Shoring & Curing Stage Check",
+                evidence_summary=str(sv.get("message") or "Premature shore removal before curing completion."),
+            )
+    for hid, host in hosts.items():
+        h_con = ((host.get("universal") or {}).get("construction") or {}) if isinstance(host.get("universal"), dict) else {}
+        h_inst = h_con.get("install_day") if h_con.get("install_day") is not None else host.get("install_day")
+        if h_inst is None:
+            continue
+        for b in bars_by_host.get(hid, []):
+            b_con = ((b.get("universal") or {}).get("construction") or {}) if isinstance(b.get("universal"), dict) else {}
+            b_inst = b_con.get("install_day") if b_con.get("install_day") is not None else b.get("install_day")
+            if b_inst is not None and float(b_inst) > float(h_inst) + 1e-6:
+                add_finding(
+                    rule_id="CONSTRUCTABILITY.REBAR_AFTER_POUR",
+                    rule_group="constructability",
+                    member_id=hid,
+                    affected_bar_ids=[str(b.get("id") or b.get("name") or "")],
+                    status="FAIL",
+                    severity="CRITICAL",
+                    source_clause="Handbook §7 / 4D Pour Sequencing",
+                    evidence_summary=f"Rebar '{b.get('id')}' scheduled install_day={b_inst} after concrete pour day={h_inst}.",
+                )
 
     # Build summary + Release Gate
     summary = ValidationSummary(

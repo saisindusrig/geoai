@@ -10,8 +10,9 @@ import uuid
 from fastapi import HTTPException
 from app.core.config import settings
 from app.domain.specialist_preview import SpecialistAuthoringRequest
+from app.services.ai import billing
 from app.services.ai.gemini_config import DEFAULT_BASE_URL, resolve
-from app.services.assistant import site_provider, site_store
+from app.services.assistant import site_provider
 from app.services.assistant.conversations import reject_secrets
 from app.services.assistant.specialist_authoring import validate_authoring
 
@@ -76,19 +77,22 @@ async def suggest(db,project_id,actor,body):
     messages=[{'role':'system','content':SYSTEM},{'role':'user','content':json.dumps(request,allow_nan=False)}]
     quote=site_provider.reservation(messages,MODEL,[])
     tid=str(uuid.uuid5(uuid.NAMESPACE_URL,f'specialist:{project_id}:{actor}:{body.request.client_request_id}'))
-    task={'id':tid,'request':{'project_id':project_id,'message':body.instruction,'specialist':request},
-          'status':'RUNNING','model':MODEL,'provider':'gemini','reply':'','events':[],
-          'requests':[quote],'reserved_usd':quote['reserved_usd'],'budget_accounted_usd':quote['reserved_usd'],
-          'actual_charge':'UNKNOWN','engineeringApproval':'DISABLED'}
-    old=site_store.reserve(actor,project_id,tid,MODEL,quote['reserved_usd'],quote['tokens'],task)
-    if old:
-        # Never replay a cached candidate after its source/profile changed.
-        if old['status']=='SUCCEEDED' and old.get('result'):
-            candidate=SpecialistAuthoringRequest.model_validate(old['result']['request'])
-            validate_authoring(db,project_id,actor,candidate)
-            return old['result']
+    _, replayed = billing.reserve_spend(
+        db,
+        actor,
+        request_id=tid,
+        round_index=0,
+        model=MODEL,
+        reserved_usd=quote['reserved_usd'],
+        reserved_tokens=quote['tokens'],
+        project_id=project_id,
+        new_turn=True,
+    )
+    if replayed:
         raise HTTPException(409,{'code':'REQUEST_ALREADY_ATTEMPTED','message':'Request already attempted. Review its outcome; a new explicit request key is required for a retry.'})
     usage=None
+    blocked=False
+    interrupted=False
     try:
         completion=None
         async with asyncio.timeout(45):
@@ -97,7 +101,7 @@ async def suggest(db,project_id,actor,body):
                 if event['type']=='completion':completion=event
         returned_model = completion.get('returned_model') if completion else None
         if not completion or not returned_model or not site_provider._model_matches(MODEL, returned_model) or completion['message'].get('tool_calls'):
-            task['accounting_blocked']=True
+            blocked=True
             raise ValueError('INVALID_PROVIDER_COMPLETION')
         usage=completion.get('usage') or usage
         candidate=checked_output(completion['message'].get('content'),body.request)
@@ -106,14 +110,13 @@ async def suggest(db,project_id,actor,body):
         result={'request':candidate.model_dump(mode='json'),'review':review,'provider':'gemini','model':MODEL,
                 'inference':'PROVIDER_RESPONSE','persisted':False,
                 'notice':'AI-assisted review of explicitly supplied geometry. No proposal or model saved; review, creation, approval, Apply and Save remain separate.'}
-        task.update(status='SUCCEEDED',reply='Specialist geometry review prepared; nothing applied or saved.',result=result)
         return result
     except BaseException as exc:
         if getattr(exc,'code',None) in {'MODEL_MISMATCH','MODEL_UNCONFIRMED'}:
-            task['accounting_blocked']=True
-        task.update(status='CANCELED' if isinstance(exc,asyncio.CancelledError) else 'FAILED',
-                    error='Specialist review unconfirmed. No model changed. Reservation retained when usage is unknown.')
-        if isinstance(exc,asyncio.CancelledError):raise
+            blocked=True
+        if isinstance(exc,asyncio.CancelledError):
+            interrupted=True
+            raise
         if isinstance(exc,HTTPException):raise
         if getattr(exc,'code',None)=='PROVIDER_RATE_LIMITED':
             raise HTTPException(429,{'code':'PROVIDER_RATE_LIMITED','message':'Gemini rate limit reached. Retry manually later; no model applied or saved.'}) from None
@@ -122,5 +125,5 @@ async def suggest(db,project_id,actor,body):
     finally:
         # Once sent/uncertain, never refund on timeout, malformed response or
         # cancellation. Existing conservative settlement owns accounting.
-        site_store.settle(actor,tid,0,usage,task)
-        site_store.finish(actor,tid,task)
+        billing.settle_round(db,actor,request_id=tid,round_index=0,quote=quote,usage=usage,not_sent=False,blocked=blocked)
+        billing.finish_spend(db,actor,request_id=tid,interrupted=interrupted)

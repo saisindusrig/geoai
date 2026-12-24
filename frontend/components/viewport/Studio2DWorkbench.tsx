@@ -12,6 +12,7 @@ import {
   parseCommandLine,
   setGhostProposalPreview,
   type CadCommandOp,
+  type CadDocumentV1,
   type CadSheetSpec,
   type OptimisticCadState,
   type OsnapHit,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/arch-cad-kernel";
 import { ArchSpatialIndex } from "@/lib/arch-cad-spatial";
 import { createArchCadWorkerClient, type ArchCadWorkerClient } from "@/lib/arch-cad-worker";
+import { computeDocumentCacheKey } from "@/lib/arch-cad-worker-core";
 import {
   cad2dApi,
   Cad2DApiError,
@@ -28,7 +30,10 @@ import {
   type Cad2DEngineInfo,
   type CadLockRecord,
   type Federated2DUnderlayPrimitive,
+  type RepairPreview,
+  type Staged2DDiffMetadata,
 } from "@/lib/cad2d-api";
+import type { AmbientFindingContract } from "@/lib/generated/stage1";
 import { useDeviceDarkMode } from "@/hooks/useDeviceDarkMode";
 import { publishAssistant2DState, type StudioId } from "@/lib/site-assistant";
 import { STUDIO_REGISTRY } from "@/lib/studio-registry";
@@ -48,6 +53,7 @@ import Arch2DStatusBar from "./arch-cad/Arch2DStatusBar";
 import Arch2DSheetPanel from "./arch-cad/Arch2DSheetPanel";
 import Arch2DEngineExportBar from "./arch-cad/Arch2DEngineExportBar";
 import CadCraftWasmPane from "./arch-cad/CadCraftWasmPane";
+import VisualConflictPicker from "./VisualConflictPicker";
 
 export interface Studio2DWorkbenchProps {
   studioId?: StudioId;
@@ -531,6 +537,22 @@ export default function Studio2DWorkbench({
 }: Studio2DWorkbenchProps) {
   const sectionClipLine = useProjectStore((s) => s.sectionClipLine);
   const setSectionClipLine = useProjectStore((s) => s.setSectionClipLine);
+  const namedSectionPlanes = useProjectStore((s) => s.namedSectionPlanes);
+  const activeSectionId = useProjectStore((s) => s.activeSectionId);
+  const upsertNamedSectionPlane = useProjectStore((s) => s.upsertNamedSectionPlane);
+  const setActiveSectionId = useProjectStore((s) => s.setActiveSectionId);
+  const compareActive = useProjectStore((s) => s.compareActive);
+  const compareMode = useProjectStore((s) => s.compareMode);
+  const compareSplitRatio = useProjectStore((s) => s.compareSplitRatio);
+  const activeRepairPreviewId = useProjectStore((s) => s.activeRepairPreviewId);
+  const repairPreviewsById = useProjectStore((s) => s.repairPreviewsById);
+  const setAmbientCheckResult = useProjectStore((s) => s.setAmbientCheckResult);
+  const markRepairPreviewApplied = useProjectStore((s) => s.markRepairPreviewApplied);
+  const dismissAmbientFinding = useProjectStore((s) => s.dismissAmbientFinding);
+  const setCompareActive = useProjectStore((s) => s.setCompareActive);
+  const setCompareMode = useProjectStore((s) => s.setCompareMode);
+  const setActiveRepairPreviewId = useProjectStore((s) => s.setActiveRepairPreviewId);
+  const setAmbientBusyFindingId = useProjectStore((s) => s.setAmbientBusyFindingId);
   const apiStudioId = studioId === "architecture" ? undefined : studioId;
   const studioLayers = STUDIO_DEFAULT_LAYERS[studioId] ?? STUDIO_DEFAULT_LAYERS.architecture;
 
@@ -553,10 +575,26 @@ export default function Studio2DWorkbench({
 
   // Canvas & Tool State
   const [activeTool, setActiveTool] = useState<Arch2DToolId>("select");
+  const [sectionLabel, setSectionLabel] = useState<"A-A" | "B-B" | "C-C">("A-A");
+  const [curvedSectionMode, setCurvedSectionMode] = useState(false);
+  const [sectionPitchDeg, setSectionPitchDeg] = useState(90);
   const deviceDarkMode = useDeviceDarkMode();
   const [whiteSheetPreview, setWhiteSheetPreview] = useState(false);
+  const [printLight, setPrintLight] = useState(false);
+  useEffect(() => {
+    const onBeforePrint = () => setPrintLight(true);
+    const onAfterPrint = () => setPrintLight(false);
+    window.addEventListener("beforeprint", onBeforePrint);
+    window.addEventListener("afterprint", onAfterPrint);
+    return () => {
+      window.removeEventListener("beforeprint", onBeforePrint);
+      window.removeEventListener("afterprint", onAfterPrint);
+    };
+  }, []);
   // White-sheet preview only changes the sheet surface; surrounding canvas and tools keep following the device.
-  const darkMode = deviceDarkMode && !whiteSheetPreview;
+  // Print preview recolors both mat and sheet to crisp white + dark linework, then restores on afterprint.
+  const darkMode = deviceDarkMode && !whiteSheetPreview && !printLight;
+  const matDarkMode = deviceDarkMode && !printLight;
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [gridEnabled, setGridEnabled] = useState(true);
   const [orthoEnabled, setOrthoEnabled] = useState(false);
@@ -590,6 +628,7 @@ export default function Studio2DWorkbench({
   const glRendererRef = useRef<Arch2DWebGLRenderer | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const workerRef = useRef<ArchCadWorkerClient | null>(null);
+  const syncedDocKeyRef = useRef<string | null>(null);
   const spatialIndexRef = useRef<ArchSpatialIndex>(ArchSpatialIndex.fromDocument(cadState.previewDoc));
   const panDragRef = useRef<{ startX: number; startY: number; origCX: number; origCY: number } | null>(null);
   const draggingSectionRef = useRef<boolean>(false);
@@ -603,6 +642,11 @@ export default function Studio2DWorkbench({
   );
 
   const doc = cadState.previewDoc;
+  const docKey = useMemo(
+    () =>
+      `${cadState.cadEtag}:${cadState.journalSeq}:${cadState.pendingCommandCount}:${computeDocumentCacheKey(doc)}`,
+    [cadState.cadEtag, cadState.journalSeq, cadState.pendingCommandCount, doc],
+  );
   const sheets = useMemo<CadSheetSpec[]>(
     () => (doc.sheets && doc.sheets.length > 0 ? doc.sheets : createDefaultCadDocument().sheets!),
     [doc.sheets],
@@ -709,6 +753,23 @@ export default function Studio2DWorkbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSheetId, activeSheet.scale_label, activeSheet.paper_size, activeSheet.orientation]);
 
+  const runAmbientBackgroundCheck = useCallback(async () => {
+    if (typeof cad2dApi.backgroundCheck !== "function") return;
+    if (!Number.isSafeInteger(projectId) || projectId <= 0) return;
+    try {
+      const dismissedIds = useProjectStore.getState().dismissedFindingIds;
+      const res = await cad2dApi.backgroundCheck(projectId, {
+        studioId: apiStudioId,
+        dismissedFindingIds: dismissedIds,
+      });
+      if (res && typeof res === "object" && Array.isArray(res.findings)) {
+        setAmbientCheckResult(res);
+      }
+    } catch {
+      // Optional / gated background check: never disrupt drafting on error
+    }
+  }, [projectId, apiStudioId, setAmbientCheckResult]);
+
   const refreshDocument = useCallback(async () => {
     try {
       const res = await (apiStudioId
@@ -718,6 +779,7 @@ export default function Studio2DWorkbench({
       setLocks(res.locks ?? []);
       setDriftDetected(Boolean(res.drift_detected));
       setStaleBanner(null);
+      void runAmbientBackgroundCheck();
     } catch {
       // Keep local default document if offline / unmounted test
     }
@@ -729,7 +791,7 @@ export default function Studio2DWorkbench({
         // Optional federated underlay endpoint
       }
     }
-  }, [projectId, apiStudioId, studioId, propFederatedUnderlay]);
+  }, [projectId, apiStudioId, studioId, propFederatedUnderlay, runAmbientBackgroundCheck]);
 
   // Initial load + Engine list + Underlay + SSE subscription
   useEffect(() => {
@@ -744,6 +806,7 @@ export default function Studio2DWorkbench({
         setLocks(res.locks ?? []);
         setDriftDetected(Boolean(res.drift_detected));
         setStaleBanner(null);
+        void runAmbientBackgroundCheck();
       })
       .catch(() => {});
 
@@ -785,7 +848,7 @@ export default function Studio2DWorkbench({
       cancelled = true;
       unsubscribe();
     };
-  }, [projectId, apiStudioId, studioId, propFederatedUnderlay, refreshDocument]);
+  }, [projectId, apiStudioId, studioId, propFederatedUnderlay, refreshDocument, runAmbientBackgroundCheck]);
 
   // Web Worker tessellation & flat spatial index sync
   useEffect(() => {
@@ -801,18 +864,20 @@ export default function Studio2DWorkbench({
     const client = workerRef.current;
     if (!client) {
       spatialIndexRef.current = ArchSpatialIndex.fromDocument(doc);
+      syncedDocKeyRef.current = docKey;
       return;
     }
     let cancelled = false;
-    void client.tessellateAndIndex(doc).then((res) => {
+    void client.tessellateAndIndex(doc, 0.005, docKey).then((res) => {
       if (!cancelled) {
         spatialIndexRef.current = res.index;
+        syncedDocKeyRef.current = docKey;
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [doc]);
+  }, [doc, docKey]);
 
   // Optional WebGL2 Layer initialization
   useEffect(() => {
@@ -862,12 +927,39 @@ export default function Studio2DWorkbench({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const activeRepairPreview = activeRepairPreviewId
+      ? (repairPreviewsById[activeRepairPreviewId] ?? null)
+      : null;
+    let compareBeforeDoc: CadDocumentV1 = doc;
+    let compareAfterDoc: CadDocumentV1 | null = null;
+    if (compareActive) {
+      if (activeRepairPreview) {
+        compareBeforeDoc =
+          (activeRepairPreview.before_doc as CadDocumentV1 | null | undefined) ?? doc;
+        if (activeRepairPreview.after_doc) {
+          compareAfterDoc = activeRepairPreview.after_doc as unknown as CadDocumentV1;
+        } else if (Array.isArray(activeRepairPreview.after_ops) && activeRepairPreview.after_ops.length > 0) {
+          compareAfterDoc = applyOpsLocally(
+            compareBeforeDoc,
+            activeRepairPreview.after_ops as unknown as CadCommandOp[],
+          );
+        }
+      } else if (cadState.ghostProposal?.previewDoc) {
+        compareBeforeDoc = doc;
+        compareAfterDoc = cadState.ghostProposal.previewDoc;
+      } else if (cadState.dirty && cadState.authoritativeDoc !== cadState.previewDoc) {
+        compareBeforeDoc = cadState.authoritativeDoc;
+        compareAfterDoc = cadState.previewDoc;
+      }
+    }
+
     renderArch2DCanvas(ctx, w, h, {
-      doc,
+      doc: compareBeforeDoc,
       activeSheet,
       camera,
       darkMode,
-      matDarkMode: deviceDarkMode,
+      matDarkMode,
       showGrid: gridEnabled,
       showLineweights: lwtEnabled,
       showAda: adaEnabled,
@@ -883,6 +975,17 @@ export default function Studio2DWorkbench({
       ghostProposal: cadState.ghostProposal,
       locks,
       sectionClipLine: sectionClipLine ?? null,
+      namedSectionPlanes,
+      activeSectionLabel: sectionLabel,
+      compareOverlay:
+        compareActive && compareAfterDoc
+          ? {
+              active: true,
+              mode: compareMode,
+              splitRatio: compareSplitRatio,
+              afterDoc: compareAfterDoc,
+            }
+          : null,
     });
 
     if (showUnderlay && activeUnderlay.length > 0) {
@@ -899,10 +1002,13 @@ export default function Studio2DWorkbench({
   }, [
     wasmActive,
     doc,
+    cadState.authoritativeDoc,
+    cadState.previewDoc,
+    cadState.dirty,
     activeSheet,
     camera,
     darkMode,
-    deviceDarkMode,
+    matDarkMode,
     gridEnabled,
     lwtEnabled,
     adaEnabled,
@@ -918,10 +1024,17 @@ export default function Studio2DWorkbench({
     cadState.ghostProposal,
     locks,
     sectionClipLine,
+    namedSectionPlanes,
+    sectionLabel,
     viewportSize,
     showUnderlay,
     activeUnderlay,
     federatedUnderlayOpacity,
+    compareActive,
+    compareMode,
+    compareSplitRatio,
+    activeRepairPreviewId,
+    repairPreviewsById,
   ]);
 
   const handleApiError = useCallback((err: unknown) => {
@@ -965,13 +1078,14 @@ export default function Studio2DWorkbench({
         setRedoSteps(0);
         setCmdStatus(`Applied ${res.applied_count} op(s) · seq #${res.journal_seq}`);
         onDraftSynced?.();
+        void runAmbientBackgroundCheck();
       } catch (err) {
         handleApiError(err);
       } finally {
         setBusy(false);
       }
     },
-    [projectId, apiStudioId, cadState.cadEtag, handleApiError, onDraftSynced],
+    [projectId, apiStudioId, cadState.cadEtag, handleApiError, onDraftSynced, runAmbientBackgroundCheck],
   );
 
   const handleUndo = useCallback(async () => {
@@ -984,12 +1098,13 @@ export default function Studio2DWorkbench({
       setCadState(createOptimisticState(res.document, res.cad_etag, res.journal_seq));
       setRedoSteps((s) => s + 1);
       setCmdStatus(`Undone · seq #${res.journal_seq}`);
+      void runAmbientBackgroundCheck();
     } catch (err) {
       handleApiError(err);
     } finally {
       setBusy(false);
     }
-  }, [projectId, apiStudioId, cadState.cadEtag, handleApiError]);
+  }, [projectId, apiStudioId, cadState.cadEtag, handleApiError, runAmbientBackgroundCheck]);
 
   const handleRedo = useCallback(async () => {
     setBusy(true);
@@ -1001,12 +1116,13 @@ export default function Studio2DWorkbench({
       setCadState(createOptimisticState(res.document, res.cad_etag, res.journal_seq));
       setRedoSteps((s) => Math.max(0, s - 1));
       setCmdStatus(`Redone · seq #${res.journal_seq}`);
+      void runAmbientBackgroundCheck();
     } catch (err) {
       handleApiError(err);
     } finally {
       setBusy(false);
     }
-  }, [projectId, apiStudioId, cadState.cadEtag, handleApiError]);
+  }, [projectId, apiStudioId, cadState.cadEtag, handleApiError, runAmbientBackgroundCheck]);
 
   const handleCheckpoint = useCallback(async () => {
     setBusy(true);
@@ -1151,14 +1267,153 @@ export default function Studio2DWorkbench({
         setCadState(createOptimisticState(res.document, res.cad_etag, res.journal_seq));
         setCmdStatus(`Imported ${file.name}`);
         onDraftSynced?.();
+        void runAmbientBackgroundCheck();
       } catch (err) {
         handleApiError(err);
       } finally {
         setBusy(false);
       }
     },
-    [projectId, apiStudioId, cadState.cadEtag, handleApiError, onDraftSynced],
+    [projectId, apiStudioId, cadState.cadEtag, handleApiError, onDraftSynced, runAmbientBackgroundCheck],
   );
+
+  // Ambient CAD repair preview actions (Compare | Apply | Dismiss)
+  useEffect(() => {
+    const onCompare = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          finding?: AmbientFindingContract;
+          preview?: RepairPreview | null;
+          studioId?: StudioId;
+        }>
+      ).detail;
+      if (detail?.studioId && detail.studioId !== studioId) return;
+      const preview = detail?.preview;
+      if (!preview) return;
+      const ops = (preview.after_ops ?? []) as unknown as CadCommandOp[];
+      if (ops.length > 0) {
+        setCadState((prev) =>
+          setGhostProposalPreview(
+            prev,
+            preview.preview_id,
+            preview.title ?? detail.finding?.title ?? "Ambient Repair Preview",
+            ops,
+            { modifiedIds: preview.affected_ids },
+          ),
+        );
+      }
+      setActiveRepairPreviewId(preview.preview_id);
+      setCompareMode("split_wipe");
+    };
+
+    const onApply = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          finding?: AmbientFindingContract;
+          preview?: RepairPreview;
+          studioId?: StudioId;
+          handled?: boolean;
+        }>
+      ).detail;
+      if (!detail || (detail.studioId && detail.studioId !== studioId)) return;
+      if (!detail.preview) return;
+      detail.handled = true;
+      const preview = detail.preview;
+      const finding = detail.finding;
+      const ops = (preview.after_ops ?? []) as unknown as CadCommandOp[];
+      void (async () => {
+        if (finding) setAmbientBusyFindingId(finding.findingId);
+        try {
+          if (ops.length > 0) {
+            await commitOps(ops, true);
+          } else if (preview.after_doc) {
+            const nextDoc = preview.after_doc as unknown as CadDocumentV1;
+            setCadState((prev) => ({
+              ...prev,
+              previewDoc: nextDoc,
+              ghostProposal: null,
+            }));
+          }
+          markRepairPreviewApplied(preview.preview_id);
+          setCompareActive(false);
+          setCadState((prev) => ({ ...prev, ghostProposal: null }));
+        } finally {
+          if (finding) setAmbientBusyFindingId(null);
+        }
+      })();
+    };
+
+    const onDismiss = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          finding?: AmbientFindingContract;
+          studioId?: StudioId;
+          handled?: boolean;
+        }>
+      ).detail;
+      if (!detail || (detail.studioId && detail.studioId !== studioId)) return;
+      if (!detail.finding) return;
+      detail.handled = true;
+      const finding = detail.finding;
+      void (async () => {
+        setAmbientBusyFindingId(finding.findingId);
+        try {
+          if (typeof cad2dApi.dismissAmbientRepair === "function") {
+            const res = await cad2dApi
+              .dismissAmbientRepair(
+                projectId,
+                {
+                  finding_id: finding.findingId,
+                  code: finding.code,
+                  affected_entity_ids: finding.affectedEntityIds,
+                },
+                cadState.cadEtag,
+                apiStudioId,
+              )
+              .catch(() => null);
+            if (res?.cad_etag) {
+              setCadState((prev) => ({
+                ...prev,
+                cadEtag: res.cad_etag!,
+                journalSeq:
+                  typeof res.journal_seq === "number" ? res.journal_seq : prev.journalSeq,
+              }));
+            }
+          }
+          // Dismissing leaves all CAD entities untouched
+          dismissAmbientFinding(finding.findingId);
+          setCadState((prev) =>
+            prev.ghostProposal?.proposalId === finding.repairPreviewId
+              ? { ...prev, ghostProposal: null }
+              : prev,
+          );
+        } finally {
+          setAmbientBusyFindingId(null);
+        }
+      })();
+    };
+
+    window.addEventListener("struvo:ambient-repair-compare", onCompare);
+    window.addEventListener("struvo:ambient-repair-apply", onApply);
+    window.addEventListener("struvo:ambient-repair-dismiss", onDismiss);
+    return () => {
+      window.removeEventListener("struvo:ambient-repair-compare", onCompare);
+      window.removeEventListener("struvo:ambient-repair-apply", onApply);
+      window.removeEventListener("struvo:ambient-repair-dismiss", onDismiss);
+    };
+  }, [
+    studioId,
+    projectId,
+    apiStudioId,
+    cadState.cadEtag,
+    commitOps,
+    markRepairPreviewApplied,
+    dismissAmbientFinding,
+    setActiveRepairPreviewId,
+    setCompareActive,
+    setCompareMode,
+    setAmbientBusyFindingId,
+  ]);
 
   // Menu bar + Assistant custom events bridge
   useEffect(() => {
@@ -1181,14 +1436,27 @@ export default function Studio2DWorkbench({
       ).detail;
       const ops = detail?.ops?.length ? detail.ops : detail?.proposedOps;
       if (ops?.length) {
+        const pid = detail?.proposalId ?? "ai-ghost";
+        const label = detail?.label ?? detail?.title ?? "Assistant Draft Proposal";
         setCadState((prev) =>
           setGhostProposalPreview(
             prev,
-            detail?.proposalId ?? "ai-ghost",
-            detail?.label ?? detail?.title ?? "Assistant Draft Proposal",
+            pid,
+            label,
             ops,
           ),
         );
+        const store = useProjectStore.getState();
+        store.setStaged2dDiff({
+          proposalId: pid,
+          label,
+          added: ops.length,
+          modified: 0,
+          removed: 0,
+          ops: ops as unknown as Array<Record<string, unknown>>,
+        });
+        store.setIsDraftPreviewActive(true);
+        store.setReviewDrawerOpen(true);
       }
     };
     window.addEventListener("struvo:cad2d-import", onImportEvent);
@@ -1201,13 +1469,56 @@ export default function Studio2DWorkbench({
     };
   }, [handleExport]);
 
-  // Publish 2D dirty state into Assistant context without clobbering 3D editor fields
+  const storeIsDraftPreviewActive = useProjectStore((s) => s.isDraftPreviewActive);
+  const storeStaged2dDiff = useProjectStore((s) => s.staged2dDiff);
+  const setManualDirty2d = useProjectStore((s) => s.setManualDirty2d);
+
+  // Sync ghost preview overlay with staged2dDiff and clear cleanly on dismiss without touching unsaved 2D work
+  useEffect(() => {
+    let cancelled = false;
+    if (!storeIsDraftPreviewActive || !storeStaged2dDiff) {
+      if (cadState.ghostProposal) {
+        void Promise.resolve().then(() => {
+          if (!cancelled) {
+            setCadState((prev) => (prev.ghostProposal ? { ...prev, ghostProposal: null } : prev));
+          }
+        });
+      }
+      return () => {
+        cancelled = true;
+      };
+    }
+    const diffMeta = storeStaged2dDiff as Staged2DDiffMetadata;
+    const ops = (diffMeta.ops ?? []) as unknown as CadCommandOp[];
+    if (ops.length > 0 && !cadState.ghostProposal) {
+      const pid = diffMeta.proposalId ?? "ai-ghost";
+      const label = diffMeta.label ?? "Assistant Draft Proposal";
+      void Promise.resolve().then(() => {
+        if (!cancelled) {
+          setCadState((prev) =>
+            setGhostProposalPreview(prev, pid, label, ops, {
+              addedIds: diffMeta.added_ids,
+              modifiedIds: diffMeta.modified_ids,
+              removedIds: diffMeta.removed_ids,
+            }),
+          );
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [storeIsDraftPreviewActive, storeStaged2dDiff, cadState.ghostProposal]);
+
+  // Publish 2D dirty state into Assistant context & draftWorkspaceSlice without clobbering 3D editor fields
   useEffect(() => {
     publishAssistant2DState(projectId, cadState.dirty);
+    setManualDirty2d(cadState.dirty);
     return () => {
       publishAssistant2DState(projectId, false);
+      setManualDirty2d(false);
     };
-  }, [projectId, cadState.dirty]);
+  }, [projectId, cadState.dirty, setManualDirty2d]);
 
   // Unified studio history bridge: listen for geoai:cad2d-history & emit geoai:cad2d-history-state
   useEffect(() => {
@@ -1311,10 +1622,17 @@ export default function Studio2DWorkbench({
     const tolM = 12 / camera.pixelsPerMeter;
     let hit: OsnapHit | null = null;
     if (osnapEnabled && workerRef.current) {
-      hit = await workerRef.current.queryOsnap(rawWorld, doc, {
-        toleranceM: tolM,
-        fromPoint: draftPoints[draftPoints.length - 1] ?? null,
-      });
+      const sendDoc = syncedDocKeyRef.current === docKey ? undefined : doc;
+      hit = await workerRef.current.queryOsnap(
+        rawWorld,
+        sendDoc,
+        {
+          toleranceM: tolM,
+          fromPoint: draftPoints[draftPoints.length - 1] ?? null,
+        },
+        docKey,
+      );
+      syncedDocKeyRef.current = docKey;
     }
     if (osnapEnabled && showUnderlay && activeUnderlay.length > 0) {
       const fedHit = findBestFederatedOsnap(rawWorld, activeUnderlay, tolM);
@@ -1469,6 +1787,10 @@ export default function Studio2DWorkbench({
     }
 
     if (activeTool === "section") {
+      if (curvedSectionMode) {
+        setDraftPoints((prev) => [...prev, pt]);
+        return;
+      }
       if (draftPoints.length === 0) {
         setDraftPoints([pt]);
       } else {
@@ -1478,13 +1800,32 @@ export default function Studio2DWorkbench({
         const L = Math.max(1e-6, Math.hypot(dx, dy));
         const nx = -dy / L;
         const ny = dx / L;
+        const tiltRad = ((90 - sectionPitchDeg) * Math.PI) / 180;
+        const hScale = Math.cos(tiltRad);
+        const nz = Math.sin(tiltRad);
+        const px = 0.5 * (p0[0] + pt[0]);
+        const py = 0.5 * (p0[1] + pt[1]);
+        const azDeg = ((Math.atan2(ny, nx) * 180) / Math.PI + 360) % 360;
         setSectionClipLine({
-          pxEnu: 0.5 * (p0[0] + pt[0]),
-          pyEnu: 0.5 * (p0[1] + pt[1]),
+          pxEnu: px,
+          pyEnu: py,
           nxEnu: nx,
           nyEnu: ny,
           active: true,
         });
+        upsertNamedSectionPlane({
+          id: `sec-${sectionLabel}`,
+          label: sectionLabel,
+          pxEnu: px,
+          pyEnu: py,
+          pzEnu: 0,
+          nxEnu: nx * hScale,
+          nyEnu: ny * hScale,
+          nzEnu: nz,
+          flipped: false,
+          active: true,
+        });
+        setActiveSectionId(`sec-${sectionLabel}`);
         setDraftPoints([]);
         void commitOps([
           {
@@ -1493,8 +1834,33 @@ export default function Studio2DWorkbench({
             layer: studioLayers.anno,
             start: p0,
             end: pt,
-            section_label: "A-A",
+            section_label: sectionLabel,
             view_direction: "left",
+            pitch_deg: sectionPitchDeg,
+            azimuth_deg: azDeg,
+          },
+        ]);
+      }
+      return;
+    }
+
+    if (activeTool === "ellipse") {
+      if (draftPoints.length === 0) {
+        setDraftPoints([pt]);
+      } else {
+        const p0 = draftPoints[0];
+        setDraftPoints([]);
+        const dx = pt[0] - p0[0];
+        const dy = pt[1] - p0[1];
+        const maj: Point2D = Math.hypot(dx, dy) > 0.05 ? [dx, dy] : [1.0, 0];
+        void commitOps([
+          {
+            op: "add_ellipse",
+            sheet_id: activeSheetId,
+            layer: studioLayers.general,
+            center: p0,
+            major_axis: maj,
+            ratio: 0.5,
           },
         ]);
       }
@@ -1629,6 +1995,73 @@ export default function Studio2DWorkbench({
   };
 
   const handleCanvasDoubleClick = () => {
+    if (draftPoints.length >= 2 && activeTool === "spline") {
+      const pts = [...draftPoints];
+      setDraftPoints([]);
+      void commitOps([
+        {
+          op: "add_bspline",
+          sheet_id: activeSheetId,
+          layer: studioLayers.general,
+          control_points: pts,
+          degree: Math.min(3, pts.length - 1),
+        },
+      ]);
+      return;
+    }
+    if (draftPoints.length >= 2 && activeTool === "section" && curvedSectionMode) {
+      const pts = [...draftPoints];
+      setDraftPoints([]);
+      const p0 = pts[0];
+      const p1 = pts[pts.length - 1];
+      const dx = p1[0] - p0[0];
+      const dy = p1[1] - p0[1];
+      const L = Math.max(1e-6, Math.hypot(dx, dy));
+      const nx = -dy / L;
+      const ny = dx / L;
+      const tiltRad = ((90 - sectionPitchDeg) * Math.PI) / 180;
+      const hScale = Math.cos(tiltRad);
+      const nz = Math.sin(tiltRad);
+      const mid = pts[Math.floor(pts.length / 2)];
+      const azDeg = ((Math.atan2(ny, nx) * 180) / Math.PI + 360) % 360;
+      setSectionClipLine({
+        pxEnu: mid[0],
+        pyEnu: mid[1],
+        nxEnu: nx,
+        nyEnu: ny,
+        active: true,
+      });
+      upsertNamedSectionPlane({
+        id: `sec-${sectionLabel}`,
+        label: sectionLabel,
+        pxEnu: mid[0],
+        pyEnu: mid[1],
+        pzEnu: 0,
+        nxEnu: nx * hScale,
+        nyEnu: ny * hScale,
+        nzEnu: nz,
+        pathPointsEnu: pts,
+        flipped: false,
+        active: true,
+      });
+      setActiveSectionId(`sec-${sectionLabel}`);
+      void commitOps([
+        {
+          op: "add_section_cut_marker",
+          sheet_id: activeSheetId,
+          layer: studioLayers.anno,
+          start: p0,
+          end: p1,
+          path_points: pts,
+          is_curved: true,
+          section_label: sectionLabel,
+          view_direction: "left",
+          pitch_deg: sectionPitchDeg,
+          azimuth_deg: azDeg,
+        },
+      ]);
+      return;
+    }
     if (
       draftPoints.length >= 2 &&
       (activeTool === "polyline" ||
@@ -1682,6 +2115,7 @@ export default function Studio2DWorkbench({
       data-studio-id={studioId}
       data-theme={darkMode ? "dark-cad" : "print-light"}
       data-sheet-preview={whiteSheetPreview ? "white" : undefined}
+      data-print-preview={printLight ? "white" : undefined}
       className="flex h-full w-full flex-col overflow-hidden bg-white text-slate-900 dark:bg-[#18191C] dark:text-[#F1F2F4]"
     >
       {/* Hidden file input triggered by WorkspaceMenuBar Import Underlay */}
@@ -1805,7 +2239,7 @@ export default function Studio2DWorkbench({
                     .then(() => refreshDocument())
                     .catch(handleApiError)
                 }
-                className="cursor-pointer rounded bg-teal-700 px-2 py-0.5 text-[10.5px] font-semibold text-white dark:bg-white dark:text-[#18191C]"
+                className="cursor-pointer rounded border border-[#0F766E] bg-[#0F766E] px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-[#0D625B] dark:border-[#75D4C5]"
               >
                 Advance Revision to 2D
               </button>
@@ -1814,7 +2248,7 @@ export default function Studio2DWorkbench({
 
           {cadState.ghostProposal && (
             <div className="flex items-center gap-2">
-              <Sparkles className="size-3.5 text-teal-700 dark:text-white" />
+              <Sparkles className="size-3.5 text-teal-700 dark:text-[#75D4C5]" />
               <span>Ghost Proposal: {cadState.ghostProposal.label}</span>
               <button
                 type="button"
@@ -1823,7 +2257,7 @@ export default function Studio2DWorkbench({
                   setCadState((prev) => ({ ...prev, ghostProposal: null }));
                   void commitOps(ops, true);
                 }}
-                className="cursor-pointer rounded bg-teal-700 px-2 py-0.5 text-[10.5px] font-semibold text-white dark:bg-white dark:text-[#18191C]"
+                className="cursor-pointer rounded border border-[#0F766E] bg-[#0F766E] px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-[#0D625B] dark:border-[#75D4C5]"
               >
                 Apply Ghost Ops
               </button>
@@ -1919,7 +2353,7 @@ export default function Studio2DWorkbench({
                       onClick={() => setShowUnderlay((v) => !v)}
                       className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white/95 px-2 py-1 text-[10.5px] font-medium text-slate-700 shadow-xs transition-colors duration-150 hover:bg-teal-50 hover:text-teal-800 dark:border-[#383C44] dark:bg-[#25272B]/95 dark:text-[#D1D5DB] dark:hover:bg-white/10 dark:hover:text-white"
                     >
-                      {showUnderlay ? <Eye className="size-3 text-teal-700 dark:text-white" /> : <EyeOff className="size-3 text-slate-400 dark:text-[#94A3B8]" />}
+                      {showUnderlay ? <Eye className="size-3 text-teal-700 dark:text-[#75D4C5]" /> : <EyeOff className="size-3 text-slate-400 dark:text-[#94A3B8]" />}
                       <span>Federated Underlay ({activeUnderlay.length})</span>
                     </button>
                   )}
@@ -1931,6 +2365,77 @@ export default function Studio2DWorkbench({
                       <Lock className="size-3 text-amber-700 dark:text-[#FCD581]" />
                       <span>{readOnlyNotice}</span>
                     </div>
+                  )}
+                </div>
+              )}
+
+              {/* Multi-Section Switcher & Oblique/Curved Cut Controls */}
+              {(activeTool === "section" || namedSectionPlanes.length > 0) && (
+                <div
+                  data-testid="studio-2d-section-switcher"
+                  className="pointer-events-auto absolute right-3 top-2.5 z-20 flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-card/95 px-2.5 py-1 text-[10.5px] text-card-foreground shadow-xs backdrop-blur-xs"
+                >
+                  {(["A-A", "B-B", "C-C"] as const).map((lbl) => {
+                    const secId = `sec-${lbl}`;
+                    const selected = activeSectionId === secId || (!activeSectionId && sectionLabel === lbl);
+                    const exists = namedSectionPlanes.some((p) => (p.id === secId || p.label === lbl) && p.active);
+                    return (
+                      <button
+                        key={lbl}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setSectionLabel(lbl);
+                          setActiveSectionId(secId);
+                        }}
+                        className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
+                          selected
+                            ? "bg-primary text-primary-foreground"
+                            : exists
+                              ? "border border-primary/50 bg-primary/10 text-primary"
+                              : "bg-muted text-muted-foreground hover:bg-muted/80"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    );
+                  })}
+                  {activeTool === "section" && (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={curvedSectionMode}
+                        onClick={() => {
+                          setDraftPoints([]);
+                          setCurvedSectionMode((v) => !v);
+                        }}
+                        className={`cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                          curvedSectionMode
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted text-muted-foreground hover:bg-muted/80"
+                        }`}
+                      >
+                        Curved Path
+                      </button>
+                      <label className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+                        <span>Pitch</span>
+                        <input
+                          type="number"
+                          min={15}
+                          max={165}
+                          step={5}
+                          value={sectionPitchDeg}
+                          onChange={(ev) =>
+                            setSectionPitchDeg(
+                              Math.max(15, Math.min(165, Number(ev.target.value) || 90)),
+                            )
+                          }
+                          aria-label="2D Section Pitch Degrees"
+                          className="w-11 rounded border border-border bg-background px-1 py-0.5 text-center text-[10px] text-foreground"
+                        />
+                        <span>°</span>
+                      </label>
+                    </>
                   )}
                 </div>
               )}
@@ -1952,7 +2457,7 @@ export default function Studio2DWorkbench({
                       data-testid="arch-2d-project-3d-btn"
                       disabled={busy}
                       onClick={() => void handleProject3DTo2D()}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-[11px] font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#0F766E] bg-[#0F766E] px-3 py-1.5 text-[11px] font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[#0D625B] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#75D4C5]"
                     >
                       <Sparkles className="size-3.5" />
                       <span>
@@ -1962,6 +2467,42 @@ export default function Studio2DWorkbench({
                   </div>
                 </div>
               )}
+
+              <VisualConflictPicker
+                projectId={projectId}
+                onFocusBbox={(bbox) => {
+                  const [minX, minY, maxX, maxY] = bbox;
+                  const el = containerRef.current;
+                  const vw = el?.clientWidth || 720;
+                  const vh = el?.clientHeight || 480;
+                  const spanX = Math.max(1.5, maxX - minX);
+                  const spanY = Math.max(1.5, maxY - minY);
+                  const ppm = Math.max(4, Math.min(180, Math.min((vw * 0.55) / spanX, (vh * 0.55) / spanY)));
+                  userAdjustedCameraRef.current = true;
+                  setCamera({
+                    centerX: 0.5 * (minX + maxX),
+                    centerY: 0.5 * (minY + maxY),
+                    pixelsPerMeter: ppm,
+                  });
+                }}
+                onResolved={(res) => {
+                  const next2d = (res.staged2dSummary ?? res.staged2dDiff) as
+                    | Staged2DDiffMetadata
+                    | null
+                    | undefined;
+                  if (next2d?.ops?.length) {
+                    const pid = next2d.proposalId ?? res.draft?.draftId ?? "ai-ghost";
+                    const label = next2d.label ?? res.draft?.summary ?? "Resolved Draft Preview";
+                    setCadState((prev) =>
+                      setGhostProposalPreview(prev, pid, label, next2d.ops as unknown as CadCommandOp[], {
+                        addedIds: next2d.added_ids,
+                        modifiedIds: next2d.modified_ids,
+                        removedIds: next2d.removed_ids,
+                      }),
+                    );
+                  }
+                }}
+              />
             </div>
           )}
 

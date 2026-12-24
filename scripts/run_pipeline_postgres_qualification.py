@@ -136,6 +136,8 @@ def main() -> int:
                 conn.execute(sa.text(f'GRANT USAGE ON SCHEMA public TO "{roles["app"]}"'))
                 conn.execute(sa.text(f'GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO "{roles["app"]}"'))
                 conn.execute(sa.text(f'GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO "{roles["app"]}"'))
+                conn.execute(sa.text(f'ALTER DEFAULT PRIVILEGES FOR ROLE "{roles["migrate"]}" IN SCHEMA public GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO "{roles["app"]}"'))
+                conn.execute(sa.text(f'ALTER DEFAULT PRIVILEGES FOR ROLE "{roles["migrate"]}" IN SCHEMA public GRANT USAGE,SELECT ON SEQUENCES TO "{roles["app"]}"'))
                 conn.execute(sa.text(f'REVOKE ALL ON alembic_version FROM "{roles["app"]}"'))
                 conn.execute(sa.text(f'GRANT SELECT ON alembic_version TO "{roles["app"]}"'))
         finally:

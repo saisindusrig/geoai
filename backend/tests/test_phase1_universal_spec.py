@@ -196,54 +196,72 @@ def test_site_tools_prepare_brief_and_generate_persists_spec(db_session, monkeyp
     assert gen_res["archetype"] == "bridge_box_girder"
     assert gen_res["foundationType"] == "pile_group"
     assert gen_res["engineeringBrief"]["conceptual_only"] is True
+    assert gen_res["saved"] is False
+    assert gen_res["draftId"].startswith("drft-")
 
-    scen = db_session.get(DesignScenario, gen_res["scenarioId"])
-    assert scen is not None
-    assert scen.input_parameters_json["design_spec"]["archetype"] == "bridge_box_girder"
-    assert scen.input_parameters_json["engineering_brief"]["foundation_selection"]["foundation_type"] == "pile_group"
+    from app.services.assistant.draft_service import AssistantDraftService
 
-    # Also verify inspect_3d_model exposes embedded metadata brief from ModelRevision
-    rev = ModelRevision(
-        project_id=project.id,
-        design_scenario_id=scen.id,
-        revision_number=1,
-        source="ai_generate",
-        document_json={
-            "components": [{"id": "deck", "category": "deck", "transform": {"position": [0, 0, 8]}}],
-            "metadata": {
-                "archetype": "bridge_box_girder",
-                "engineering_brief": scen.input_parameters_json["engineering_brief"],
-                "design_spec": scen.input_parameters_json["design_spec"],
-            },
-        },
+    accepted = AssistantDraftService().accept_draft(
+        db_session,
+        user.id,
+        gen_res["draftId"],
+        client_request_id="phase1-accept-1",
+        expected_package_hash=gen_res["packageHash"],
+        include_execution_result=True,
     )
-    db_session.add(rev)
-    db_session.commit()
+    exec_res = accepted["_executionResult"]
+    assert exec_res["saved"] is True
+    rev = db_session.get(ModelRevision, exec_res["revisionId"])
+    assert rev is not None
+    assert (rev.document_json["metadata"].get("archetype") or rev.document_json["metadata"]["design_spec"]["archetype"]) == "bridge_box_girder"
+    assert rev.document_json["metadata"]["design_spec"]["archetype"] == "bridge_box_girder"
+    assert rev.document_json["metadata"]["engineering_brief"]["foundation_selection"]["foundation_type"] == "pile_group"
+
     insp = site_tools.execute("inspect_3d_model", {"project_id": project.id}, db_session, user.id, req)
     assert insp["hasEngineeringBrief"] is True
     assert insp["archetype"] == "bridge_box_girder"
 
 
-def test_site_store_allows_four_provider_rounds_for_think_first(monkeypatch, tmp_path):
+def test_site_store_allows_four_provider_rounds_for_think_first(db_session, monkeypatch):
+    import pytest
     from fastapi import HTTPException
     from app.core.config import settings
-    from app.services.assistant import site_store
+    from app.services.ai import billing as ai_billing
 
-    monkeypatch.setattr(settings, "ASSISTANT_HISTORY_DB", str(tmp_path / "hist.db"))
     monkeypatch.setattr(settings, "ASSISTANT_DAILY_REQUESTS", 100)
     monkeypatch.setattr(settings, "ASSISTANT_DAILY_TOKENS", 1000000)
     monkeypatch.setattr(settings, "ASSISTANT_BUDGET_USD", 50.0)
 
-    quote = {"reserved_usd": 0.01, "tokens": 500, "state": "RESERVED"}
-    task = {"id": "t1", "status": "RUNNING", "request": {"q": 1}, "requests": [dict(quote)], "reserved_usd": 0.01}
-    assert site_store.reserve(1, 1, "t1", "gemini-2.5-pro", 0.01, 500, task) is None
-    assert site_store.MAX_ROUNDS >= 4
-    for _ in range(site_store.MAX_ROUNDS - 1):
-        site_store.reserve_next(1, "t1", dict(quote), task)
-    assert len(task["requests"]) == site_store.MAX_ROUNDS
-    try:
-        site_store.reserve_next(1, "t1", dict(quote), task)
-        assert False, "Exceeding MAX_ROUNDS provider round should be rejected"
-    except HTTPException as exc:
-        assert exc.status_code == 409
+    u = User(email="rounds@test.com", name="Rounds", password_hash="x")
+    db_session.add(u)
+    db_session.commit()
+
+    assert ai_billing.MAX_ROUNDS >= 4
+    for r_idx in range(ai_billing.MAX_ROUNDS):
+        row, replayed = ai_billing.reserve_spend(
+            db_session,
+            u.id,
+            request_id="t1",
+            round_index=r_idx,
+            model="gemini-2.5-pro",
+            reserved_usd=0.01,
+            reserved_tokens=500,
+            project_id=1,
+            new_turn=(r_idx == 0),
+        )
+        assert row is not None and not replayed
+
+    with pytest.raises(HTTPException) as exc:
+        ai_billing.reserve_spend(
+            db_session,
+            u.id,
+            request_id="t1",
+            round_index=ai_billing.MAX_ROUNDS,
+            model="gemini-2.5-pro",
+            reserved_usd=0.01,
+            reserved_tokens=500,
+            project_id=1,
+            new_turn=False,
+        )
+    assert exc.value.status_code == 409
 

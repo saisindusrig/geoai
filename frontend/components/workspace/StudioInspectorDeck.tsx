@@ -117,16 +117,20 @@ export default function StudioInspectorDeck({
   const fields = STUDIO_FIELDS[activeStudio];
   const latestResult = studioResults[activeStudio];
 
-  const [paramDrafts, setParamDrafts] = useState<
-    Partial<Record<StudioId, Record<string, string | number | boolean>>>
-  >({});
-  const [promptsByStudio, setPromptsByStudio] = useState<Partial<Record<StudioId, string>>>({});
+  const paramsByStudio = useProjectStore((s) => s.paramsByStudio);
+  const setStudioParam = useProjectStore((s) => s.setStudioParam);
+  const briefText = useProjectStore((s) => s.briefText);
+  const setBriefText = useProjectStore((s) => s.setBriefText);
+  const canonicalJurisdiction = useProjectStore((s) => s.jurisdiction);
+  const setCanonicalJurisdiction = useProjectStore((s) => s.setCanonicalJurisdiction);
+
   const [selectedPartByStudio, setSelectedPartByStudio] = useState<Partial<Record<StudioId, string>>>({});
   const [addingZone, setAddingZone] = useState(false);
   const [running, setRunning] = useState(false);
   const [errorState, setErrorState] = useState<{ studio: StudioId; message: string } | null>(null);
   const error = errorState?.studio === activeStudio ? errorState.message : null;
-  const currentPrompt = promptsByStudio[activeStudio] ?? "";
+  const currentPrompt = briefText ?? "";
+  const effectiveJurisdiction = canonicalJurisdiction ?? studioJurisdiction;
 
   const studioPipelineParts = useMemo(() => {
     if (!pipelineState) return [];
@@ -159,17 +163,11 @@ export default function StudioInspectorDeck({
 
   const currentParams = {
     ...studioDef.defaultParameters,
-    ...(paramDrafts[activeStudio] ?? {}),
+    ...(paramsByStudio[activeStudio] ?? {}),
   };
 
   const updateParam = (key: string, value: string | number | boolean) => {
-    setParamDrafts((prev) => ({
-      ...prev,
-      [activeStudio]: {
-        ...(prev[activeStudio] ?? {}),
-        [key]: value,
-      },
-    }));
+    setStudioParam(activeStudio, key, value);
   };
 
   const handleAddCivilZone = async () => {
@@ -332,8 +330,12 @@ export default function StudioInspectorDeck({
           <span className="text-[11px] font-semibold text-slate-700 dark:text-[#D1D5DB]">Design Jurisdiction</span>
           <select
             aria-label="Jurisdiction"
-            value={studioJurisdiction}
-            onChange={(e) => setStudioJurisdiction(e.target.value as StudioJurisdiction)}
+            value={effectiveJurisdiction}
+            onChange={(e) => {
+              const nextJur = e.target.value as StudioJurisdiction;
+              setStudioJurisdiction(nextJur);
+              setCanonicalJurisdiction(nextJur);
+            }}
             className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 dark:border-[#383C44] dark:bg-[#25272B] dark:text-[#F1F2F4]"
           >
             {JURISDICTIONS.map((j) => (
@@ -391,9 +393,9 @@ export default function StudioInspectorDeck({
             type="text"
             aria-label="Engineering brief"
             value={currentPrompt}
-            onChange={(e) =>
-              setPromptsByStudio((prev) => ({ ...prev, [activeStudio]: e.target.value }))
-            }
+            onChange={(e) => {
+              setBriefText(e.target.value);
+            }}
             placeholder={`Describe ${studioDef.label.toLowerCase()} requirements…`}
             className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 dark:border-[#383C44] dark:bg-[#25272B] dark:text-[#F1F2F4]"
           />

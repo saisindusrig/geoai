@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { AlertTriangle, CheckCircle2, Download, Eye, Layers, Play, RotateCcw, ShieldCheck, Trash2, UserPlus, Users, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, Eye, Layers, Play, RotateCcw, ShieldCheck, Users, X, XCircle } from "lucide-react";
 import {
   addPipelineZone,
   approvePipelinePart,
@@ -12,18 +11,14 @@ import {
   executePipelinePart,
   fetchPipelineState,
   finalizePipelineRelease,
-  listProjectMembers,
   planPipelinePart,
   previewPipelinePart,
   rejectPipelinePart,
-  removeProjectMember,
   revisePipelinePart,
   undoPipelinePart,
-  upsertProjectMember,
   type PipelinePartRecord,
   type PipelineStageId,
   type PipelineStudioId,
-  type ProjectMemberRecord,
 } from "@/lib/project-events";
 import { useProjectStore } from "@/stores/projectStore";
 import { cn } from "@/lib/utils";
@@ -61,13 +56,6 @@ const TYPOLOGY_OPTIONS: Array<{ value: string; label: string; studio: PipelineSt
   { value: "civil_infra", label: "Civil / Infra", studio: "civil" },
 ];
 
-const ALL_STUDIO_IDS: PipelineStudioId[] = ["architecture", "structural", "mepf", "civil"];
-const STUDIO_SHORT_LABELS: Record<PipelineStudioId, string> = {
-  architecture: "Arch",
-  structural: "Struct",
-  mepf: "MEPF",
-  civil: "Civil",
-};
 
 export interface ProjectPipelineBarProps {
   projectId: number;
@@ -96,107 +84,42 @@ export default function ProjectPipelineBar({ projectId, onRevisionCommitted }: P
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [conceptTitle, setConceptTitle] = useState("Project Concept");
   const [conceptTypology, setConceptTypology] = useState("office");
-  const [teamOpen, setTeamOpen] = useState(false);
-  const [teamPopoverPos, setTeamPopoverPos] = useState<{ top: number; right: number } | null>(null);
-  const teamBtnRef = useRef<HTMLButtonElement | null>(null);
-  const [members, setMembers] = useState<ProjectMemberRecord[]>([]);
-  const [teamLoading, setTeamLoading] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<"editor" | "reviewer" | "viewer">("editor");
-  const [inviteStudios, setInviteStudios] = useState<PipelineStudioId[]>([...ALL_STUDIO_IDS]);
+  const [rejectModalOpen, setRejectModalOpen] = useState(false);
+  const [rejectNote, setRejectNote] = useState("");
+  const rejectTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const rejectDialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!teamOpen) return;
-    const syncPos = () => {
-      const rect = teamBtnRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      setTeamPopoverPos({
-        top: Math.max(8, Math.round(rect.bottom + 6)),
-        right: Math.max(12, Math.round(window.innerWidth - rect.right)),
-      });
-    };
+    if (!rejectModalOpen) return;
+    const dialogEl = rejectDialogRef.current;
+    const triggerEl = rejectTriggerRef.current;
+    const focusables = dialogEl?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setTeamOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setRejectModalOpen(false);
+        return;
+      }
+      if (e.key === "Tab" && focusables && focusables.length > 0) {
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
-    syncPos();
-    window.addEventListener("resize", syncPos);
-    window.addEventListener("scroll", syncPos, true);
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("resize", syncPos);
-      window.removeEventListener("scroll", syncPos, true);
       window.removeEventListener("keydown", onKeyDown);
+      triggerEl?.focus();
     };
-  }, [teamOpen]);
-
-  const loadMembers = async () => {
-    setTeamLoading(true);
-    try {
-      const list = await listProjectMembers(projectId);
-      setMembers(list);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to load team members.");
-    } finally {
-      setTeamLoading(false);
-    }
-  };
-
-  const toggleTeamPopover = () => {
-    const next = !teamOpen;
-    if (next) {
-      const rect = teamBtnRef.current?.getBoundingClientRect();
-      if (rect) {
-        setTeamPopoverPos({
-          top: Math.max(8, Math.round(rect.bottom + 6)),
-          right: Math.max(12, Math.round(window.innerWidth - rect.right)),
-        });
-      }
-      void loadMembers();
-    }
-    setTeamOpen(next);
-  };
-
-  const handleInviteMember = async () => {
-    const email = inviteEmail.trim();
-    if (!email) return;
-    setTeamLoading(true);
-    setErrorMsg(null);
-    try {
-      await upsertProjectMember(projectId, { email, role: inviteRole, allowed_studios: inviteStudios });
-      setInviteEmail("");
-      await loadMembers();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to invite member.");
-    } finally {
-      setTeamLoading(false);
-    }
-  };
-
-  const handleUpdateMember = async (m: ProjectMemberRecord, role: ProjectMemberRecord["role"], studios: PipelineStudioId[]) => {
-    setTeamLoading(true);
-    setErrorMsg(null);
-    try {
-      await upsertProjectMember(projectId, { user_id: m.user_id, role, allowed_studios: studios });
-      await loadMembers();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to update member.");
-    } finally {
-      setTeamLoading(false);
-    }
-  };
-
-  const handleRemoveMember = async (memberUserId: number) => {
-    setTeamLoading(true);
-    setErrorMsg(null);
-    try {
-      await removeProjectMember(projectId, memberUserId);
-      await loadMembers();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to remove member.");
-    } finally {
-      setTeamLoading(false);
-    }
-  };
+  }, [rejectModalOpen]);
 
   const zones = pipelineState?.concept?.zones ?? [];
   const allParts = useMemo(() => Object.values(pipelineState?.parts ?? {}), [pipelineState]);
@@ -369,7 +292,7 @@ export default function ProjectPipelineBar({ projectId, onRevisionCommitted }: P
             </span>
           )}
         </div>
-        {errorMsg && (
+      {errorMsg && (
           <div role="alert" className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] text-rose-800 dark:border-[#F87171]/40 dark:bg-[#381F22] dark:text-[#FCA5A5]">
             {errorMsg}
           </div>
@@ -382,7 +305,7 @@ export default function ProjectPipelineBar({ projectId, onRevisionCommitted }: P
     actorRole === "owner" || (actorRole === "editor" && allowedStudios.includes(studio as never));
   const canReviewStudio = (studio: string) =>
     actorRole === "owner" ||
-    ((actorRole === "reviewer" || actorRole === "editor") && allowedStudios.includes(studio as never));
+    (actorRole === "reviewer" && allowedStudios.includes(studio as never));
 
   return (
     <div
@@ -493,169 +416,18 @@ export default function ProjectPipelineBar({ projectId, onRevisionCommitted }: P
           </span>
           <div className="relative">
             <button
-              ref={teamBtnRef}
               type="button"
               data-testid="pipeline-team-button"
-              aria-expanded={teamOpen}
-              onClick={toggleTeamPopover}
-              className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100 dark:border-[#383C44] dark:bg-[#25272B] dark:text-[#D1D5DB] dark:hover:bg-[#2E3137]"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  window.dispatchEvent(new CustomEvent("struvo:open-team-dialog"));
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded border border-border bg-card px-2 py-0.5 text-[10px] font-medium text-foreground hover:bg-surface-hover"
             >
               <Users className="size-3" />
               Team
             </button>
-            {teamOpen &&
-              teamPopoverPos &&
-              typeof document !== "undefined" &&
-              createPortal(
-                <div
-                  data-testid="pipeline-team-popover"
-                  role="dialog"
-                  aria-label="Project team members"
-                  style={{ top: teamPopoverPos.top, right: teamPopoverPos.right }}
-                  className="fixed z-[160] w-80 max-w-[calc(100vw-24px)] rounded-lg border border-slate-200 bg-white p-3 text-left text-[11px] text-slate-800 shadow-xl dark:border-[#383C44] dark:bg-[#25272B] dark:text-[#F1F2F4]"
-                >
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="font-semibold text-slate-800 dark:text-[#F1F2F4]">Project Team</span>
-                  <button
-                    type="button"
-                    onClick={() => setTeamOpen(false)}
-                    className="text-[10px] text-slate-500 hover:text-slate-800 dark:text-[#B8C0CC] dark:hover:text-[#F1F2F4]"
-                  >
-                    Close
-                  </button>
-                </div>
-                {actorRole === "owner" && (
-                  <div className="mb-2.5 flex flex-col gap-1.5 rounded border border-slate-200 bg-slate-50 p-2 dark:border-[#383C44] dark:bg-[#18191C]">
-                    <div className="flex gap-1">
-                      <input
-                        type="email"
-                        data-testid="team-invite-email"
-                        value={inviteEmail}
-                        onChange={(e) => setInviteEmail(e.target.value)}
-                        placeholder="colleague@company.com"
-                        className="min-w-0 flex-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] dark:border-[#4A505A] dark:bg-[#25272B]"
-                      />
-                      <select
-                        data-testid="team-invite-role"
-                        value={inviteRole}
-                        onChange={(e) => setInviteRole(e.target.value as "editor" | "reviewer" | "viewer")}
-                        className="rounded border border-slate-300 bg-white px-1 py-0.5 text-[10px] dark:border-[#4A505A] dark:bg-[#25272B]"
-                      >
-                        <option value="editor">Editor</option>
-                        <option value="reviewer">Reviewer</option>
-                        <option value="viewer">Viewer</option>
-                      </select>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-1">
-                      <div className="flex flex-wrap gap-1.5">
-                        {ALL_STUDIO_IDS.map((st) => {
-                          const checked = inviteStudios.includes(st);
-                          return (
-                            <label key={st} className="inline-flex items-center gap-0.5 text-[10px] capitalize text-slate-600 dark:text-[#B8C0CC]">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) =>
-                                  setInviteStudios((prev) =>
-                                    e.target.checked ? [...prev, st] : prev.filter((x) => x !== st),
-                                  )
-                                }
-                              />
-                              {STUDIO_SHORT_LABELS[st]}
-                            </label>
-                          );
-                        })}
-                      </div>
-                      <button
-                        type="button"
-                        data-testid="team-invite-submit"
-                        disabled={teamLoading || !inviteEmail.trim()}
-                        onClick={() => void handleInviteMember()}
-                        className="inline-flex items-center gap-1 rounded bg-teal-700 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-teal-800 disabled:opacity-40 dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
-                      >
-                        <UserPlus className="size-3" /> Invite
-                      </button>
-                    </div>
-                  </div>
-                )}
-                <div className="max-h-56 space-y-1.5 overflow-y-auto">
-                  {teamLoading && members.length === 0 ? (
-                    <p className="py-2 text-center text-[10px] text-slate-400 dark:text-[#94A3B8]">Loading…</p>
-                  ) : members.length === 0 ? (
-                    <p className="py-2 text-center text-[10px] text-slate-400 dark:text-[#94A3B8]">No collaborators yet.</p>
-                  ) : (
-                    members.map((m) => (
-                      <div key={m.user_id} className="rounded border border-slate-100 bg-slate-50/70 p-1.5 dark:border-[#32363E] dark:bg-[#18191C]/70">
-                        <div className="flex items-center justify-between gap-1">
-                          <div className="min-w-0 truncate">
-                            <span className="font-medium text-slate-800 dark:text-[#F1F2F4]">{m.name || m.email || `User #${m.user_id}`}</span>
-                            {m.email && <span className="ml-1 text-[9px] text-slate-400 dark:text-[#94A3B8]">{m.email}</span>}
-                          </div>
-                          {m.is_owner ? (
-                            <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9px] font-semibold text-slate-700 dark:bg-[#2E3137] dark:text-[#D1D5DB]">owner</span>
-                          ) : actorRole === "owner" ? (
-                            <div className="flex items-center gap-1">
-                              <select
-                                aria-label={`Role for ${m.email || m.user_id}`}
-                                value={m.role}
-                                disabled={teamLoading}
-                                onChange={(e) =>
-                                  void handleUpdateMember(
-                                    m,
-                                    e.target.value as ProjectMemberRecord["role"],
-                                    m.allowed_studios,
-                                  )
-                                }
-                                className="rounded border border-slate-300 bg-white px-1 py-0.5 text-[9px] dark:border-[#4A505A] dark:bg-[#25272B]"
-                              >
-                                <option value="editor">editor</option>
-                                <option value="reviewer">reviewer</option>
-                                <option value="viewer">viewer</option>
-                              </select>
-                              <button
-                                type="button"
-                                aria-label={`Remove ${m.email || m.user_id}`}
-                                disabled={teamLoading}
-                                onClick={() => void handleRemoveMember(m.user_id)}
-                                className="rounded p-0.5 text-rose-600 hover:bg-rose-50 disabled:opacity-40 dark:text-[#F87171] dark:hover:bg-[#381F22]"
-                              >
-                                <Trash2 className="size-3" />
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="rounded bg-slate-100 px-1 py-0.5 text-[9px] text-slate-600 dark:bg-[#1E2024] dark:text-[#B8C0CC]">{m.role}</span>
-                          )}
-                        </div>
-                        {!m.is_owner && (
-                          <div className="mt-1 flex flex-wrap gap-1.5">
-                            {ALL_STUDIO_IDS.map((st) => {
-                              const checked = m.allowed_studios.includes(st);
-                              return (
-                                <label key={st} className="inline-flex items-center gap-0.5 text-[9px] capitalize text-slate-600 dark:text-[#B8C0CC]">
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    disabled={teamLoading || actorRole !== "owner"}
-                                    onChange={(e) => {
-                                      const next = e.target.checked
-                                        ? [...m.allowed_studios, st]
-                                        : m.allowed_studios.filter((x) => x !== st);
-                                      void handleUpdateMember(m, m.role, next);
-                                    }}
-                                  />
-                                  {STUDIO_SHORT_LABELS[st]}
-                                </label>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-                </div>,
-                document.body,
-              )}
           </div>
         </div>
       </div>
@@ -758,13 +530,14 @@ export default function ProjectPipelineBar({ projectId, onRevisionCommitted }: P
                 <CheckCircle2 className="size-3" /> Approve
               </button>
               <button
+                ref={rejectTriggerRef}
                 type="button"
                 disabled={busyKey !== null || !canReviewStudio(selectedPart.owner_studio) || selectedPart.state !== "awaiting_review"}
                 onClick={() => {
-                  const note = typeof window !== "undefined" ? (window.prompt("Rejection note:", selectedPart.review_note || "") ?? "") : "";
-                  void runAction("reject", () => rejectPipelinePart(projectId, selectedPart.zone_id, selectedPart.part_id, note, headEtag));
+                  setRejectNote(selectedPart.review_note || "");
+                  setRejectModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-800 hover:bg-rose-100 disabled:opacity-40 dark:border-[#F87171]/40 dark:bg-[#381F22] dark:text-[#FCA5A5] dark:hover:bg-[#522B30]"
+                className="inline-flex items-center gap-1 rounded border border-destructive/40 bg-destructive-muted px-2 py-0.5 text-[11px] font-medium text-destructive-text hover:opacity-90 disabled:opacity-40"
               >
                 <XCircle className="size-3" /> Reject
               </button>
@@ -905,6 +678,76 @@ export default function ProjectPipelineBar({ projectId, onRevisionCommitted }: P
           </div>
         </div>
       ) : null}
+
+      {rejectModalOpen && selectedPart && (
+        <div
+          ref={rejectDialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pipeline-reject-modal-title"
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRejectModalOpen(false);
+          }}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const note = rejectNote.trim();
+              setRejectModalOpen(false);
+              void runAction("reject", () =>
+                rejectPipelinePart(
+                  projectId,
+                  selectedPart.zone_id,
+                  selectedPart.part_id,
+                  note,
+                  headEtag,
+                ),
+              );
+            }}
+            className="w-full max-w-md space-y-3 rounded-xl border border-border bg-card p-4 text-foreground shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 id="pipeline-reject-modal-title" className="text-sm font-semibold">
+                Reject {selectedPart.title}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close rejection dialog"
+                onClick={() => setRejectModalOpen(false)}
+                className="cursor-pointer rounded-md p-1 text-muted-foreground hover:bg-surface-hover"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <textarea
+              autoFocus
+              rows={3}
+              value={rejectNote}
+              onChange={(e) => setRejectNote(e.target.value)}
+              placeholder="Explain what needs to be revised before approval..."
+              aria-label="Rejection note"
+              className="w-full rounded-lg border border-border bg-background-secondary p-2 text-xs text-foreground"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectModalOpen(false)}
+                className="cursor-pointer rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-surface-hover"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyKey === "reject"}
+                className="cursor-pointer rounded-lg bg-destructive px-3 py-1.5 text-xs font-semibold text-on-destructive hover:opacity-90 disabled:opacity-50"
+              >
+                Submit Rejection
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {errorMsg && (
         <div role="alert" className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] text-rose-800 dark:border-[#F87171]/40 dark:bg-[#381F22] dark:text-[#FCA5A5]">

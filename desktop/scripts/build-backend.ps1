@@ -31,8 +31,41 @@ try {
       "--include-data-files=app/services/exports/assets/struvocivil-main-light.png=app/services/exports/assets/struvocivil-main-light.png",
       "--include-data-files=app/experimental/cad_review.html=app/experimental/cad_review.html"
     )
-    if (Test-Path -LiteralPath (Join-Path $Source "app/services/exports/assets/fonts/Osifont.ttf")) {
-      $NuitkaArgs += "--include-data-files=app/services/exports/assets/fonts/Osifont.ttf=app/services/exports/assets/fonts/Osifont.ttf"
+    $ExportFontFiles = @(
+      "manifest.json",
+      "Osifont.ttf",
+      "Inter-Regular.ttf",
+      "Inter-Medium.ttf",
+      "Inter-SemiBold.ttf",
+      "Inter-Bold.ttf",
+      "JetBrainsMono-Regular.ttf",
+      "JetBrainsMono-Medium.ttf",
+      "JetBrainsMono-SemiBold.ttf",
+      "JetBrainsMono-Bold.ttf",
+      "NotoSans-Regular.ttf",
+      "NotoSans-Bold.ttf",
+      "NotoSansDevanagari-Regular.ttf",
+      "NotoSansDevanagari-Bold.ttf",
+      "NotoSansTelugu-Regular.ttf",
+      "NotoSansTelugu-Bold.ttf",
+      "NotoSansTamil-Regular.ttf",
+      "NotoSansTamil-Bold.ttf",
+      "NotoSansKannada-Regular.ttf",
+      "NotoSansKannada-Bold.ttf",
+      "NotoSansMalayalam-Regular.ttf",
+      "NotoSansMalayalam-Bold.ttf",
+      "NotoSansGujarati-Regular.ttf",
+      "NotoSansGujarati-Bold.ttf",
+      "NotoSansBengali-Regular.ttf",
+      "NotoSansBengali-Bold.ttf",
+      "NotoSansGurmukhi-Regular.ttf",
+      "NotoSansGurmukhi-Bold.ttf"
+    )
+    foreach ($FontFile in $ExportFontFiles) {
+      $RelFontPath = "app/services/exports/assets/fonts/$FontFile"
+      if (Test-Path -LiteralPath (Join-Path $Source $RelFontPath)) {
+        $NuitkaArgs += "--include-data-files=$RelFontPath=$RelFontPath"
+      }
     }
     $NuitkaArgs += "desktop_api.py"
     & $Python -I -m nuitka @Common @NuitkaArgs

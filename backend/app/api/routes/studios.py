@@ -221,7 +221,7 @@ class StudioRunPayload(StrictModel):
 class PropagateMutationRequest(StrictModel):
     trigger_node: str = Field(min_length=1, max_length=120)
     state: dict[str, Any] = Field(default_factory=dict)
-    recalculate: bool = False
+    recalculate: bool = True
 
     @field_validator("state", mode="after")
     @classmethod
@@ -368,6 +368,9 @@ def execute_studio_run_and_persist(
     attachment_ids: list[str] | None = None,
     ingested_artifacts: list[dict[str, Any]] | None = None,
     target: Literal["working_model", "federated"] = "federated",
+    if_match: str | None = None,
+    commit: bool = True,
+    emit_event: bool = True,
 ) -> StudioRunPayload:
     """Shared deterministic execution & optional revision persistence for studios API & tools."""
     params = dict(parameters or {})
@@ -626,7 +629,8 @@ def execute_studio_run_and_persist(
             validate_doc=False,
             bim_qa_mode="warn",
             after_flush_hook=_after_studio_flush,
-            commit=True,
+            commit=commit,
+            emit_event=emit_event,
         )
         rev = commit_res.revision
         db.refresh(rev)
@@ -636,17 +640,22 @@ def execute_studio_run_and_persist(
         saved_etag = commit_res.etag
     elif persist_revision and target == "working_model":
         from datetime import datetime, timezone
+        from app.services.assistant.storage import lock_project
         from app.services.studios.federated_bim_service import (
             FederatedBimService,
             _canonical_sha256,
             _emit_project_event,
+            _require_if_match,
             _stamp_component_ownership,
             classify_component_owner,
             make_working_etag,
         )
 
+        lock_project(db, project.id)
         fed_svc = FederatedBimService()
         wm = fed_svc.get_or_init_working_model(db, project.id, studio_id, user_id=user_id)
+        if if_match is not None:
+            _require_if_match(if_match, wm.working_etag, changed_scope=f"studio:{studio_id}:working_model")
         all_generated_comps = list(doc.get("components") or [])
         studio_comps = [
             _stamp_component_ownership(c, studio_id, idx)
@@ -688,23 +697,27 @@ def execute_studio_run_and_persist(
         wm.status = "draft"
         wm.updated_by = user_id
         wm.updated_at = datetime.now(timezone.utc)
-        _emit_project_event(
-            db,
-            project_id=project.id,
-            event_type="studio.draft_saved",
-            actor_id=user_id,
-            studio_id=studio_id,
-            etag=new_etag,
-            payload={
-                "studio_id": studio_id,
-                "working_revision_number": new_rev_num,
-                "component_count": len(studio_comps),
-                "source": "studio_run_working_model",
-            },
-            default_collaborative_mode=False,
-        )
-        db.commit()
-        db.refresh(wm)
+        if emit_event:
+            _emit_project_event(
+                db,
+                project_id=project.id,
+                event_type="studio.draft_saved",
+                actor_id=user_id,
+                studio_id=studio_id,
+                etag=new_etag,
+                payload={
+                    "studio_id": studio_id,
+                    "working_revision_number": new_rev_num,
+                    "component_count": len(studio_comps),
+                    "source": "studio_run_working_model",
+                },
+                default_collaborative_mode=False,
+            )
+        if commit:
+            db.commit()
+            db.refresh(wm)
+        else:
+            db.flush()
         saved_etag = wm.working_etag
 
     ver_res = gov.independent_verification or IndependentVerificationResult(
@@ -1563,6 +1576,7 @@ def run_studio(
         confirmed_inputs=payload.confirmed_inputs,
         attachment_ids=payload.attachment_ids,
         target=payload.target,
+        if_match=request.headers.get("if-match"),
     )
 
 

@@ -46,14 +46,20 @@
   --foreground-secondary: #B8C0CC;
   --muted-foreground: #B8C0CC;
   --surface-hover: #2E3137;
-  --surface-active: #32363E;
+  --surface-active: #1D4140;
   --muted: #1E2024;
   --border: #383C44;
   --border-strong: #4A505A;
-  --primary: #FFFFFF;
-  --primary-hover: #E5E7EB;
-  --primary-active: #D1D5DB;
-  --primary-foreground: #18191C;
+  --primary: #0F766E;
+  --primary-hover: #0D625B;
+  --primary-active: #0B4F4A;
+  --primary-foreground: #FFFFFF;
+  --primary-text: #75D4C5;
+  --ring: #75D4C5;
+  --focus-outline: #75D4C5;
+  --action-bg: #0F766E;
+  --action-text: #FFFFFF;
+  --action-border: #75D4C5;
   --warning: #F5B94A;
   --warning-muted: #332714;
   --warning-text: #FCD581;
@@ -70,12 +76,12 @@
 .site-assistant :is(select,textarea,input):not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible { outline: none; border-color: var(--focus-outline); box-shadow: none; }
 .site-assistant .assistant-header { padding: 7px 10px; gap: 6px; min-height: 42px; flex-shrink: 0; border-bottom: 1px solid var(--border); }
 .site-assistant .assistant-brand { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
-.site-assistant .assistant-brand-icon { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 7px; color: var(--primary); background: var(--surface-hover); }
+.site-assistant .assistant-brand-icon { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 7px; color: var(--primary-text); background: var(--surface-hover); }
 .site-assistant .assistant-header h2 { font-size: 13px; line-height: 1.25; letter-spacing: -.015em; font-weight: 600; color: var(--foreground); }
 .site-assistant .assistant-submeta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; font-size: 11px; line-height: 1.3; color: var(--muted-foreground); }
 .site-assistant .assistant-header button { width: 26px; height: 26px; min-height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--muted-foreground); flex-shrink: 0; cursor: pointer; }
-.site-assistant .assistant-header button:hover { background: var(--surface-hover); color: var(--primary); }
-.site-assistant .assistant-header button[aria-expanded="true"] { background: color-mix(in srgb, var(--primary) 10%, var(--card)); color: var(--primary); }
+.site-assistant .assistant-header button:hover { background: var(--surface-hover); color: var(--primary-text); }
+.site-assistant .assistant-header button[aria-expanded="true"] { background: color-mix(in srgb, var(--primary-text) 12%, var(--card)); color: var(--primary-text); }
 .site-assistant .assistant-header-divider { width: 1px; height: 14px; background: var(--border); margin-inline: 2px; flex-shrink: 0; }
 .assistant-chat .assistant-header { position: relative; z-index: 2; }
 .site-assistant .assistant-header-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
@@ -135,7 +141,7 @@
 .site-assistant :is(.assistant-markdown,.assistant-evidence,.assistant-details) pre { background: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 12px; max-width: 100%; overflow: auto; font-size: 12px; line-height: 1.625; }
 .site-assistant .assistant-markdown pre { white-space: pre; overflow-wrap: normal; max-height: min(40vh, 24rem); }
 .site-assistant .assistant-markdown pre code { background: transparent; padding: 0; }
-.site-assistant .assistant-markdown a { color: var(--primary); }
+.site-assistant .assistant-markdown a { color: var(--primary-text); }
 .site-assistant .assistant-action { padding: 9px 12px; margin-block: 10px 0; border: 1px solid var(--border); border-radius: 12px; background: var(--muted); font-size: 12px; line-height: 1.45; }
 .site-assistant .assistant-proposal-review { padding: 0 12px 10px; margin-block: 10px 0; border-radius: 12px; background: var(--muted); }
 .site-assistant .assistant-proposal-review:not([open]) { padding-bottom: 0; }
@@ -246,7 +252,7 @@
 }
 .site-assistant .assistant-compose-actions>span { font-size: 11px; line-height: 1.5; padding-left: 8px; color: var(--muted-foreground); }
 .site-assistant .assistant-character-count { display: block; font-variant-numeric: tabular-nums; margin-top: 4px; }
-.site-assistant .assistant-send { flex-shrink: 0; width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: var(--primary); color: var(--primary-foreground); display: grid; place-items: center; }
+.site-assistant .assistant-send { flex-shrink: 0; width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; border: 1px solid var(--action-border, transparent); border-radius: 50%; background: var(--action-bg, var(--primary)); color: var(--action-text, var(--primary-foreground)); display: grid; place-items: center; }
 .site-assistant .assistant-send:hover:not(:disabled) { background: var(--primary-hover); box-shadow: 0 2px 6px #182d351a; }
 .site-assistant .assistant-send:active:not(:disabled) { background: var(--primary-active); }
 .site-assistant .assistant-send:disabled { background: var(--surface-active); color: var(--muted-foreground); border-color: var(--border); }
@@ -338,7 +344,7 @@
 .site-assistant .assistant-filter-chip:hover { border-color: var(--primary); color: var(--primary); }
 .site-assistant .assistant-filter-chip.is-active { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--card)); color: var(--primary); font-weight: 600; }
 .site-assistant .assistant-search-mark { background: #fef08a; color: #0f172a; border-radius: 3px; padding: 0 2px; }
-.site-assistant .assistant-lightbox { position: fixed; inset: 0; z-index: 220; display: grid; place-items: center; padding: 24px; background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(4px); }
+.site-assistant .assistant-lightbox { position: fixed; inset: 0; z-index: 220; display: grid; place-items: center; padding: 24px; background: rgba(24, 25, 28, 0.78); backdrop-filter: blur(4px); }
 
 /* Dark graphite & teal badge contrast overrides. */
 .dark .site-assistant .assistant-verify-verified_pass,

@@ -146,37 +146,32 @@ def test_provider_degeneration_guard(assistant):
     assert last_task["status"] == "FAILED"
     assert last_task["error_code"] == "PROVIDER_DEGENERATION"
 
-    # Also seed a legacy SUCCEEDED row in SQLite containing corrupted {comma} output AND system-prompt echo,
+    # Also seed a legacy SUCCEEDED row containing corrupted {comma} output,
     # and verify the next turn filters those out when assembling provider history messages.
+    from app.services.ai import billing as ai_billing
     legacy_bad_id = str(uuid4())
-    site_store.reserve(
+    bad_task = {
+        "id": legacy_bad_id,
+        "thread_id": "t-filter",
+        "request": payload(request_id=legacy_bad_id, thread_id="t-filter", message="Legacy broken turn"),
+        "status": "RUNNING",
+        "events": [],
+        "reply": "",
+    }
+    ai_billing.reserve_spend(
+        db,
         1,
-        1,
-        legacy_bad_id,
-        "gemini-2.5-flash",
-        0.001,
-        100,
-        {
-            "id": legacy_bad_id,
-            "thread_id": "t-filter",
-            "request": payload(request_id=legacy_bad_id, thread_id="t-filter", message="Legacy broken turn"),
-            "status": "RUNNING",
-            "events": [],
-            "reply": "",
-        },
+        request_id=legacy_bad_id,
+        round_index=0,
+        model="gemini-2.5-flash",
+        reserved_usd=0.001,
+        reserved_tokens=100,
+        project_id=1,
+        task=bad_task,
     )
-    site_store.finish(
-        1,
-        legacy_bad_id,
-        {
-            "id": legacy_bad_id,
-            "thread_id": "t-filter",
-            "request": payload(request_id=legacy_bad_id, thread_id="t-filter", message="Legacy broken turn"),
-            "status": "SUCCEEDED",
-            "events": [],
-            "reply": "Bad{comma} tokens{comma} everywhere{semi} still{point} bad{comma}",
-        },
-    )
+    bad_task["status"] = "SUCCEEDED"
+    bad_task["reply"] = "Bad{comma} tokens{comma} everywhere{semi} still{point} bad{comma}"
+    ai_billing.finish_spend(db, 1, request_id=legacy_bad_id, task=bad_task)
 
     seen_messages = []
 
@@ -286,7 +281,9 @@ def test_soft_thread_isolation_preserves_immutable_accounting(assistant):
     frames(c.post("/api/assistant/turn", json=payload(thread_id="thread-a", message="First topic")))
     frames(c.post("/api/assistant/turn", json=payload(thread_id="thread-b", message="Second topic")))
 
-    snap_before = site_store.snapshot(1)
+    from app.services.ai import billing as ai_billing
+
+    snap_before = ai_billing.spend_snapshot(db, 1)
     assert snap_before["daily_requests"] == 2
     assert snap_before["accounted_usd"] > 0
 
@@ -311,7 +308,7 @@ def test_soft_thread_isolation_preserves_immutable_accounting(assistant):
     assert {t["request"]["thread_id"] for t in hist_with_archived} == {"thread-a", "thread-b"}
 
     # Critical accounting invariant: archiving NEVER deletes tasks or reduces spent/daily counters
-    snap_after = site_store.snapshot(1)
+    snap_after = ai_billing.spend_snapshot(db, 1)
     assert snap_after["daily_requests"] == snap_before["daily_requests"]
     assert snap_after["accounted_usd"] == snap_before["accounted_usd"]
     assert snap_after["accounted_daily_tokens"] == snap_before["accounted_daily_tokens"]
@@ -572,45 +569,50 @@ def test_plan_to_simulate_to_synthesize_and_approve_proposal_creates_3d_revision
 
 
 def test_multi_round_active_task_survives_past_300s_when_recently_active(assistant):
+    from datetime import datetime, timedelta, timezone
+    from app.db.models import AssistantSpendReservation
+    from app.services.ai import billing as ai_billing
+
     c, db, m, app = assistant
-    import time
+    now = datetime.now(timezone.utc)
 
-    now = time.time()
-    # Active multi-round task started 400s ago (>300s legacy cutoff), but finished a round 15s ago -> NOT stale
-    active_task = {
-        "id": "active-long-run",
-        "request": {"project_id": 1},
-        "status": "RUNNING",
-        "last_activity_at": now - 15,
-        "requests": [
-            {
-                "reserved_usd": 0.1,
-                "tokens": 100,
-                "state": "RESERVED",
-                "model": "gemini-2.5-pro",
-                "input_usd_per_million": 1.25,
-                "output_usd_per_million": 10.0,
-            }
-        ],
-    }
-    site_store.reserve(1, 1, "active-long-run", "gemini-2.5-pro", 0.1, 100, active_task)
-    with site_store.connection() as conn:
-        conn.execute("UPDATE tasks SET started=? WHERE id=?", (now - 400, "active-long-run"))
+    # Active multi-round task whose round 0 started 400s ago (already settled) and round 1 is recent -> NOT reaped
+    ai_billing.reserve_spend(
+        db,
+        1,
+        request_id="active-long-run",
+        round_index=0,
+        model="gemini-2.5-pro",
+        reserved_usd=0.1,
+        reserved_tokens=100,
+        project_id=1,
+        new_turn=True,
+    )
+    r0 = db.query(AssistantSpendReservation).filter_by(request_id="active-long-run", round_index=0).one()
+    r0.status = "SETTLED"
+    r0.created_at = now - timedelta(seconds=400)
+    db.commit()
 
-    next_quote = {
-        "reserved_usd": 0.1,
-        "tokens": 120,
-        "state": "RESERVED",
-        "model": "gemini-2.5-pro",
-        "input_usd_per_million": 1.25,
-        "output_usd_per_million": 10.0,
-    }
-    site_store.reserve_next(1, "active-long-run", next_quote, active_task)
-    assert len(active_task["requests"]) == 2
-    assert site_store._is_stale_running(now - 400, {"last_activity_at": now - 15}, now) is False
+    r1, replayed = ai_billing.reserve_spend(
+        db,
+        1,
+        request_id="active-long-run",
+        round_index=1,
+        model="gemini-2.5-pro",
+        reserved_usd=0.1,
+        reserved_tokens=120,
+        project_id=1,
+        new_turn=False,
+    )
+    assert not replayed
+    assert r1.status == "RESERVED"
+    ai_billing.reap_stale_reservations(db)
+    db.refresh(r1)
+    assert r1.status == "RESERVED"
 
-    # Abandoned tasks STILL transition cleanly to stale:
-    assert site_store._is_stale_running(0, {"last_activity_at": now - 5}, now) is True
-    assert site_store._is_stale_running(now - 350, {}, now) is True
-    assert site_store._is_stale_running(now - 700, {"last_activity_at": now - 650}, now) is True
-    assert site_store._is_stale_running(now - 1900, {"last_activity_at": now - 5}, now) is True
+    # Abandoned RESERVED reservation >300s transitions cleanly to INTERRUPTED
+    r1.created_at = now - timedelta(seconds=360)
+    db.commit()
+    ai_billing.reap_stale_reservations(db)
+    db.refresh(r1)
+    assert r1.status == "INTERRUPTED"

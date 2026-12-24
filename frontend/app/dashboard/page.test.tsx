@@ -62,7 +62,7 @@ describe("name-only project entry", () => {
     const { dialog } = await openDialog();
     await userEvent.type(within(dialog).getByRole("textbox"), "  River junction  {Enter}");
     await waitFor(() => expect(push).toHaveBeenCalledWith("/projects/42/workspace"));
-    expect(api.post).toHaveBeenCalledWith("/api/projects", { name: "River junction" });
+    expect(api.post).toHaveBeenCalledWith("/api/projects", { name: "River junction", units: "metric" });
     expect(api.post).toHaveBeenCalledTimes(1);
   });
   it("requires a non-whitespace name and keeps the length limit", async () => {

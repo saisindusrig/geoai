@@ -1,4 +1,4 @@
-"""Per-project RBAC and studio-scoped access checks for collaborative workflows."""
+"""Per-project capability-based RBAC and studio-scoped access checks for collaborative workflows."""
 
 from __future__ import annotations
 
@@ -12,14 +12,40 @@ from app.db.models import Project, ProjectMember, User
 
 ProjectRole = Literal["viewer", "reviewer", "editor", "owner"]
 StudioId = Literal["architecture", "structural", "mepf", "civil"]
+ProjectCapability = Literal[
+    "project:read",
+    "draft:create_or_edit",
+    "draft:accept_working_branch",
+    "draft:accept_project_head",
+    "studio:technical_review",
+    "cad2d:markup_review",
+    "cad2d:publish_cde",
+    "pipeline:approve_gate",
+    "engineering:signoff",
+    "project:admin",
+]
 
 ALL_STUDIOS: tuple[StudioId, ...] = ("architecture", "structural", "mepf", "civil")
 VALID_ROLES: tuple[ProjectRole, ...] = ("viewer", "reviewer", "editor", "owner")
-ROLE_RANK: dict[str, int] = {
-    "viewer": 0,
-    "reviewer": 1,
-    "editor": 2,
-    "owner": 3,
+
+CAPABILITY_ALLOWED_ROLES: dict[ProjectCapability, frozenset[str]] = {
+    "project:read": frozenset({"viewer", "reviewer", "editor", "owner"}),
+    "draft:create_or_edit": frozenset({"editor", "owner"}),
+    "draft:accept_working_branch": frozenset({"editor", "owner"}),
+    "draft:accept_project_head": frozenset({"owner"}),
+    "studio:technical_review": frozenset({"reviewer", "owner"}),
+    "cad2d:markup_review": frozenset({"editor", "reviewer", "owner"}),
+    "cad2d:publish_cde": frozenset({"editor", "owner"}),
+    "pipeline:approve_gate": frozenset({"reviewer", "owner"}),
+    "engineering:signoff": frozenset({"reviewer", "owner"}),
+    "project:admin": frozenset({"owner"}),
+}
+
+_MIN_ROLE_TO_CAPABILITY: dict[str, ProjectCapability] = {
+    "viewer": "project:read",
+    "reviewer": "studio:technical_review",
+    "editor": "draft:create_or_edit",
+    "owner": "project:admin",
 }
 
 SERVICE_ACTOR_ROLE = "service"
@@ -92,28 +118,58 @@ def resolve_project_membership(
     return project, str(member.role or "viewer"), studios
 
 
-def require_project_access(
+def require_project_capability(
     db: Session,
     project_id: int,
     user_id: int,
+    capability: ProjectCapability,
     *,
-    min_role: ProjectRole = "viewer",
     studio_id: str | None = None,
+    require_verified_license: bool = False,
+    jurisdiction: str = "INTL",
+    disciplines: list[str] | None = None,
+    credential_id: str | None = None,
 ) -> tuple[Project, str, list[str]]:
-    """Enforce project membership, minimum role rank, and optional studio-level permission."""
+    """Enforce project membership, non-hierarchical capability matrix, studio scope, and optional PE/SE license."""
     project, role, allowed_studios = resolve_project_membership(db, project_id, user_id)
-    if ROLE_RANK.get(role, -1) < ROLE_RANK.get(min_role, 99):
+    allowed_roles = CAPABILITY_ALLOWED_ROLES.get(capability)
+    if allowed_roles is None or role not in allowed_roles:
+        if capability == "draft:accept_project_head":
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "OWNER_ACCEPTANCE_REQUIRED",
+                    "message": (
+                        f"Role '{role}' cannot accept changes into the canonical project head; "
+                        "only the project owner can perform this action."
+                    ),
+                    "capability": capability,
+                    "actual_role": role,
+                },
+            )
         raise HTTPException(
             status_code=403,
             detail={
                 "code": "INSUFFICIENT_PROJECT_ROLE",
-                "message": f"Role '{role}' cannot perform this action; requires '{min_role}' or higher.",
-                "required_role": min_role,
+                "message": f"Role '{role}' cannot perform capability '{capability}'.",
+                "capability": capability,
                 "actual_role": role,
             },
         )
+
     if studio_id is not None and role != "owner":
-        if studio_id not in allowed_studios:
+        if role == "reviewer":
+            if allowed_studios and studio_id not in allowed_studios:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "code": "STUDIO_ACCESS_DENIED",
+                        "message": f"User does not have reviewer access to the '{studio_id}' studio on this project.",
+                        "studio_id": studio_id,
+                        "allowed_studios": allowed_studios,
+                    },
+                )
+        elif studio_id not in allowed_studios:
             raise HTTPException(
                 status_code=403,
                 detail={
@@ -123,7 +179,54 @@ def require_project_access(
                     "allowed_studios": allowed_studios,
                 },
             )
+
+    if capability == "engineering:signoff" or require_verified_license:
+        from app.services.governance.license_registry import resolve_active_credential_for_signoff
+
+        resolve_active_credential_for_signoff(
+            db,
+            user_id=user_id,
+            jurisdiction=jurisdiction,
+            disciplines=disciplines,
+            credential_id=credential_id,
+        )
+
     return project, role, allowed_studios
+
+
+def require_project_access(
+    db: Session,
+    project_id: int,
+    user_id: int,
+    *,
+    min_role: ProjectRole = "viewer",
+    studio_id: str | None = None,
+) -> tuple[Project, str, list[str]]:
+    """Enforce project membership, capability-mapped role permission, and optional studio scope."""
+    capability = _MIN_ROLE_TO_CAPABILITY.get(min_role)
+    if capability is None:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "INSUFFICIENT_PROJECT_ROLE",
+                "message": f"Invalid required role '{min_role}'.",
+                "required_role": min_role,
+            },
+        )
+    try:
+        return require_project_capability(
+            db,
+            project_id,
+            user_id,
+            capability,
+            studio_id=studio_id,
+        )
+    except HTTPException as exc:
+        if exc.status_code == 403 and isinstance(exc.detail, dict) and exc.detail.get("code") == "INSUFFICIENT_PROJECT_ROLE":
+            detail = dict(exc.detail)
+            detail["required_role"] = min_role
+            raise HTTPException(status_code=403, detail=detail) from exc
+        raise
 
 
 def upsert_project_member(

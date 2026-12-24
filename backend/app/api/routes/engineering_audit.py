@@ -30,9 +30,15 @@ from app.services.governance import (
     IndependentVerificationResult,
     build_code_coverage_records,
     evaluate_compliance_claim,
+    evaluate_lod_status,
     extract_governance_metadata,
+    get_studio_code_matrix,
     is_readiness_at_least,
     readiness_label,
+)
+from app.services.governance.license_registry import (
+    compute_credential_snapshot_hash,
+    resolve_active_credential_for_signoff,
 )
 from app.services.private_publication import document_digest
 
@@ -63,10 +69,13 @@ _STRUCTURAL_LAYERS = frozenset(
 class SignOffRequest(BaseModel):
     reviewer_name: str = Field(min_length=2, max_length=120)
     license_id: str = Field(min_length=2, max_length=80)
+    revision_id: int = Field(gt=0)
+    document_sha256: str = Field(min_length=64, max_length=64)
     design_code: str = Field(default="IS", max_length=32)
     notes: str = Field(default="", max_length=1000)
     confirmed_site_geotech: bool = False
-    document_sha256: str | None = Field(default=None, min_length=64, max_length=64)
+    credential_id: str | None = Field(default=None, max_length=64)
+    disciplines: list[str] | None = None
 
     @field_validator("reviewer_name", "license_id")
     @classmethod
@@ -75,6 +84,14 @@ class SignOffRequest(BaseModel):
         if not stripped or len(stripped) < 2:
             raise ValueError("Field must contain at least 2 non-whitespace characters.")
         return stripped
+
+    @field_validator("document_sha256")
+    @classmethod
+    def _validate_sha256_hex(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", cleaned):
+            raise ValueError("document_sha256 must be a valid 64-character hex SHA-256 digest.")
+        return cleaned
 
 
 def _latest_revision_and_context(
@@ -227,7 +244,8 @@ def _build_fallback_governance(
         )
 
     has_steel = bool(computed.get("steelFabricationSchedule"))
-    if effective_cfg.design_code.upper() == "IS" and has_steel:
+    dc_upper = effective_cfg.design_code.upper()
+    if dc_upper == "IS" and has_steel:
         code_coverage = build_code_coverage_records(
             [
                 "IS_800_2007",
@@ -240,20 +258,9 @@ def _build_fallback_governance(
             ]
         )
     else:
-        code_coverage = [
-            CodeCoverageRecord(
-                code_id=f"{effective_cfg.design_code.upper()}_AUDIT_SUITE",
-                jurisdiction=effective_cfg.design_code.upper(),
-                standard=code_suite,
-                edition=code_suite,
-                amendments=[],
-                check_coverage={
-                    str(ck.get("id") or f"check_{idx}"): "SUPPORTED"
-                    for idx, ck in enumerate(computed.get("checks") or [])
-                },
-                unsupported_reasons={},
-            )
-        ]
+        jur_map = {"IS": "IN", "IN": "IN", "US": "US", "EUROCODE": "EU", "EU": "EU", "UK": "UK"}
+        jur_code = jur_map.get(dc_upper, "INTL")
+        code_coverage = get_studio_code_matrix("structural", jur_code)
 
     claim_allowed, claim_blockers = evaluate_compliance_claim(code_coverage, builder.entries())
 
@@ -264,20 +271,26 @@ def _build_fallback_governance(
     }
     bim_qa = meta.get("bim_qa") if isinstance(meta.get("bim_qa"), dict) else {}
     rebar_audit = computed.get("rebarClearanceAudit") or {}
-    steel_audit = computed.get("steelConnectionAudit") or {}
 
     if "passed" in bim_qa:
         bim_qa_passed = bool(bim_qa.get("passed")) and str(bim_qa.get("release_status") or "").upper() != "BLOCKED"
+        qa_floating = int(bim_qa.get("floating_parts") or bim_qa.get("floating_parts_count") or 0)
     else:
-        bim_qa_passed = (
-            str(rebar_audit.get("release_status") or "").upper() != "BLOCKED"
-            and steel_audit.get("passed", True) is not False
-            and len(comps) >= 3
+        from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
+
+        qa_eval = evaluate_pre_save_bim_qa(doc, strict_catalog_identity=True)
+        bim_qa_passed = bool(qa_eval.get("passed", False))
+        qa_floating = int(
+            qa_eval.get("floating_parts_count")
+            if qa_eval.get("floating_parts_count") is not None
+            else (qa_eval.get("counts") or {}).get("structural_connectivity", 0)
         )
 
+    lod_info = evaluate_lod_status(comps)
     lod_detailed = bool(
         meta.get("lod_detailed")
         or (int(meta.get("lod_level") or 0) >= 350)
+        or lod_info.get("lod_detailed")
         or (bool(layers & _STRUCTURAL_LAYERS) and bool(layers & _DETAIL_LAYERS))
         or (computed.get("barBendingSchedule") is not None and len(comps) >= 4)
     )
@@ -298,8 +311,13 @@ def _build_fallback_governance(
 
     solver_summary = computed.get("solverSummary") or {}
     eq_proof = solver_summary.get("equilibriumProof") or {}
-    solver_converged = bool(eq_proof.get("verified"))
-    max_util = float(computed.get("maxUtilization") or 0.0)
+    solver_converged = eq_proof.get("verified") is True
+    raw_max_util = computed.get("maxUtilization")
+    max_util: float | None = (
+        float(raw_max_util)
+        if raw_max_util is not None and not isinstance(raw_max_util, bool) and math.isfinite(float(raw_max_util))
+        else None
+    )
 
     indep_raw = meta.get("independent_verification")
     indep_ver = (
@@ -307,6 +325,8 @@ def _build_fallback_governance(
         if isinstance(indep_raw, dict)
         else None
     )
+    ids_meta = meta.get("ids_validation") if isinstance(meta.get("ids_validation"), dict) else {}
+    ids_passed = bool(ids_meta.get("passed", meta.get("ids_passed", False)))
 
     readiness_state, readiness_blockers = DesignReadinessStateMachine.evaluate(
         has_geometry=len(comps) > 0,
@@ -316,8 +336,8 @@ def _build_fallback_governance(
         has_assumed_inputs=has_assumed,
         bim_qa_passed=bim_qa_passed,
         critical_clashes=int(rebar_audit.get("pt_rebar_clashes") or 0),
-        floating_parts=int(bim_qa.get("floating_parts") or 0),
-        ids_passed=bool(meta.get("ids_passed", False)),
+        floating_parts=qa_floating,
+        ids_passed=ids_passed,
         solver_converged=solver_converged,
         max_utilization=max_util,
         independent_verification=indep_ver,
@@ -654,7 +674,10 @@ def record_engineering_signoff(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Record an auditable PE/Engineer Review Sign-Off bound to the exact model revision SHA-256."""
+    """Record an auditable PE/Engineer Review Sign-Off bound to exact (revision_id, document_sha256) & verified credential."""
+    from app.db.models import ProjectHead
+    from app.services.governance.export_readiness_gate import ExportReadinessGate
+
     project, role, _ = require_project_access(db, project_id, user.id, min_role="reviewer")
     if role not in ("reviewer", "owner"):
         raise HTTPException(
@@ -666,12 +689,42 @@ def record_engineering_signoff(
                 "actual_role": role,
             },
         )
-    rev, archetype, dims_meta, comps, doc_sha = _latest_revision_and_context(db, project_id)
 
-    if payload.document_sha256 is not None and payload.document_sha256.lower() != doc_sha.lower():
+    head = db.get(ProjectHead, project_id)
+    if head is not None and head.head_revision_id is not None and int(head.head_revision_id) != int(payload.revision_id):
         raise HTTPException(
-            409,
-            "Provided document_sha256 does not match the latest saved model revision digest.",
+            status_code=409,
+            detail={
+                "code": "STALE_REVISION_SIGNOFF",
+                "message": (
+                    f"Provided revision_id ({payload.revision_id}) does not match current head revision "
+                    f"({head.head_revision_id})."
+                ),
+            },
+        )
+
+    try:
+        rev, archetype, dims_meta, comps, doc_sha = _latest_revision_and_context(
+            db, project_id, revision_id=payload.revision_id
+        )
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "REVISION_MISMATCH",
+                    "message": f"Revision {payload.revision_id} was not found for project {project_id}.",
+                },
+            ) from exc
+        raise
+
+    if payload.document_sha256.lower() != doc_sha.lower():
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "DOCUMENT_SHA256_MISMATCH",
+                "message": "Provided document_sha256 does not match the saved model revision digest.",
+            },
         )
 
     if payload.confirmed_site_geotech is not True:
@@ -692,65 +745,87 @@ def record_engineering_signoff(
     if persisted_gov is not None:
         gov = persisted_gov
     else:
-        # Legacy revision without persisted governance: engineer confirmed geotech on this request
         legacy_cfg = DesignBasisConfig(
             design_code=payload.design_code.upper() if payload.design_code.upper() in ("IS", "US", "EUROCODE") else "IS",  # type: ignore[arg-type]
             soil_sbc_provenance="MEASURED_GEOTECH",
         )
         gov = _build_fallback_governance(rev, archetype, dims_meta, comps, cfg=legacy_cfg)
 
-    from app.db.models import StudioWorkingModel
-    from app.services.governance.export_readiness_gate import ExportReadinessGate
+    if not gov.audit_entries:
+        raise HTTPException(
+            422,
+            "Engineering audit trail is empty; deterministic checks must be populated before sign-off.",
+        )
+    for entry in gov.audit_entries:
+        if entry.status in ("FAIL", "BLOCKED", "UNSUPPORTED") or entry.coverage == "UNSUPPORTED":
+            raise HTTPException(
+                422,
+                f"Engineering check '{entry.check_id}' has status={entry.status}/coverage={entry.coverage}; resolve before sign-off.",
+            )
 
-    has_studio_models = (
-        db.query(StudioWorkingModel.id)
-        .filter(StudioWorkingModel.project_id == project.id)
-        .first()
-        is not None
-    )
     gate_decision = ExportReadinessGate.evaluate_export_readiness(
         db,
         project.id,
         revision_id=rev.id,
-        require_professional_approval=has_studio_models,
+        require_professional_approval=True,
         confirmed_site_geotech=bool(payload.confirmed_site_geotech),
     )
     if not gate_decision.eligible:
-        only_empty_legacy = (
-            not has_studio_models
-            and len(gate_decision.blockers) == 1
-            and gate_decision.blockers[0].code == "NO_FEDERATED_MODEL"
+        has_partial_review = any(
+            b.code == "PARTIAL_REVIEW_CANNOT_APPROVE_FACILITY"
+            for b in gate_decision.blockers
         )
-        if not only_empty_legacy:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "EXPORT_BLOCKED_BY_QUALITY_GATE",
-                    "message": "Professional engineering sign-off is blocked by unresolved quality, clash, or revalidation blockers.",
-                    "blockers": [b.model_dump(mode="json") for b in gate_decision.blockers],
-                    "readiness_state": gate_decision.readiness_state,
-                    "blocking_clash_count": gate_decision.blocking_clash_count,
-                    "stale_or_failed_studios": list(gate_decision.stale_or_failed_studios),
-                },
-            )
-
-    if any(entry.status == "BLOCKED" for entry in gov.audit_entries):
         raise HTTPException(
-            422,
-            "One or more engineering checks are BLOCKED; resolve all blockers before professional sign-off.",
+            status_code=409,
+            detail={
+                "code": (
+                    "PARTIAL_REVIEW_CANNOT_APPROVE_FACILITY"
+                    if has_partial_review
+                    else "EXPORT_BLOCKED_BY_QUALITY_GATE"
+                ),
+                "message": (
+                    "Whole-facility engineering sign-off is blocked because one or more studios or preliminary branches are unapproved, partial, pending, or stale."
+                    if has_partial_review
+                    else "Professional engineering sign-off is blocked by unresolved quality, clash, or revalidation blockers."
+                ),
+                "blockers": [b.model_dump(mode="json") for b in gate_decision.blockers],
+                "readiness_state": gate_decision.readiness_state,
+                "blocking_clash_count": gate_decision.blocking_clash_count,
+                "stale_or_failed_studios": list(gate_decision.stale_or_failed_studios),
+            },
         )
 
     effective_readiness = (
         gate_decision.readiness_state
-        if (has_studio_models and is_readiness_at_least(gate_decision.readiness_state, gov.readiness_state))
+        if is_readiness_at_least(gate_decision.readiness_state, gov.readiness_state)
         else gov.readiness_state
     )
-    if not is_readiness_at_least(effective_readiness, "DETAILED"):
+    if not is_readiness_at_least(effective_readiness, "COMPUTATIONALLY_VERIFIED"):
         raise HTTPException(
             422,
-            f"Model readiness '{effective_readiness}' is below DETAILED and cannot be professionally approved.",
+            f"Model readiness '{effective_readiness}' is below COMPUTATIONALLY_VERIFIED and cannot be professionally approved.",
         )
 
+    cred = resolve_active_credential_for_signoff(
+        db,
+        user_id=user.id,
+        jurisdiction=payload.design_code,
+        disciplines=payload.disciplines,
+        credential_id=payload.credential_id,
+    )
+    if payload.license_id.strip().upper() != cred.license_number.strip().upper():
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "LICENSE_CREDENTIAL_UNVERIFIED",
+                "message": (
+                    f"Provided license_id '{payload.license_id}' does not match verified credential "
+                    f"'{cred.license_number}' in the license registry."
+                ),
+            },
+        )
+
+    cred_snapshot_hash = compute_credential_snapshot_hash(cred)
     signed_at = datetime.now(timezone.utc).isoformat()
     receipt = {
         "projectId": project.id,
@@ -759,22 +834,32 @@ def record_engineering_signoff(
         "documentSha256": doc_sha,
         "archetype": archetype,
         "reviewerName": payload.reviewer_name,
-        "licenseId": payload.license_id,
+        "licenseId": cred.license_number,
+        "credentialId": cred.id,
+        "credentialSnapshotHash": cred_snapshot_hash,
+        "expiresAt": cred.expires_at.isoformat(),
+        "credential_id": cred.id,
+        "credential_snapshot_hash": cred_snapshot_hash,
+        "expires_at": cred.expires_at.isoformat(),
+        "licensingAuthority": cred.licensing_authority,
+        "verificationMethod": cred.verification_method,
         "designCode": payload.design_code,
         "confirmedSiteGeotech": payload.confirmed_site_geotech,
         "notes": payload.notes,
         "signedAt": signed_at,
         "status": "PROFESSIONALLY_APPROVED",
         "readinessState": "PROFESSIONALLY_APPROVED",
-        "previousReadinessState": gov.readiness_state,
+        "previousReadinessState": effective_readiness,
     }
-    log_audit_event(
-        db,
+    audit_row = AuditLog(
         user_id=user.id,
         action="engineering.signoff",
         entity_type="model_revision",
         entity_id=str(rev.id),
         project_id=project.id,
-        metadata=receipt,
+        metadata_json=receipt,
     )
+    db.add(audit_row)
+    db.commit()
+    db.refresh(audit_row)
     return receipt

@@ -57,13 +57,17 @@ class SteelIndependentVerifier:
         # 1. Global Static Equilibrium Re-Assembly
         # ------------------------------------------------------------------
         residual_kn = 0.0
+        equilibrium_evidence_present = False
+        extra_blockers: list[str] = []
         if "applied_forces_kn" in solver_results and "support_reactions_kn" in solver_results:
+            equilibrium_evidence_present = True
             _eq_ok, residual_kn = verify_equilibrium_residual(
                 solver_results["applied_forces_kn"],
                 solver_results["support_reactions_kn"],
                 max_residual_kn=self.max_equilibrium_residual_kn,
             )
         elif isinstance(solver_results.get("reactions"), dict) and "applied_total_kn" in solver_results:
+            equilibrium_evidence_present = True
             rxns = [
                 [float(r.get("Fx_kn", 0.0)), float(r.get("Fy_kn", 0.0)), float(r.get("Fz_kn", 0.0))]
                 for r in solver_results["reactions"].values()
@@ -75,6 +79,10 @@ class SteelIndependentVerifier:
             )
         elif isinstance(solver_results.get("equilibriumProof"), dict):
             eqp = solver_results["equilibriumProof"]
+            if eqp.get("verified") is False:
+                extra_blockers.append("Solver equilibriumProof.verified is False.")
+            if any(k in eqp for k in ("residualFxKn", "residualFyKn", "residualFzKn", "maxResidualKn")):
+                equilibrium_evidence_present = True
             raw_residuals = [
                 float(eqp.get("residualFxKn", 0.0)),
                 float(eqp.get("residualFyKn", 0.0)),
@@ -85,6 +93,7 @@ class SteelIndependentVerifier:
                 raise ValueError("Non-finite residual value encountered in equilibriumProof.")
             residual_kn = max(abs(rv) for rv in raw_residuals)
         elif "global_equilibrium_residual_kn" in solver_results:
+            equilibrium_evidence_present = True
             raw_res = float(solver_results["global_equilibrium_residual_kn"])
             if not math.isfinite(raw_res):
                 raise ValueError("Non-finite global_equilibrium_residual_kn encountered.")
@@ -536,4 +545,7 @@ class SteelIndependentVerifier:
             mass_reconciliation_rel_diff=mass_rel_diff,
             max_equilibrium_residual_kn=self.max_equilibrium_residual_kn,
             mass_tolerance=self.rel_tolerance,
+            min_required_checks=1,
+            equilibrium_evidence_present=equilibrium_evidence_present,
+            extra_blockers=extra_blockers,
         )

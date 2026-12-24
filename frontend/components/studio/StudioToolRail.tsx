@@ -306,10 +306,10 @@ export default function StudioToolRail({
         data-testid={`studio-rail-${item.id}`}
         onClick={item.onClick}
         className={cn(
-          "grid size-9 cursor-pointer place-items-center rounded-lg border transition-colors duration-150 focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[#0F766E]/55 disabled:cursor-not-allowed disabled:opacity-35 dark:focus-visible:outline-white/50",
+          "grid size-9 cursor-pointer place-items-center rounded-lg border transition-colors duration-150 focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-35",
           item.active
-            ? "border-[#0F766E] bg-[#0F766E]/10 text-[#0F766E] dark:border-white dark:bg-white/12 dark:text-white"
-            : "border-transparent bg-transparent text-[#475569] hover:border-[#E2E8F0] hover:bg-[#F8FAFC] hover:text-[#0F172A] dark:text-[#B8C0CC] dark:hover:bg-[#2E3137] dark:hover:text-[#F1F2F4]",
+            ? "border-primary bg-info-muted text-info-text"
+            : "border-transparent bg-transparent text-muted-foreground hover:border-border hover:bg-surface-hover hover:text-foreground",
         )}
       >
         <Icon className="size-4" aria-hidden="true" />
@@ -324,10 +324,10 @@ export default function StudioToolRail({
       data-studio-id={activeStudio}
       data-workflow-stage={activeWorkflowStage}
       data-viewport-mode={viewportMode}
-      className="flex w-[56px] shrink-0 flex-col items-center justify-between overflow-y-auto border-r border-[#E2E8F0] bg-white py-2 text-[#0F172A] dark:bg-[#25272B] dark:border-[#383C44] dark:text-[#F1F2F4]"
+      className="flex w-[56px] shrink-0 flex-col items-center justify-between overflow-y-auto border-r border-border bg-card py-2 text-foreground"
     >
       <div className="flex flex-col items-center gap-1">
-        <span className="pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#475569] dark:text-[#B8C0CC]">
+        <span className="pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
           {studioDef.shortLabel}
         </span>
 
@@ -355,10 +355,10 @@ export default function StudioToolRail({
           data-testid="studio-rail-schedules"
           onClick={() => setBottomDrawerOpen(!bottomDrawerOpen)}
           className={cn(
-            "grid size-9 cursor-pointer place-items-center rounded-lg border transition-colors duration-150 focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[#0F766E]/55 dark:focus-visible:outline-white/50",
+            "grid size-9 cursor-pointer place-items-center rounded-lg border transition-colors duration-150 focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring",
             bottomDrawerOpen
-              ? "border-[#0F766E] bg-[#0F766E]/10 text-[#0F766E] dark:border-white dark:bg-white/12 dark:text-white"
-              : "border-transparent text-[#475569] hover:border-[#E2E8F0] hover:bg-[#F8FAFC] hover:text-[#0F172A] dark:text-[#B8C0CC] dark:hover:bg-[#2E3137] dark:hover:text-[#F1F2F4]",
+              ? "border-primary bg-info-muted text-info-text"
+              : "border-transparent text-muted-foreground hover:border-border hover:bg-surface-hover hover:text-foreground",
           )}
         >
           <Layers className="size-4" aria-hidden="true" />
@@ -370,7 +370,7 @@ export default function StudioToolRail({
           aria-label="Open Advanced Engineering"
           data-testid="studio-rail-advanced"
           onClick={onOpenAdvanced}
-          className="grid size-9 cursor-pointer place-items-center rounded-lg border border-transparent text-[#475569] transition-colors duration-150 hover:border-[#E2E8F0] hover:bg-[#F8FAFC] hover:text-[#0F766E] focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[#0F766E]/55 dark:text-[#B8C0CC] dark:hover:bg-[#2E3137] dark:hover:text-white dark:focus-visible:outline-white/50"
+          className="grid size-9 cursor-pointer place-items-center rounded-lg border border-transparent text-muted-foreground transition-colors duration-150 hover:border-border hover:bg-surface-hover hover:text-primary focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring"
         >
           <Sliders className="size-4" aria-hidden="true" />
         </button>

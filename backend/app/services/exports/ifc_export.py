@@ -20,7 +20,13 @@ from app.services.exports.ifc_semantics import (
     MATERIAL_DENSITY_KG_M3,
     MATERIAL_DISPLAY_NAMES,
     TIER_LABELS,
+    build_struvo_civil_alignment_pset_dict,
     build_struvo_is800_pset_dict,
+    build_struvo_mepf_pset_dict,
+    build_struvo_rcc_pset_dict,
+    build_struvo_timber_pset_dict,
+    build_universal_pset_v2_fields,
+    canonical_discipline,
     classify_ifc_entity as _ifc_entity_for_component,
     classify_tier as _classify_tier,
     is_steel_is800_component,
@@ -315,7 +321,123 @@ def _enrich_logeoref_bytes(
     if components and (eff_schema == "IFC4X3" or any(is_steel_is800_component(c, document) for c in components)):
         _enrich_ifcopenshell_steel(model, context, document or {}, components, eff_schema)
 
+    if components:
+        _enrich_ifcopenshell_universal_and_discipline_psets(model, document or {}, components)
+
     return model.to_string().encode("utf-8")
+
+
+def _enrich_ifcopenshell_universal_and_discipline_psets(
+    model: Any,
+    document: dict[str, Any],
+    components: list[dict[str, Any]],
+) -> None:
+    """Ensure every IFC element has canonical Pset_StruvoCivil_UniversalComponent and discipline Psets."""
+    import ifcopenshell
+    import ifcopenshell.util.element as ifc_element
+
+    new = model.create_entity
+    for proj in model.by_type("IfcProject"):
+        if not getattr(proj, "Name", None) or not str(proj.Name).strip():
+            proj.Name = "StruvoCivil Project"
+        if not getattr(proj, "Description", None) or not str(proj.Description).strip():
+            proj.Description = DISCLAIMER
+
+    comp_by_id = {str(c.get("id")): c for c in components if c.get("id")}
+    comp_by_name = {str(c.get("name")): c for c in components if c.get("name")}
+    mat_cache: dict[str, Any] = {}
+
+    def _to_ifc_prop(k: str, v: Any) -> Any:
+        if isinstance(v, bool):
+            val_ent = new("IfcBoolean", v)
+        elif isinstance(v, int):
+            val_ent = new("IfcInteger", int(v))
+        elif isinstance(v, float):
+            val_ent = new("IfcReal", float(v))
+        else:
+            val_ent = new("IfcText", str(v))
+        return new("IfcPropertySingleValue", k, None, val_ent, None)
+
+    def _upsert_pset(ent: Any, pset_name: str, props_dict: dict[str, Any]) -> None:
+        existing_pset = None
+        for rel in getattr(ent, "IsDefinedBy", None) or []:
+            pdef = getattr(rel, "RelatingPropertyDefinition", None)
+            if pdef is not None and pdef.is_a("IfcPropertySet") and getattr(pdef, "Name", None) == pset_name:
+                existing_pset = pdef
+                break
+        if existing_pset is not None:
+            existing_by_name = {
+                getattr(p, "Name", ""): p
+                for p in (getattr(existing_pset, "HasProperties", None) or [])
+                if getattr(p, "Name", None)
+            }
+            new_props = list(getattr(existing_pset, "HasProperties", None) or [])
+            for k, v in props_dict.items():
+                if k in existing_by_name:
+                    prop_ent = existing_by_name[k]
+                    if isinstance(v, bool):
+                        prop_ent.NominalValue = new("IfcBoolean", v)
+                    elif isinstance(v, int):
+                        prop_ent.NominalValue = new("IfcInteger", int(v))
+                    elif isinstance(v, float):
+                        prop_ent.NominalValue = new("IfcReal", float(v))
+                    else:
+                        prop_ent.NominalValue = new("IfcText", str(v))
+                else:
+                    new_props.append(_to_ifc_prop(k, v))
+            existing_pset.HasProperties = new_props
+        else:
+            pset = new(
+                "IfcPropertySet",
+                GlobalId=ifcopenshell.guid.new(),
+                Name=pset_name,
+                HasProperties=[_to_ifc_prop(k, v) for k, v in props_dict.items()],
+            )
+            new(
+                "IfcRelDefinesByProperties",
+                GlobalId=ifcopenshell.guid.new(),
+                RelatedObjects=[ent],
+                RelatingPropertyDefinition=pset,
+            )
+
+    for ent in model.by_type("IfcElement"):
+        if ent.is_a("IfcFeatureElement") or ent.is_a("IfcOpeningElement") or ent.is_a("IfcVoidingFeature"):
+            continue
+        if ent.is_a("IfcElementAssembly"):
+            continue
+        tag = str(getattr(ent, "Tag", None) or "").strip()
+        name = str(getattr(ent, "Name", None) or "").strip()
+        comp = comp_by_id.get(tag) or comp_by_name.get(name) or {
+            "id": tag or name or f"elem-{ent.id()}",
+            "name": name or tag or ent.is_a(),
+            "category": ent.is_a(),
+        }
+        v2_props = build_universal_pset_v2_fields(comp, document)
+        _upsert_pset(ent, "Pset_StruvoCivil_UniversalComponent", v2_props)
+
+        disc = v2_props["Discipline"]
+        if disc == "structural_steel":
+            _upsert_pset(ent, "Pset_StruvoIS800", build_struvo_is800_pset_dict(comp, document, ifc_entity=ent.is_a().upper()))
+        elif disc == "structural_rcc":
+            _upsert_pset(ent, "Pset_StruvoRCC", build_struvo_rcc_pset_dict(comp, document))
+        elif disc == "mepf":
+            _upsert_pset(ent, "Pset_StruvoMEPF", build_struvo_mepf_pset_dict(comp, document))
+        elif disc == "civil_alignment":
+            _upsert_pset(ent, "Pset_StruvoCivilAlignment", build_struvo_civil_alignment_pset_dict(comp, document))
+        elif disc == "timber":
+            _upsert_pset(ent, "Pset_StruvoTimber", build_struvo_timber_pset_dict(comp, document))
+
+        if not (ifc_element.get_materials(ent) or []):
+            mat_fam = v2_props["MaterialFamily"]
+            if mat_fam not in mat_cache:
+                mat_label = MATERIAL_DISPLAY_NAMES.get(mat_fam, mat_fam.title())
+                mat_cache[mat_fam] = new("IfcMaterial", Name=mat_label, Category=mat_fam)
+            new(
+                "IfcRelAssociatesMaterial",
+                GlobalId=ifcopenshell.guid.new(),
+                RelatedObjects=[ent],
+                RelatingMaterial=mat_cache[mat_fam],
+            )
 
 
 def _enrich_ifcopenshell_steel(
@@ -360,17 +482,41 @@ def _enrich_ifcopenshell_steel(
 
     def _add_is800_pset(ifc_obj: Any, comp_dict: dict[str, Any], entity_cls: str) -> None:
         pset_map = build_struvo_is800_pset_dict(comp_dict, document, ifc_entity=entity_cls)
-        prop_list = []
-        for k, v in pset_map.items():
+
+        def _make_val(v: Any) -> Any:
             if isinstance(v, bool):
-                val_ent = new("IfcBoolean", v)
-            elif isinstance(v, float):
-                val_ent = new("IfcReal", float(v))
-            elif isinstance(v, int):
-                val_ent = new("IfcInteger", int(v))
-            else:
-                val_ent = new("IfcText", str(v))
-            prop_list.append(new("IfcPropertySingleValue", k, None, val_ent, None))
+                return new("IfcBoolean", v)
+            if isinstance(v, float):
+                return new("IfcReal", float(v))
+            if isinstance(v, int):
+                return new("IfcInteger", int(v))
+            return new("IfcText", str(v))
+
+        existing_pset = None
+        for rel in getattr(ifc_obj, "IsDefinedBy", None) or []:
+            pdef = getattr(rel, "RelatingPropertyDefinition", None)
+            if pdef is not None and pdef.is_a("IfcPropertySet") and getattr(pdef, "Name", None) == "Pset_StruvoIS800":
+                existing_pset = pdef
+                break
+        if existing_pset is not None:
+            existing_by_name = {
+                getattr(p, "Name", ""): p
+                for p in (getattr(existing_pset, "HasProperties", None) or [])
+                if getattr(p, "Name", None)
+            }
+            merged = list(getattr(existing_pset, "HasProperties", None) or [])
+            for k, v in pset_map.items():
+                if k in existing_by_name:
+                    existing_by_name[k].NominalValue = _make_val(v)
+                else:
+                    merged.append(new("IfcPropertySingleValue", k, None, _make_val(v), None))
+            existing_pset.HasProperties = merged
+            return
+
+        prop_list = [
+            new("IfcPropertySingleValue", k, None, _make_val(v), None)
+            for k, v in pset_map.items()
+        ]
         pset = new(
             "IfcPropertySet",
             GlobalId=ifcopenshell.guid.new(),
@@ -653,8 +799,10 @@ def generate_ifc(
         if not align_payload and spec_d.get("span_length_m"):
             align_payload = {"span_length_m": spec_d.get("span_length_m")}
 
+    from app.services.design.editable_model import expand_occurrence_patterns
+
     components: list[dict[str, Any]] = [
-        c for c in (document.get("components") or []) if c.get("visible", True)
+        c for c in expand_occurrence_patterns(document) if c.get("visible", True)
     ]
 
     if any(c.get("universal") for c in components):
@@ -1258,6 +1406,13 @@ def generate_ifc(
         prod_shape = add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{shape_rep}))")
 
         ifc_cls = _ifc_entity_for_component(tier, category, comp, schema=eff_schema)
+        if eff_schema == "IFC4X3":
+            ifc_cls = {
+                "IFCWALLSTANDARDCASE": "IFCWALL",
+                "IFCSLABSTANDARDCASE": "IFCSLAB",
+                "IFCBEAMSTANDARDCASE": "IFCBEAM",
+                "IFCCOLUMNSTANDARDCASE": "IFCCOLUMN",
+            }.get(ifc_cls, ifc_cls)
         tag_esc = _escape_step(str(comp.get("id") or name))
         desc_esc = _escape_step(category)
         if ifc_cls == "IFCPLATE":
@@ -1402,11 +1557,28 @@ def generate_ifc(
             w_comp_stub = {
                 "id": f"{comp.get('id') or name}_weld_{w_idx+1}",
                 "name": w_name,
+                "category": "fasteners",
+                "catalog_id": comp.get("catalog_id") or "str_steel_weld",
                 "material_family": "steel",
                 "metadata": {**meta, "weld_type": w_type},
             }
-            if eff_schema == "IFC4X3" or is_steel_is800_component(comp, document):
+            w_v2_fields = build_universal_pset_v2_fields(w_comp_stub, document)
+            if eff_schema == "IFC4X3" or is_steel_is800_component(comp, document) or w_v2_fields["Discipline"] == "structural_steel":
                 _emit_pset_struvo_is800([w_id], w_comp_stub, "IFCFASTENER")
+            w_u_props = [
+                add(f"IFCPROPERTYSINGLEVALUE('ComponentId',$,IFCTEXT('{_escape_step(str(w_v2_fields['ComponentId']))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('Discipline',$,IFCTEXT('{_escape_step(str(w_v2_fields['Discipline']))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('CatalogId',$,IFCTEXT('{_escape_step(str(w_v2_fields['CatalogId']))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('MaterialFamily',$,IFCTEXT('{_escape_step(str(w_v2_fields['MaterialFamily']))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('RequestedLOD',$,IFCINTEGER({int(w_v2_fields['RequestedLOD'])}),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('AchievedLOD',$,IFCINTEGER({int(w_v2_fields['AchievedLOD'])}),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('DesignStatus',$,IFCTEXT('{_escape_step(str(w_v2_fields['DesignStatus']))}'),$)"),
+                add(f"IFCPROPERTYSINGLEVALUE('CodeUtilizationRatio',$,IFCREAL({float(w_v2_fields['CodeUtilizationRatio']):.4f}),$)"),
+            ]
+            w_u_pset = add(
+                f"IFCPROPERTYSET('{_ifc_guid()}',#{owner_hist},'Pset_StruvoCivil_UniversalComponent',$,({','.join(f'#{p}' for p in w_u_props)}))"
+            )
+            add(f"IFCRELDEFINESBYPROPERTIES('{_ifc_guid()}',#{owner_hist},$,$,(#{w_id}),#{w_u_pset})")
             if w_type == "SHOP_WELD" and piece_mark_val:
                 asm_rec = steel_assemblies.setdefault(
                     (st_idx, piece_mark_val),
@@ -1465,9 +1637,54 @@ def generate_ifc(
         )
         add(f"IFCRELDEFINESBYPROPERTIES('{_ifc_guid()}',#{owner_hist},$,$,(#{elem_id}),#{eng_pset})")
 
+        def _emit_pset(target_ids: list[int], pset_name: str, pset_map: dict[str, Any]) -> None:
+            p_items: list[int] = []
+            for k, v in pset_map.items():
+                if v is None:
+                    continue
+                if isinstance(v, bool):
+                    val_tok = f"IFCBOOLEAN({'.T.' if v else '.F.'})"
+                elif isinstance(v, float):
+                    val_tok = f"IFCREAL({float(v):.4f})"
+                elif isinstance(v, int):
+                    val_tok = f"IFCINTEGER({int(v)})"
+                else:
+                    val_tok = f"IFCTEXT('{_escape_step(str(v))}')"
+                p_items.append(add(f"IFCPROPERTYSINGLEVALUE('{_escape_step(k)}',$,{val_tok},$)"))
+            if not p_items:
+                return
+            pset_ent = add(
+                f"IFCPROPERTYSET('{_ifc_guid()}',#{owner_hist},'{_escape_step(pset_name)}',$,({','.join(f'#{ip}' for ip in p_items)}))"
+            )
+            refs = ",".join(f"#{tid}" for tid in target_ids)
+            add(f"IFCRELDEFINESBYPROPERTIES('{_ifc_guid()}',#{owner_hist},$,$,({refs}),#{pset_ent})")
+
         if (eff_schema == "IFC4X3" and is_steel_is800_component(comp, document)) or meta.get("math_to_bim") is not None:
             _emit_pset_struvo_is800([elem_id], comp, ifc_cls)
 
+        v2_fields = build_universal_pset_v2_fields(comp, document)
+        disc_v2 = v2_fields["Discipline"]
+        if disc_v2 == "structural_steel" and not ((eff_schema == "IFC4X3" and is_steel_is800_component(comp, document)) or meta.get("math_to_bim") is not None):
+            _emit_pset_struvo_is800([elem_id], comp, ifc_cls)
+        elif disc_v2 == "structural_rcc":
+            _emit_pset([elem_id], "Pset_StruvoRCC", build_struvo_rcc_pset_dict(comp, document))
+        elif disc_v2 == "mepf":
+            _emit_pset([elem_id], "Pset_StruvoMEPF", build_struvo_mepf_pset_dict(comp, document))
+        elif disc_v2 == "civil_alignment":
+            _emit_pset([elem_id], "Pset_StruvoCivilAlignment", build_struvo_civil_alignment_pset_dict(comp, document))
+        elif disc_v2 == "timber":
+            _emit_pset([elem_id], "Pset_StruvoTimber", build_struvo_timber_pset_dict(comp, document))
+
+        u_props = [
+            add(f"IFCPROPERTYSINGLEVALUE('ComponentId',$,IFCTEXT('{_escape_step(str(v2_fields['ComponentId']))}'),$)"),
+            add(f"IFCPROPERTYSINGLEVALUE('Discipline',$,IFCTEXT('{_escape_step(str(v2_fields['Discipline']))}'),$)"),
+            add(f"IFCPROPERTYSINGLEVALUE('CatalogId',$,IFCTEXT('{_escape_step(str(v2_fields['CatalogId']))}'),$)"),
+            add(f"IFCPROPERTYSINGLEVALUE('MaterialFamily',$,IFCTEXT('{_escape_step(str(v2_fields['MaterialFamily']))}'),$)"),
+            add(f"IFCPROPERTYSINGLEVALUE('RequestedLOD',$,IFCINTEGER({int(v2_fields['RequestedLOD'])}),$)"),
+            add(f"IFCPROPERTYSINGLEVALUE('AchievedLOD',$,IFCINTEGER({int(v2_fields['AchievedLOD'])}),$)"),
+            add(f"IFCPROPERTYSINGLEVALUE('DesignStatus',$,IFCTEXT('{_escape_step(str(v2_fields['DesignStatus']))}'),$)"),
+            add(f"IFCPROPERTYSINGLEVALUE('CodeUtilizationRatio',$,IFCREAL({float(v2_fields['CodeUtilizationRatio']):.4f}),$)"),
+        ]
         if univ:
             u_id = univ.get("identity") or {}
             u_geom = univ.get("geometry") or {}
@@ -1475,17 +1692,14 @@ def generate_ifc(
             u_bim = univ.get("bim") or {}
             u_eng = univ.get("engineering") or {}
             u_con = univ.get("construction") or {}
-            u_props = [
-                add(f"IFCPROPERTYSINGLEVALUE('CatalogId',$,IFCTEXT('{_escape_step(str(u_id.get('catalog_id') or ''))}'),$)"),
+            u_props.extend([
                 add(f"IFCPROPERTYSINGLEVALUE('Variant',$,IFCTEXT('{_escape_step(str(u_id.get('variant') or ''))}'),$)"),
                 add(f"IFCPROPERTYSINGLEVALUE('Revision',$,IFCINTEGER({int(u_id.get('revision') or 1)}),$)"),
                 add(f"IFCPROPERTYSINGLEVALUE('Profile',$,IFCTEXT('{_escape_step(str(u_geom.get('profile') or ''))}'),$)"),
                 add(f"IFCPROPERTYSINGLEVALUE('DimensionSource',$,IFCTEXT('{_escape_step(str(u_geom.get('dimension_source') or 'standard_catalog'))}'),$)"),
                 add(f"IFCPROPERTYSINGLEVALUE('MaterialGrade',$,IFCTEXT('{_escape_step(str(u_mat.get('grade') or ''))}'),$)"),
                 add(f"IFCPROPERTYSINGLEVALUE('MaterialFinish',$,IFCTEXT('{_escape_step(str(u_mat.get('finish') or ''))}'),$)"),
-                add(f"IFCPROPERTYSINGLEVALUE('RequestedLOD',$,IFCINTEGER({int(u_bim.get('requested_lod') or 400)}),$)"),
-                add(f"IFCPROPERTYSINGLEVALUE('AchievedLOD',$,IFCINTEGER({int(u_bim.get('achieved_lod') or 400)}),$)"),
-            ]
+            ])
             if u_eng.get("standards"):
                 u_props.append(add(f"IFCPROPERTYSINGLEVALUE('Standards',$,IFCTEXT('{_escape_step(', '.join(str(s) for s in u_eng['standards']))}'),$)"))
             if u_con.get("assembly_id"):
@@ -1546,8 +1760,6 @@ def generate_ifc(
             if u_geom.get("support_restraint") and u_geom.get("support_restraint") != "none":
                 u_props.append(add(f"IFCPROPERTYSINGLEVALUE('SupportRestraint',$,IFCTEXT('{_escape_step(str(u_geom['support_restraint']))}'),$)"))
             bim_props_dict = u_bim.get("properties") or {}
-            if bim_props_dict.get("CodeUtilizationRatio") is not None:
-                u_props.append(add(f"IFCPROPERTYSINGLEVALUE('CodeUtilizationRatio',$,IFCREAL({float(bim_props_dict['CodeUtilizationRatio']):.4f}),$)"))
             if bim_props_dict.get("AnalyticalMaxMomentKNm") is not None:
                 u_props.append(add(f"IFCPROPERTYSINGLEVALUE('AnalyticalMaxMomentKNm',$,IFCREAL({float(bim_props_dict['AnalyticalMaxMomentKNm']):.3f}),$)"))
             if bim_props_dict.get("NetAreaM2") is not None:
@@ -1607,10 +1819,10 @@ def generate_ifc(
                 u_props.append(add(f"IFCPROPERTYSINGLEVALUE('ThreadPitchMm',$,IFCREAL({fsm['pitch_mm']:.3f}),$)"))
                 u_props.append(add(f"IFCPROPERTYSINGLEVALUE('TensileStressAreaMm2',$,IFCREAL({fsm['tensile_stress_area_mm2']:.3f}),$)"))
                 u_props.append(add(f"IFCPROPERTYSINGLEVALUE('MinorDiameterMm',$,IFCREAL({fsm['core_diameter_d3_mm']:.3f}),$)"))
-            u_pset = add(
-                f"IFCPROPERTYSET('{_ifc_guid()}',#{owner_hist},'Pset_StruvoCivil_UniversalComponent',$,({','.join(f'#{up}' for up in u_props)}))"
-            )
-            add(f"IFCRELDEFINESBYPROPERTIES('{_ifc_guid()}',#{owner_hist},$,$,(#{elem_id}),#{u_pset})")
+        u_pset = add(
+            f"IFCPROPERTYSET('{_ifc_guid()}',#{owner_hist},'Pset_StruvoCivil_UniversalComponent',$,({','.join(f'#{up}' for up in u_props)}))"
+        )
+        add(f"IFCRELDEFINESBYPROPERTIES('{_ifc_guid()}',#{owner_hist},$,$,(#{elem_id}),#{u_pset})")
 
     # Emit IfcElementAssembly (PieceMark) groups
     for (_st_i, _pm), asm in steel_assemblies.items():

@@ -109,13 +109,14 @@ def test_f1_cad2d_tool_schemas_union_free_and_gemini_lossless():
         with pytest.raises(ValidationError):
             schema_cls(unexpected_extra_key="forbidden")
 
-    # Verify CadToolOpEnvelope inside cad2d_apply_commands retains 100% of fields and all 26 op enum values
+    # Verify CadToolOpEnvelope inside cad2d_apply_commands retains 100% of fields and all 27 op enum values
     apply_raw = site_tools.REGISTRY["cad2d_apply_commands"][0].model_json_schema()
     apply_cleaned = gemini.clean_json_schema_for_gemini(apply_raw)
     ops_item_schema = apply_cleaned["properties"]["ops"]["items"]
     assert set(ops_item_schema["properties"].keys()) == expected_env_fields
     assert set(ops_item_schema["properties"]["op"]["enum"]) == expected_ops
-    assert len(ops_item_schema["properties"]["op"]["enum"]) == 26
+    assert "stretch_entities" in ops_item_schema["properties"]["op"]["enum"]
+    assert len(ops_item_schema["properties"]["op"]["enum"]) == 27
 
     # Reject non-finite floats
     with pytest.raises((ValidationError, ValueError)):
@@ -301,7 +302,7 @@ def test_cad2d_dirty_ghost_firewall_vs_clean_cas_persistence_and_invariants(clie
     assert ghost_sheet["saved"] is False
     assert db_session.query(CadCommandJournal).filter_by(project_id=project.id).count() == 0
 
-    # B) dirty=False -> persisted CAS stroke with If-Match
+    # B) dirty=False -> staged draft via AssistantDraftService, then accepted with If-Match CAS
     clean_req = assistant_route.Turn(
         request_id=str(uuid4()),
         message="Create 4-wall room with door",
@@ -310,7 +311,7 @@ def test_cad2d_dirty_ghost_firewall_vs_clean_cas_persistence_and_invariants(clie
         dirty=False,
         active_studio="architecture",
     )
-    applied = site_tools.dispatch_model_tool(
+    staged_cmd = site_tools.dispatch_model_tool(
         "cad2d_apply_commands",
         {
             "project_id": project.id,
@@ -327,27 +328,49 @@ def test_cad2d_dirty_ghost_firewall_vs_clean_cas_persistence_and_invariants(clie
         owner.id,
         clean_req,
     )
-    assert applied["kind"] == "cad2d_commands_applied"
+    assert staged_cmd["kind"] == "cad2d_ghost_proposal"
+    assert staged_cmd["saved"] is False
+    assert staged_cmd["draftId"].startswith("drft-")
+    assert db_session.query(CadCommandJournal).filter_by(project_id=project.id).count() == 0
+    assert_plain_english(staged_cmd["summary"], context_label="cad2d_apply_commands summary")
+
+    from fastapi import HTTPException
+    from app.services.assistant.draft_service import AssistantDraftService
+
+    draft_svc = AssistantDraftService()
+    accept_resp = draft_svc.accept_draft(
+        db_session,
+        owner.id,
+        staged_cmd["draftId"],
+        client_request_id="e2e-accept-cmd-1",
+        expected_package_hash=staged_cmd["packageHash"],
+        include_execution_result=True,
+    )
+    applied = accept_resp["_executionResult"]
     assert applied["saved"] is True
     assert applied["journal_seq"] == 1
     etag1 = applied["cad_etag"]
     assert db_session.query(CadCommandJournal).filter_by(project_id=project.id).count() == 1
-    assert_plain_english(applied["summary"], context_label="cad2d_apply_commands summary")
 
-    # Stale If-Match fails closed with HTTP 412
-    from fastapi import HTTPException
-
+    # Stale If-Match on accept fails closed with HTTP 412
+    staged_stale = site_tools.dispatch_model_tool(
+        "cad2d_apply_commands",
+        {
+            "project_id": project.id,
+            "ops": [{"op": "add_line", "x1": 1.0, "y1": 1.0, "x2": 2.0, "y2": 2.0}],
+        },
+        db_session,
+        owner.id,
+        clean_req,
+    )
     with pytest.raises(HTTPException) as stale_exc:
-        site_tools.dispatch_model_tool(
-            "cad2d_apply_commands",
-            {
-                "project_id": project.id,
-                "ops": [{"op": "add_line", "x1": 1.0, "y1": 1.0, "x2": 2.0, "y2": 2.0}],
-                "if_match": '"cad-stale-etag"',
-            },
+        draft_svc.accept_draft(
             db_session,
             owner.id,
-            clean_req,
+            staged_stale["draftId"],
+            client_request_id="e2e-accept-stale-1",
+            expected_package_hash=staged_stale["packageHash"],
+            if_match='"cad-stale-etag"',
         )
     assert stale_exc.value.status_code == 412
 
@@ -397,7 +420,7 @@ def test_cad2d_dirty_ghost_firewall_vs_clean_cas_persistence_and_invariants(clie
     assert len(ghost_trace["proposedOps"]) >= 1
     assert db_session.query(CadCommandJournal).filter_by(project_id=project.id).count() == 1
 
-    persisted_trace = site_tools.dispatch_model_tool(
+    staged_trace = site_tools.dispatch_model_tool(
         "cad2d_calibrate_and_trace_underlay",
         {
             "project_id": project.id,
@@ -416,10 +439,19 @@ def test_cad2d_dirty_ghost_firewall_vs_clean_cas_persistence_and_invariants(clie
         owner.id,
         clean_req,
     )
-    assert persisted_trace["kind"] == "cad2d_underlay_calibrated"
-    assert persisted_trace["saved"] is True
-    assert persisted_trace["traced_op_count"] >= 1
-    assert persisted_trace["calibration"]["scale"] == pytest.approx(2.0, rel=1e-4)
+    assert staged_trace["kind"] == "cad2d_ghost_proposal"
+    assert staged_trace["saved"] is False
+    assert staged_trace["opCount"] >= 1
+    assert staged_trace["calibration"]["scale"] == pytest.approx(2.0, rel=1e-4)
+    trace_accept = draft_svc.accept_draft(
+        db_session,
+        owner.id,
+        staged_trace["draftId"],
+        client_request_id="e2e-accept-trace-1",
+        expected_package_hash=staged_trace["packageHash"],
+        include_execution_result=True,
+    )
+    assert trace_accept["_executionResult"]["saved"] is True
 
     # E) Manage sheet set: rejects PROFESSIONALLY_APPROVED, creates sheet + callout + section marker
     with pytest.raises(ValueError, match="PROFESSIONALLY_APPROVED"):
@@ -437,7 +469,7 @@ def test_cad2d_dirty_ghost_firewall_vs_clean_cas_persistence_and_invariants(clie
             clean_req,
         )
 
-    sh_res = site_tools.dispatch_model_tool(
+    staged_sh = site_tools.dispatch_model_tool(
         "cad2d_manage_sheet_set",
         {
             "project_id": project.id,
@@ -452,8 +484,17 @@ def test_cad2d_dirty_ghost_firewall_vs_clean_cas_persistence_and_invariants(clie
         owner.id,
         clean_req,
     )
-    assert sh_res["saved"] is True
-    assert sh_res["sheet"]["sheet_id"] == "sheet-a2-plan"
+    assert staged_sh["saved"] is False
+    sh_accept = draft_svc.accept_draft(
+        db_session,
+        owner.id,
+        staged_sh["draftId"],
+        client_request_id="e2e-accept-sheet-1",
+        expected_package_hash=staged_sh["packageHash"],
+        include_execution_result=True,
+    )
+    assert sh_accept["_executionResult"]["saved"] is True
+    assert sh_accept["_executionResult"]["sheet"]["sheet_id"] == "sheet-a2-plan"
 
     # F) Preview BIM sync: strictly read-only, zero ModelRevision persisted, never PROFESSIONALLY_APPROVED
     rev_count_before = db_session.query(ModelRevision).filter_by(project_id=project.id).count()
@@ -498,6 +539,18 @@ def test_cad2d_dirty_ghost_firewall_vs_clean_cas_persistence_and_invariants(clie
         assert len(exp["file_sha256"]) == 64
         assert exp["byte_size"] > 0
         assert_plain_english(exp["summary"], context_label=f"cad2d_export_{fmt} summary")
+        if fmt == "pdf":
+            assert exp["saved"] is False
+            assert exp["draftId"].startswith("drft-")
+            pub_accept = draft_svc.accept_draft(
+                db_session,
+                owner.id,
+                exp["draftId"],
+                client_request_id="e2e-accept-pub-1",
+                expected_package_hash=exp["packageHash"],
+                include_execution_result=True,
+            )
+            assert pub_accept["_executionResult"]["published"] is True
 
     assert db_session.query(CadSheetPublication).filter_by(project_id=project.id).count() == 1
 
@@ -600,7 +653,7 @@ def test_prompts_and_mocked_cad2d_assistant_turn_dirty_and_clean(client, db_sess
     assert tr_dirty["result"]["saved"] is False
     assert db_session.query(CadCommandJournal).filter_by(project_id=project.id).count() == 0
 
-    # 2) Turn with dirty=False -> commits CAS stroke to DB
+    # 2) Turn with dirty=False -> stages draft in /turn, then explicit owner accept persists CAS stroke
     resp_clean = client.post(
         "/api/assistant/turn",
         json={
@@ -616,6 +669,15 @@ def test_prompts_and_mocked_cad2d_assistant_turn_dirty_and_clean(client, db_sess
     events_clean = [json.loads(line[6:]) for line in resp_clean.text.split("\n\n") if line.startswith("data: ")]
     tr_clean = next(ev for ev in events_clean if ev.get("type") == "tool_result")
     assert tr_clean["ok"] is True
-    assert tr_clean["result"]["kind"] == "cad2d_commands_applied"
-    assert tr_clean["result"]["saved"] is True
+    assert tr_clean["result"]["kind"] == "cad2d_ghost_proposal"
+    assert tr_clean["result"]["saved"] is False
+    draft_id = tr_clean["result"]["draftId"]
+    pkg_hash = tr_clean["result"]["packageHash"]
+    assert db_session.query(CadCommandJournal).filter_by(project_id=project.id).count() == 0
+
+    accept_http = client.post(
+        f"/api/assistant/drafts/{draft_id}/accept",
+        json={"clientRequestId": "turn-clean-accept-1", "expectedPackageHash": pkg_hash},
+    )
+    assert accept_http.status_code == 200, accept_http.text
     assert db_session.query(CadCommandJournal).filter_by(project_id=project.id).count() == 1

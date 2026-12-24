@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import io
 import json
 from typing import Any
@@ -64,7 +65,7 @@ def _with_universal(comp: dict[str, Any], *, family: str, detailing: dict[str, A
         "geometry": {
             "profile": profile,
             "width_mm": w * 1000.0,
-            "depth_mm": d * 1000.0,
+            "thickness_mm": d * 1000.0,
             "height_mm": h * 1000.0,
             "length_mm": max(w, d, h) * 1000.0,
         },
@@ -484,10 +485,16 @@ def test_str_mep_clash_creates_proposal_and_blocks_all_certified_exports_until_r
     assert db_session.query(ModelRevision).filter_by(project_id=proj.id).count() == rev_count_pre + 1
 
     # Verify ALL certified endpoints return 409 EXPORT_BLOCKED_BY_QUALITY_GATE
+    from app.services.private_publication import document_digest
+
+    clashed_rev = db_session.get(ModelRevision, rev_id_clashed)
+    assert clashed_rev is not None
     r_signoff_block = client.post(
         f"/api/projects/{proj.id}/engineering-signoff",
         headers=rev_hdr,
         json={
+            "revision_id": rev_id_clashed,
+            "document_sha256": document_digest(clashed_rev),
             "reviewer_name": "Er. Kavita Rao",
             "license_id": "PE-IN-90112",
             "design_code": "IS",
@@ -597,12 +604,118 @@ def test_str_mep_clash_creates_proposal_and_blocks_all_certified_exports_until_r
         assert "civil/alignment.xml" in names
         assert "civil/alignment_ifc4x3.ifc" in names
 
+    from app.services.governance.license_registry import submit_credential, verify_credential
+    from app.services.private_publication import document_digest
+
+    clean_rev_id = p_mep_clean.json()["federated_head_revision_id"]
+    clean_rev = db_session.get(ModelRevision, clean_rev_id)
+    assert clean_rev is not None
+    clean_doc = dict(clean_rev.document_json or {})
+    for c in clean_doc.get("components") or []:
+        if c.get("id") == "str-col-1":
+            c.setdefault("metadata", {})["baseplate"] = {"width_mm": 500.0, "thickness_mm": 25.0}
+    clean_meta = dict(clean_doc.get("metadata") or {})
+    clean_meta["solver_meta"] = {"converged": True, "convergence_code": 0}
+    clean_meta["ids_validation"] = {"passed": True, "ruleset": "verified_v2"}
+    clean_meta["governance"] = {
+        "readiness_state": "COMPUTATIONALLY_VERIFIED",
+        "readiness_blockers": [],
+        "compliance_claim_allowed": True,
+        "compliance_disclaimer": "Pending licensed engineer sign-off.",
+        "assumed_inputs": [],
+        "code_coverage": [
+            {
+                "code_id": "IS_456_2000",
+                "jurisdiction": "IN",
+                "standard": "IS 456",
+                "edition": "2000",
+                "amendments": [],
+                "catalog_edition": None,
+                "check_coverage": {"flexure": "SUPPORTED"},
+                "unsupported_reasons": {},
+            }
+        ],
+        "audit_entries": [
+            {
+                "check_id": "federated_structural_check",
+                "discipline": "RCC",
+                "title": "Federated RCC Check",
+                "inputs": [
+                    {
+                        "name": "moment_knm",
+                        "value": 120.0,
+                        "unit": "kN*m",
+                        "source": "SITE_DATA",
+                    }
+                ],
+                "formula": "Mu <= Mu_lim",
+                "substitution": "120.0 <= 166.7 kN*m",
+                "si_units": "[kN, m]",
+                "code_standard": "IS 456",
+                "code_edition": "2000",
+                "code_clause": "Cl. 38",
+                "demand_value": 120.0,
+                "capacity_value": 166.7,
+                "utilization_ratio": 0.72,
+                "status": "PASS",
+                "assumptions": [],
+                "coverage": "SUPPORTED",
+                "solver_version": "test-1.0",
+                "timestamp_utc": "2026-12-23T00:00:00+00:00",
+            }
+        ],
+        "independent_verification": {
+            "verifier_id": "FederatedGovernanceTestVerifier",
+            "verifier_version": "1.0.0",
+            "passed": True,
+            "global_equilibrium_residual_kn": 0.0,
+            "deltas": [
+                {
+                    "check_id": "equilibrium_fy",
+                    "primary_value": 100.0,
+                    "independent_value": 100.0,
+                    "rel_diff": 0.0,
+                    "tolerance": 0.01,
+                    "passed": True,
+                }
+            ],
+            "blockers": [],
+        },
+        "dependency_trace": [],
+        "solver_version": "test-1.0",
+    }
+    clean_doc["metadata"] = clean_meta
+    clean_rev.document_json = clean_doc
+    db_session.commit()
+    db_session.refresh(clean_rev)
+    clean_sha = document_digest(clean_rev)
+
+    cred = submit_credential(
+        db_session,
+        user_id=team["reviewer"].id,
+        license_number="PE-IN-90112",
+        licensing_authority="IEI India",
+        jurisdiction="IS",
+        disciplines=["structural", "architecture", "mepf", "civil"],
+        evidence_document_sha256="b" * 64,
+        expires_at=datetime.now(timezone.utc) + timedelta(days=365),
+    )
+    verify_credential(
+        db_session,
+        credential_id=cred.id,
+        admin_user_id=team["owner"].id,
+        verification_method="ADMIN_DOCUMENT_ATTESTATION",
+    )
+
     r_signoff_ok = client.post(
         f"/api/projects/{proj.id}/engineering-signoff",
         headers=rev_hdr,
         json={
+            "revision_id": clean_rev.id,
+            "document_sha256": clean_sha,
             "reviewer_name": "Er. Kavita Rao",
             "license_id": "PE-IN-90112",
+            "credential_id": cred.id,
             "design_code": "IS",
             "confirmed_site_geotech": True,
         },

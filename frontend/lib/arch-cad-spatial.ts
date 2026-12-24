@@ -241,15 +241,22 @@ export class ArchSpatialIndex {
   private readonly cellW: number;
   private readonly cellH: number;
   private readonly buckets: Map<number, Uint32Array>;
+  private readonly seenStamp: Uint32Array;
+  private queryStamp = 0;
 
-  constructor(packed: SpatialPackedBuffers, gridDim = 32) {
+  constructor(packed: SpatialPackedBuffers, gridDim?: number) {
     this.count = packed.count;
     this.entityIds = packed.entityIds;
     this.bboxes = packed.bboxes;
     this.kinds = packed.kinds;
     this.worldBounds = packed.worldBounds;
-    this.gridCols = Math.max(4, gridDim);
-    this.gridRows = Math.max(4, gridDim);
+    const resolvedDim =
+      gridDim !== undefined
+        ? Math.max(4, gridDim)
+        : Math.max(16, Math.min(128, Math.ceil(Math.sqrt(Math.max(16, packed.count)))));
+    this.gridCols = resolvedDim;
+    this.gridRows = resolvedDim;
+    this.seenStamp = new Uint32Array(this.count);
 
     const spanX = Math.max(1.0, this.worldBounds[2] - this.worldBounds[0]);
     const spanY = Math.max(1.0, this.worldBounds[3] - this.worldBounds[1]);
@@ -294,23 +301,28 @@ export class ArchSpatialIndex {
     return Math.max(0, Math.min(this.gridRows - 1, r));
   }
 
-  queryBox(minX: number, minY: number, maxX: number, maxY: number, encloseOnly = false): string[] {
+  queryBoxIndices(minX: number, minY: number, maxX: number, maxY: number, encloseOnly = false): number[] {
     if (this.count === 0) return [];
     const c0 = this.clampCol(Math.floor((minX - this.worldBounds[0]) / this.cellW));
     const r0 = this.clampRow(Math.floor((minY - this.worldBounds[1]) / this.cellH));
     const c1 = this.clampCol(Math.floor((maxX - this.worldBounds[0]) / this.cellW));
     const r1 = this.clampRow(Math.floor((maxY - this.worldBounds[1]) / this.cellH));
 
-    const seen = new Uint8Array(this.count);
-    const out: string[] = [];
+    this.queryStamp += 1;
+    if (this.queryStamp >= 0xffffffff) {
+      this.seenStamp.fill(0);
+      this.queryStamp = 1;
+    }
+    const stamp = this.queryStamp;
+    const out: number[] = [];
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         const bucket = this.buckets.get(r * this.gridCols + c);
         if (!bucket) continue;
         for (let k = 0; k < bucket.length; k++) {
           const idx = bucket[k];
-          if (seen[idx]) continue;
-          seen[idx] = 1;
+          if (this.seenStamp[idx] === stamp) continue;
+          this.seenStamp[idx] = stamp;
           const base = idx * 4;
           const bx0 = this.bboxes[base];
           const by0 = this.bboxes[base + 1];
@@ -318,15 +330,24 @@ export class ArchSpatialIndex {
           const by1 = this.bboxes[base + 3];
           if (encloseOnly) {
             if (bx0 >= minX && by0 >= minY && bx1 <= maxX && by1 <= maxY) {
-              out.push(this.entityIds[idx]);
+              out.push(idx);
             }
           } else {
             if (bx1 >= minX && bx0 <= maxX && by1 >= minY && by0 <= maxY) {
-              out.push(this.entityIds[idx]);
+              out.push(idx);
             }
           }
         }
       }
+    }
+    return out;
+  }
+
+  queryBox(minX: number, minY: number, maxX: number, maxY: number, encloseOnly = false): string[] {
+    const indices = this.queryBoxIndices(minX, minY, maxX, maxY, encloseOnly);
+    const out: string[] = new Array(indices.length);
+    for (let i = 0; i < indices.length; i++) {
+      out[i] = this.entityIds[indices[i]];
     }
     return out;
   }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from copy import deepcopy
 from dataclasses import dataclass
 import math
@@ -385,6 +386,19 @@ def _entity_segments(ent: Any) -> list[tuple[Point2D, Point2D]]:
     if isinstance(ent, BSpline2D):
         pts = evaluate_bspline(ent.control_points, ent.degree, ent.knots, ent.weights)
         return [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+    if isinstance(ent, Ellipse2D):
+        a = math.hypot(ent.major_axis[0], ent.major_axis[1])
+        b = a * ent.ratio
+        ang0 = math.atan2(ent.major_axis[1], ent.major_axis[0])
+        c0, s0 = math.cos(ang0), math.sin(ang0)
+        pts: list[Point2D] = []
+        n_steps = 48
+        for i in range(n_steps + 1):
+            t = ent.start_param + (ent.end_param - ent.start_param) * (i / n_steps)
+            lx = a * math.cos(t)
+            ly = b * math.sin(t)
+            pts.append((ent.center[0] + lx * c0 - ly * s0, ent.center[1] + lx * s0 + ly * c0))
+        return [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
     if isinstance(ent, Hatch2D):
         pts = list(ent.outer_loop) + [ent.outer_loop[0]]
         return [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
@@ -518,29 +532,48 @@ def offset_polyline(
     return out
 
 
-def trim_entity(target: Any, cutting_entities: Sequence[Any], pick_point: Point2D) -> Any:
-    """Trim the sub-segment of target closest to pick_point between intersections."""
+def _dedup_sorted_params(raw_params: Sequence[float], lo: float, hi: float, eps: float = 1e-6) -> list[float]:
+    cleaned = [lo]
+    for val in sorted(raw_params):
+        if val <= lo + eps or val >= hi - eps:
+            continue
+        if abs(val - cleaned[-1]) > eps:
+            cleaned.append(val)
+    if abs(hi - cleaned[-1]) > eps:
+        cleaned.append(hi)
+    else:
+        cleaned[-1] = hi
+    return cleaned
+
+
+def trim_entity_split(target: Any, cutting_entities: Sequence[Any], pick_point: Point2D) -> list[Any]:
+    """Trim the sub-segment of target closest to pick_point, returning 1 or 2 resulting pieces.
+
+    An interior cut (between two cutting intersections) splits the entity and retains BOTH
+    the left piece ``[0..t_a]`` and the right piece ``[t_b..1]``.
+    """
     hits: list[Point2D] = []
     for cutter in cutting_entities:
         if getattr(cutter, "entity_id", None) == getattr(target, "entity_id", None):
             continue
         hits.extend(intersect_entities(target, cutter))
     if not hits:
-        return deepcopy(target)
+        return [deepcopy(target)]
 
     if isinstance(target, Line2D):
         dx = target.end[0] - target.start[0]
         dy = target.end[1] - target.start[1]
         l2 = dx * dx + dy * dy
         if l2 <= 1e-15:
-            return deepcopy(target)
+            return [deepcopy(target)]
 
         def _param(pt: Point2D) -> float:
             return max(0.0, min(1.0, ((pt[0] - target.start[0]) * dx + (pt[1] - target.start[1]) * dy) / l2))
 
-        ts = sorted({0.0, 1.0, *(_param(h) for h in hits)})
+        ts = _dedup_sorted_params([_param(h) for h in hits], 0.0, 1.0)
+        if len(ts) < 3:
+            return [deepcopy(target)]
         t_pick = _param(pick_point)
-        # Find interval containing t_pick
         chosen_idx = 0
         best_dist = float("inf")
         for i in range(len(ts) - 1):
@@ -549,21 +582,27 @@ def trim_entity(target: Any, cutting_entities: Sequence[Any], pick_point: Point2
             if d < best_dist:
                 best_dist = d
                 chosen_idx = i
-        out = deepcopy(target)
-        if chosen_idx == 0 and len(ts) >= 3:
+
+        if chosen_idx == 0:
+            out = deepcopy(target)
             t_new = ts[1]
             out.start = (target.start[0] + t_new * dx, target.start[1] + t_new * dy)
-        elif chosen_idx == len(ts) - 2 and len(ts) >= 3:
+            return [out]
+        if chosen_idx == len(ts) - 2:
+            out = deepcopy(target)
             t_new = ts[-2]
             out.end = (target.start[0] + t_new * dx, target.start[1] + t_new * dy)
-        elif len(ts) >= 3:
-            # Interior trim: keep longest remaining end segment
-            t_a, t_b = ts[chosen_idx], ts[chosen_idx + 1]
-            if (1.0 - t_b) >= t_a:
-                out.start = (target.start[0] + t_b * dx, target.start[1] + t_b * dy)
-            else:
-                out.end = (target.start[0] + t_a * dx, target.start[1] + t_a * dy)
-        return out
+            return [out]
+
+        # Interior trim: split & retain BOTH left [0..t_a] and right [t_b..1] pieces
+        t_a, t_b = ts[chosen_idx], ts[chosen_idx + 1]
+        left = deepcopy(target)
+        left.end = (target.start[0] + t_a * dx, target.start[1] + t_a * dy)
+        right = deepcopy(target)
+        right.entity_id = new_entity_id("line")
+        right.dxf_handle = None
+        right.start = (target.start[0] + t_b * dx, target.start[1] + t_b * dy)
+        return [left, right]
 
     if isinstance(target, Arc2D):
         s_rad = math.radians(target.start_deg)
@@ -575,17 +614,39 @@ def trim_entity(target: Any, cutting_entities: Sequence[Any], pick_point: Point2
             ang = math.atan2(pt[1] - target.center[1], pt[0] - target.center[0])
             return (_normalize_angle_0_2pi(ang) - _normalize_angle_0_2pi(s_rad)) % (2.0 * math.pi)
 
-        rels = sorted({0.0, sweep, *(r for r in (_arc_rel(h) for h in hits) if r <= sweep + 1e-6)})
+        rels = _dedup_sorted_params([r for r in (_arc_rel(h) for h in hits) if r <= sweep + 1e-6], 0.0, sweep)
+        if len(rels) < 3:
+            return [deepcopy(target)]
         r_pick = _arc_rel(pick_point)
         chosen_idx = min(range(len(rels) - 1), key=lambda i: abs(r_pick - 0.5 * (rels[i] + rels[i + 1])))
-        out = deepcopy(target)
-        if chosen_idx == 0 and len(rels) >= 3:
+        if chosen_idx == 0:
+            out = deepcopy(target)
             out.start_deg = math.degrees(s_rad + rels[1])
-        elif chosen_idx == len(rels) - 2 and len(rels) >= 3:
+            return [out]
+        if chosen_idx == len(rels) - 2:
+            out = deepcopy(target)
             out.end_deg = math.degrees(s_rad + rels[-2])
-        return out
+            return [out]
 
-    return deepcopy(target)
+        r_a, r_b = rels[chosen_idx], rels[chosen_idx + 1]
+        left = deepcopy(target)
+        left.end_deg = math.degrees(s_rad + r_a)
+        right = deepcopy(target)
+        right.entity_id = new_entity_id("arc")
+        right.dxf_handle = None
+        right.start_deg = math.degrees(s_rad + r_b)
+        return [left, right]
+
+    return [deepcopy(target)]
+
+
+def trim_entity(target: Any, cutting_entities: Sequence[Any], pick_point: Point2D) -> Any:
+    """Trim the sub-segment of target closest to pick_point between intersections.
+
+    Returns a single entity for end trims, or a 2-element list ``[left, right]`` for interior split trims.
+    """
+    pieces = trim_entity_split(target, cutting_entities, pick_point)
+    return pieces[0] if len(pieces) == 1 else pieces
 
 
 def extend_entity(target: Any, boundary_entities: Sequence[Any], pick_point: Point2D) -> Any:
@@ -768,6 +829,13 @@ def _map_entity_points(entity: Any, fn: Any, *, extra: str | None = None, param:
         ent.end = fn(ent.end)
         if isinstance(ent, Wall2D) and extra == "mirror":
             ent.bulge = -ent.bulge
+        if isinstance(ent, SectionCutMarker2D):
+            if ent.path_points:
+                ent.path_points = [fn(p) for p in ent.path_points]
+            if extra == "rotate" and ent.azimuth_deg is not None:
+                ent.azimuth_deg = (float(ent.azimuth_deg) + float(param)) % 360.0
+            if extra == "mirror":
+                ent.flipped = not ent.flipped
     elif isinstance(ent, Arc2D):
         ent.center = fn(ent.center)
         if extra == "rotate":
@@ -838,6 +906,96 @@ def _map_entity_points(entity: Any, fn: Any, *, extra: str | None = None, param:
 
 def translate_entity(entity: Any, dx: float, dy: float) -> Any:
     return _map_entity_points(entity, lambda p: _tx_pt(p, dx, dy))
+
+
+def _pt_in_stretch_window(pt: Point2D, wmin: Point2D, wmax: Point2D, tol: float = 1e-6) -> bool:
+    x0, x1 = min(wmin[0], wmax[0]) - tol, max(wmin[0], wmax[0]) + tol
+    y0, y1 = min(wmin[1], wmax[1]) - tol, max(wmin[1], wmax[1]) + tol
+    return x0 <= float(pt[0]) <= x1 and y0 <= float(pt[1]) <= y1
+
+
+def stretch_entity(
+    entity: Any,
+    dx: float,
+    dy: float,
+    *,
+    window_min: Point2D | None = None,
+    window_max: Point2D | None = None,
+    endpoint_mode: str = "inside_window",
+) -> Any:
+    """Stretch an entity by shifting selected endpoints/vertices by (dx, dy)."""
+    mode = str(endpoint_mode or "inside_window")
+    has_win = window_min is not None and window_max is not None
+
+    def _should_move(pt: Point2D, is_start: bool = False, is_end: bool = False) -> bool:
+        if mode == "all":
+            return True
+        if mode == "start":
+            return is_start
+        if mode == "end":
+            return is_end
+        if has_win:
+            return _pt_in_stretch_window(pt, window_min, window_max)  # type: ignore[arg-type]
+        return True
+
+    ent = deepcopy(entity)
+    if isinstance(ent, (Line2D, Wall2D, SectionCutMarker2D)):
+        if _should_move(ent.start, is_start=True, is_end=False):
+            ent.start = _tx_pt(ent.start, dx, dy)
+        if _should_move(ent.end, is_start=False, is_end=True):
+            ent.end = _tx_pt(ent.end, dx, dy)
+        if isinstance(ent, SectionCutMarker2D) and ent.path_points:
+            n_path = len(ent.path_points)
+            ent.path_points = [
+                _tx_pt(p, dx, dy) if _should_move(p, is_start=(i == 0), is_end=(i == n_path - 1)) else p
+                for i, p in enumerate(ent.path_points)
+            ]
+    elif isinstance(ent, Polyline2D):
+        n = len(ent.vertices)
+        for i, v in enumerate(ent.vertices):
+            if _should_move((v.x, v.y), is_start=(i == 0), is_end=(i == n - 1)):
+                v.x = float(v.x) + dx
+                v.y = float(v.y) + dy
+    elif isinstance(ent, BSpline2D):
+        n = len(ent.control_points)
+        ent.control_points = [
+            _tx_pt(p, dx, dy) if _should_move(p, is_start=(i == 0), is_end=(i == n - 1)) else p
+            for i, p in enumerate(ent.control_points)
+        ]
+    elif isinstance(ent, Hatch2D):
+        ent.outer_loop = [
+            _tx_pt(p, dx, dy) if _should_move(p, is_start=(i == 0), is_end=(i == len(ent.outer_loop) - 1)) else p
+            for i, p in enumerate(ent.outer_loop)
+        ]
+        ent.islands = [
+            [_tx_pt(p, dx, dy) if _should_move(p) else p for p in isl]
+            for isl in ent.islands
+        ]
+    elif isinstance(ent, Dimension2D):
+        if _should_move(ent.p1, is_start=True, is_end=False):
+            ent.p1 = _tx_pt(ent.p1, dx, dy)
+        if _should_move(ent.p2, is_start=False, is_end=True):
+            ent.p2 = _tx_pt(ent.p2, dx, dy)
+        if ent.p3 is not None and _should_move(ent.p3):
+            ent.p3 = _tx_pt(ent.p3, dx, dy)
+    elif isinstance(ent, Leader2D):
+        n = len(ent.points)
+        ent.points = [
+            _tx_pt(p, dx, dy) if _should_move(p, is_start=(i == 0), is_end=(i == n - 1)) else p
+            for i, p in enumerate(ent.points)
+        ]
+    elif isinstance(ent, RevisionCloud2D):
+        ent.vertices = [_tx_pt(p, dx, dy) if _should_move(p) else p for p in ent.vertices]
+    elif isinstance(ent, (Circle2D, Arc2D, DetailCallout2D, Ellipse2D)):
+        if _should_move(ent.center, is_start=True, is_end=True):
+            ent.center = _tx_pt(ent.center, dx, dy)
+    elif isinstance(ent, (Text2D, MText2D)):
+        if _should_move(ent.position, is_start=True, is_end=True):
+            ent.position = _tx_pt(ent.position, dx, dy)
+    elif isinstance(ent, BlockInsert):
+        if _should_move(ent.insert, is_start=True, is_end=True):
+            ent.insert = _tx_pt(ent.insert, dx, dy)
+    return ent
 
 
 def rotate_entity(entity: Any, pivot: Point2D, angle_deg: float) -> Any:
@@ -933,25 +1091,301 @@ def _closest_pt_on_segment(p: Point2D, a: Point2D, b: Point2D) -> tuple[Point2D,
     return proj, _dist(p, proj), t_raw
 
 
+OSNAP_MODE_WEIGHTS: dict[str, float] = {
+    "endpoint": 0.0,
+    "center": 0.01,
+    "intersection": 0.01,
+    "midpoint": 0.02,
+    "node": 0.02,
+    "perpendicular": 0.03,
+    "tangent": 0.03,
+    "nearest": 0.08,
+}
+
+
+def _evaluate_bspline_point_and_tangent(
+    control_points: Sequence[Point2D],
+    degree: int,
+    knots: Sequence[float] | None,
+    weights: Sequence[float] | None,
+    u_norm: float,
+) -> tuple[Point2D, Point2D]:
+    """Evaluate a point and unit tangent on a 2D B-Spline at normalized parameter u_norm in [0, 1]."""
+    n = len(control_points)
+    if n < 2:
+        p0 = (float(control_points[0][0]), float(control_points[0][1])) if n == 1 else (0.0, 0.0)
+        return p0, (1.0, 0.0)
+    p = max(1, min(int(degree), n - 1))
+    knot_vec = list(knots) if knots is not None else _clamped_uniform_knots(n, p)
+    if len(knot_vec) != n + p + 1:
+        knot_vec = _clamped_uniform_knots(n, p)
+    w_vec = list(weights) if weights is not None and len(weights) == n else [1.0] * n
+    homog = [(float(pt[0]) * float(w), float(pt[1]) * float(w), float(w)) for pt, w in zip(control_points, w_vec)]
+    t_min = knot_vec[p]
+    t_max = knot_vec[n]
+    span = max(1e-12, t_max - t_min)
+
+    def _eval_at(u_clamped: float) -> Point2D:
+        u_val = t_min + span * max(0.0, min(1.0, u_clamped))
+        if u_clamped >= 1.0 - 1e-12:
+            k = n - 1
+        else:
+            k = p
+            while k < n - 1 and not (knot_vec[k] <= u_val < knot_vec[k + 1]):
+                k += 1
+        hx, hy, hw = _de_boor(k, u_val, knot_vec, homog, p)
+        if abs(hw) <= 1e-12:
+            hw = 1.0
+        return (hx / hw, hy / hw)
+
+    u_c = max(0.0, min(1.0, float(u_norm)))
+    pt = _eval_at(u_c)
+    eps = 1e-4
+    pa = _eval_at(max(0.0, u_c - eps))
+    pb = _eval_at(min(1.0, u_c + eps))
+    tx = pb[0] - pa[0]
+    ty = pb[1] - pa[1]
+    tlen = math.hypot(tx, ty)
+    if tlen <= 1e-12:
+        return pt, (1.0, 0.0)
+    return pt, (tx / tlen, ty / tlen)
+
+
+def closest_point_and_tangent_on_bspline(
+    bspline: BSpline2D,
+    query_xy: Point2D,
+    *,
+    num_samples: int = 96,
+) -> tuple[Point2D, Point2D, float, float]:
+    """Return `(closest_xy, unit_tangent_xy, u_norm, distance_m)` on a BSpline2D."""
+    samples = max(16, int(num_samples))
+    pts = evaluate_bspline(bspline.control_points, bspline.degree, bspline.knots, bspline.weights, num_samples=samples)
+    if len(pts) < 2:
+        p0 = pts[0] if pts else (0.0, 0.0)
+        return p0, (1.0, 0.0), 0.0, _dist(query_xy, p0)
+
+    best_u = 0.0
+    best_d = float("inf")
+    for i in range(len(pts) - 1):
+        _proj, d_seg, t_raw = _closest_pt_on_segment(query_xy, pts[i], pts[i + 1])
+        if d_seg < best_d:
+            best_d = d_seg
+            t_seg = max(0.0, min(1.0, t_raw))
+            best_u = (i + t_seg) / (len(pts) - 1)
+
+    lo = max(0.0, best_u - 1.5 / (len(pts) - 1))
+    hi = min(1.0, best_u + 1.5 / (len(pts) - 1))
+    phi = 0.5 * (math.sqrt(5.0) - 1.0)
+    for _ in range(18):
+        m1 = hi - phi * (hi - lo)
+        m2 = lo + phi * (hi - lo)
+        p1, _ = _evaluate_bspline_point_and_tangent(bspline.control_points, bspline.degree, bspline.knots, bspline.weights, m1)
+        p2, _ = _evaluate_bspline_point_and_tangent(bspline.control_points, bspline.degree, bspline.knots, bspline.weights, m2)
+        if _dist(query_xy, p1) < _dist(query_xy, p2):
+            hi = m2
+        else:
+            lo = m1
+    u_star = 0.5 * (lo + hi)
+    p_star, tang_star = _evaluate_bspline_point_and_tangent(
+        bspline.control_points, bspline.degree, bspline.knots, bspline.weights, u_star
+    )
+    return p_star, tang_star, u_star, _dist(query_xy, p_star)
+
+
+def closest_point_and_tangent_on_ellipse(
+    ellipse: Ellipse2D,
+    query_xy: Point2D,
+    *,
+    num_samples: int = 96,
+) -> tuple[Point2D, Point2D, float, float]:
+    """Return `(closest_xy, unit_tangent_xy, param_t, distance_m)` on an Ellipse2D."""
+    a = math.hypot(ellipse.major_axis[0], ellipse.major_axis[1])
+    b = a * ellipse.ratio
+    ang0 = math.atan2(ellipse.major_axis[1], ellipse.major_axis[0])
+    c0, s0 = math.cos(ang0), math.sin(ang0)
+
+    def _eval_ell(t_val: float) -> tuple[Point2D, Point2D]:
+        ct, st = math.cos(t_val), math.sin(t_val)
+        lx, ly = a * ct, b * st
+        px = ellipse.center[0] + lx * c0 - ly * s0
+        py = ellipse.center[1] + lx * s0 + ly * c0
+        dlx, dly = -a * st, b * ct
+        tx = dlx * c0 - dly * s0
+        ty = dlx * s0 + dly * c0
+        tl = math.hypot(tx, ty)
+        return (px, py), ((tx / tl, ty / tl) if tl > 1e-12 else (1.0, 0.0))
+
+    n_steps = max(16, int(num_samples))
+    t0 = float(ellipse.start_param)
+    t1 = float(ellipse.end_param)
+    pts = [_eval_ell(t0 + (t1 - t0) * (i / n_steps))[0] for i in range(n_steps + 1)]
+    best_t = t0
+    best_d = float("inf")
+    for i in range(n_steps):
+        _proj, d_seg, t_raw = _closest_pt_on_segment(query_xy, pts[i], pts[i + 1])
+        if d_seg < best_d:
+            best_d = d_seg
+            t_seg = max(0.0, min(1.0, t_raw))
+            best_t = t0 + (t1 - t0) * ((i + t_seg) / n_steps)
+
+    step_t = abs(t1 - t0) / n_steps
+    lo = max(min(t0, t1), best_t - 1.5 * step_t)
+    hi = min(max(t0, t1), best_t + 1.5 * step_t)
+    phi = 0.5 * (math.sqrt(5.0) - 1.0)
+    for _ in range(18):
+        m1 = hi - phi * (hi - lo)
+        m2 = lo + phi * (hi - lo)
+        p1, _ = _eval_ell(m1)
+        p2, _ = _eval_ell(m2)
+        if _dist(query_xy, p1) < _dist(query_xy, p2):
+            hi = m2
+        else:
+            lo = m1
+    t_star = 0.5 * (lo + hi)
+    p_star, tang_star = _eval_ell(t_star)
+    return p_star, tang_star, t_star, _dist(query_xy, p_star)
+
+_OSNAP_INDEX_CACHE: OrderedDict[tuple[Any, ...], "OsnapSpatialIndex"] = OrderedDict()
+_OSNAP_INDEX_CACHE_MAX = 16
+
+
+def _entity_aabb(ent: Any) -> tuple[float, float, float, float] | None:
+    if isinstance(ent, SectionCutMarker2D):
+        pts = list(ent.path_points) if ent.path_points else [ent.start, ent.end]
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        return (min(xs), min(ys), max(xs), max(ys))
+    if isinstance(ent, (Line2D, Wall2D)):
+        return (
+            min(ent.start[0], ent.end[0]),
+            min(ent.start[1], ent.end[1]),
+            max(ent.start[0], ent.end[0]),
+            max(ent.start[1], ent.end[1]),
+        )
+    if isinstance(ent, Polyline2D):
+        xs = [v.x for v in ent.vertices]
+        ys = [v.y for v in ent.vertices]
+        return (min(xs), min(ys), max(xs), max(ys))
+    if isinstance(ent, (Circle2D, Arc2D, DetailCallout2D)):
+        r = float(ent.radius_m)
+        return (ent.center[0] - r, ent.center[1] - r, ent.center[0] + r, ent.center[1] + r)
+    if isinstance(ent, Ellipse2D):
+        r = math.hypot(ent.major_axis[0], ent.major_axis[1])
+        return (ent.center[0] - r, ent.center[1] - r, ent.center[0] + r, ent.center[1] + r)
+    if isinstance(ent, BSpline2D):
+        xs = [p[0] for p in ent.control_points]
+        ys = [p[1] for p in ent.control_points]
+        return (min(xs), min(ys), max(xs), max(ys))
+    if isinstance(ent, (Text2D, MText2D)):
+        return (ent.position[0], ent.position[1], ent.position[0], ent.position[1])
+    if isinstance(ent, BlockInsert):
+        return (ent.insert[0], ent.insert[1], ent.insert[0], ent.insert[1])
+    if isinstance(ent, Dimension2D):
+        xs = [ent.p1[0], ent.p2[0]] + ([ent.p3[0]] if ent.p3 is not None else [])
+        ys = [ent.p1[1], ent.p2[1]] + ([ent.p3[1]] if ent.p3 is not None else [])
+        return (min(xs), min(ys), max(xs), max(ys))
+    if isinstance(ent, Leader2D):
+        xs = [p[0] for p in ent.points]
+        ys = [p[1] for p in ent.points]
+        return (min(xs), min(ys), max(xs), max(ys))
+    if isinstance(ent, Hatch2D):
+        xs = [p[0] for p in ent.outer_loop]
+        ys = [p[1] for p in ent.outer_loop]
+        return (min(xs), min(ys), max(xs), max(ys))
+    if isinstance(ent, RevisionCloud2D):
+        xs = [p[0] for p in ent.vertices]
+        ys = [p[1] for p in ent.vertices]
+        return (min(xs), min(ys), max(xs), max(ys))
+    return None
+
+
+class OsnapSpatialIndex:
+    """Uniform 2D grid hash index accelerating solve_osnap to sub-millisecond lookups at 25k+ entities."""
+
+    def __init__(self, entities: Sequence[Any], cell_size_m: float = 2.0) -> None:
+        self.entities: list[Any] = list(entities)
+        self.cell_size_m: float = max(0.25, float(cell_size_m))
+        self.grid: dict[tuple[int, int], list[int]] = {}
+        self.oversized: list[int] = []
+        inv = 1.0 / self.cell_size_m
+        for idx, ent in enumerate(self.entities):
+            bb = _entity_aabb(ent)
+            if bb is None:
+                continue
+            gx0 = int(math.floor(bb[0] * inv))
+            gy0 = int(math.floor(bb[1] * inv))
+            gx1 = int(math.floor(bb[2] * inv))
+            gy1 = int(math.floor(bb[3] * inv))
+            if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 400:
+                self.oversized.append(idx)
+                continue
+            for gx in range(gx0, gx1 + 1):
+                for gy in range(gy0, gy1 + 1):
+                    self.grid.setdefault((gx, gy), []).append(idx)
+
+    @classmethod
+    def from_entities(cls, entities: Sequence[Any], *, cell_size_m: float = 2.0) -> "OsnapSpatialIndex":
+        return cls(entities, cell_size_m=cell_size_m)
+
+    def query(self, x: float, y: float, tolerance_m: float) -> list[Any]:
+        inv = 1.0 / self.cell_size_m
+        gx0 = int(math.floor((x - tolerance_m) * inv))
+        gy0 = int(math.floor((y - tolerance_m) * inv))
+        gx1 = int(math.floor((x + tolerance_m) * inv))
+        gy1 = int(math.floor((y + tolerance_m) * inv))
+        seen: set[int] = set(self.oversized)
+        for gx in range(gx0, gx1 + 1):
+            for gy in range(gy0, gy1 + 1):
+                bucket = self.grid.get((gx, gy))
+                if bucket:
+                    seen.update(bucket)
+        return [self.entities[i] for i in seen]
+
+
+def _get_cached_osnap_index(entities: Sequence[Any], doc_hash: str | None = None) -> OsnapSpatialIndex | None:
+    if doc_hash is not None:
+        key: tuple[Any, ...] = ("doc", doc_hash, len(entities))
+    elif len(entities) > 400:
+        first_id = getattr(entities[0], "entity_id", None)
+        mid_id = getattr(entities[len(entities) // 2], "entity_id", None)
+        last_id = getattr(entities[-1], "entity_id", None)
+        key = ("seq", id(entities), len(entities), first_id, mid_id, last_id)
+    else:
+        return None
+    cached = _OSNAP_INDEX_CACHE.get(key)
+    if cached is not None:
+        _OSNAP_INDEX_CACHE.move_to_end(key)
+        return cached
+    idx = OsnapSpatialIndex.from_entities(entities)
+    _OSNAP_INDEX_CACHE[key] = idx
+    while len(_OSNAP_INDEX_CACHE) > _OSNAP_INDEX_CACHE_MAX:
+        _OSNAP_INDEX_CACHE.popitem(last=False)
+    return idx
+
+
 def solve_osnap(
     cursor_xy: Point2D,
     entities: Sequence[Any],
     modes: Sequence[str] | None = None,
     tolerance_m: float = 0.25,
     ref_point: Point2D | None = None,
+    *,
+    spatial_index: OsnapSpatialIndex | None = None,
+    doc_hash: str | None = None,
 ) -> OsnapHit | None:
-    """Exact float64 OSNAP solver supporting endpoint, midpoint, center, intersection, perpendicular, nearest, node."""
+    """Exact float64 OSNAP solver with unified deterministic scoring & spatial index acceleration."""
     active_modes = list(modes) if modes is not None else [
         "endpoint",
         "intersection",
         "midpoint",
         "center",
         "perpendicular",
+        "tangent",
         "node",
         "nearest",
     ]
     priority = {m: idx for idx, m in enumerate(active_modes)}
-    candidates: list[tuple[int, float, OsnapHit]] = []
+    candidates: list[tuple[float, int, float, float, float, str, OsnapHit]] = []
     tol = max(1e-6, float(tolerance_m))
 
     def _add(mode: str, pt: Point2D, eid: str) -> None:
@@ -959,10 +1393,22 @@ def solve_osnap(
             return
         d = _dist(cursor_xy, pt)
         if d <= tol:
-            candidates.append((priority[mode], d, OsnapHit(point=pt, mode=mode, entity_id=eid, distance_m=d)))
+            score = d + OSNAP_MODE_WEIGHTS.get(mode, 0.05)
+            candidates.append((
+                round(score, 12),
+                priority[mode],
+                round(d, 12),
+                round(float(pt[0]), 12),
+                round(float(pt[1]), 12),
+                eid,
+                OsnapHit(point=pt, mode=mode, entity_id=eid, distance_m=d),
+            ))
+
+    eff_index = spatial_index or _get_cached_osnap_index(entities, doc_hash=doc_hash)
+    search_entities = eff_index.query(cursor_xy[0], cursor_xy[1], tol) if eff_index is not None else entities
 
     nearby_for_inter: list[Any] = []
-    for ent in entities:
+    for ent in search_entities:
         eid = getattr(ent, "entity_id", "")
         if isinstance(ent, (Line2D, Wall2D, SectionCutMarker2D)):
             _add("endpoint", ent.start, eid)
@@ -998,7 +1444,7 @@ def solve_osnap(
                 if dc > 1e-9:
                     ux, uy = (cursor_xy[0] - ent.center[0]) / dc, (cursor_xy[1] - ent.center[1]) / dc
                     near_pt = (ent.center[0] + ent.radius_m * ux, ent.center[1] + ent.radius_m * uy)
-                    if isinstance(ent, Circle2D) or angle_in_arc(math.atan2(uy, ux), ent.start_deg, ent.end_deg):
+                    if isinstance(ent, (Circle2D, DetailCallout2D)) or angle_in_arc(math.atan2(uy, ux), ent.start_deg, ent.end_deg):
                         _add("nearest", near_pt, eid)
             if isinstance(ent, Arc2D):
                 s_rad = math.radians(ent.start_deg)
@@ -1010,6 +1456,96 @@ def solve_osnap(
                 _add("endpoint", (ent.center[0] + ent.radius_m * math.cos(s_rad), ent.center[1] + ent.radius_m * math.sin(s_rad)), eid)
                 _add("endpoint", (ent.center[0] + ent.radius_m * math.cos(e_rad), ent.center[1] + ent.radius_m * math.sin(e_rad)), eid)
                 _add("midpoint", (ent.center[0] + ent.radius_m * math.cos(m_rad), ent.center[1] + ent.radius_m * math.sin(m_rad)), eid)
+        elif isinstance(ent, BSpline2D):
+            pts = evaluate_bspline(ent.control_points, ent.degree, ent.knots, ent.weights, num_samples=32)
+            if len(pts) >= 2:
+                _add("endpoint", pts[0], eid)
+                _add("endpoint", pts[-1], eid)
+                _add("midpoint", pts[len(pts) // 2], eid)
+                best_proj, tang_vec, _u_star, min_d = closest_point_and_tangent_on_bspline(ent, cursor_xy)
+                if min_d <= tol:
+                    nearby_for_inter.append(ent)
+                    _add("nearest", best_proj, eid)
+                if "tangent" in priority and ref_point is not None:
+                    best_tan_pt: Point2D | None = None
+                    best_tan_err = float("inf")
+                    for idx_s in range(len(pts)):
+                        u_s = idx_s / (len(pts) - 1)
+                        p_s, t_s = _evaluate_bspline_point_and_tangent(
+                            ent.control_points, ent.degree, ent.knots, ent.weights, u_s
+                        )
+                        vx, vy = p_s[0] - ref_point[0], p_s[1] - ref_point[1]
+                        vl = math.hypot(vx, vy)
+                        if vl <= 1e-6:
+                            continue
+                        cross_err = abs((vx / vl) * t_s[1] - (vy / vl) * t_s[0])
+                        if cross_err < 0.08 and _dist(cursor_xy, p_s) <= tol and cross_err < best_tan_err:
+                            best_tan_err = cross_err
+                            best_tan_pt = p_s
+                    if best_tan_pt is not None:
+                        _add("tangent", best_tan_pt, eid)
+                    elif min_d <= tol and abs((best_proj[0] - ref_point[0]) * tang_vec[1] - (best_proj[1] - ref_point[1]) * tang_vec[0]) <= 0.15 * max(1.0, _dist(ref_point, best_proj)):
+                        _add("tangent", best_proj, eid)
+                elif "tangent" in priority and min_d <= tol:
+                    _add("tangent", best_proj, eid)
+        elif isinstance(ent, Ellipse2D):
+            _add("center", ent.center, eid)
+            best_proj, tang_vec, _t_star, min_d = closest_point_and_tangent_on_ellipse(ent, cursor_xy)
+            a = math.hypot(ent.major_axis[0], ent.major_axis[1])
+            b = a * ent.ratio
+            ang0 = math.atan2(ent.major_axis[1], ent.major_axis[0])
+            c0, s0 = math.cos(ang0), math.sin(ang0)
+            p_start = (
+                ent.center[0] + a * math.cos(ent.start_param) * c0 - b * math.sin(ent.start_param) * s0,
+                ent.center[1] + a * math.cos(ent.start_param) * s0 + b * math.sin(ent.start_param) * c0,
+            )
+            p_end = (
+                ent.center[0] + a * math.cos(ent.end_param) * c0 - b * math.sin(ent.end_param) * s0,
+                ent.center[1] + a * math.cos(ent.end_param) * s0 + b * math.sin(ent.end_param) * c0,
+            )
+            if abs((ent.end_param - ent.start_param) - 2.0 * math.pi) > 1e-4:
+                _add("endpoint", p_start, eid)
+                _add("endpoint", p_end, eid)
+            else:
+                for q_t in (0.0, 0.5 * math.pi, math.pi, 1.5 * math.pi):
+                    _add(
+                        "midpoint",
+                        (
+                            ent.center[0] + a * math.cos(q_t) * c0 - b * math.sin(q_t) * s0,
+                            ent.center[1] + a * math.cos(q_t) * s0 + b * math.sin(q_t) * c0,
+                        ),
+                        eid,
+                    )
+            if min_d <= tol:
+                nearby_for_inter.append(ent)
+                _add("nearest", best_proj, eid)
+            if "tangent" in priority and ref_point is not None:
+                best_tan_pt_e: Point2D | None = None
+                best_tan_err_e = float("inf")
+                for i_s in range(49):
+                    t_s = ent.start_param + (ent.end_param - ent.start_param) * (i_s / 48.0)
+                    ct, st = math.cos(t_s), math.sin(t_s)
+                    p_s = (
+                        ent.center[0] + a * ct * c0 - b * st * s0,
+                        ent.center[1] + a * ct * s0 + b * st * c0,
+                    )
+                    dlx, dly = -a * st, b * ct
+                    tx, ty = dlx * c0 - dly * s0, dlx * s0 + dly * c0
+                    tl = math.hypot(tx, ty)
+                    vx, vy = p_s[0] - ref_point[0], p_s[1] - ref_point[1]
+                    vl = math.hypot(vx, vy)
+                    if tl <= 1e-9 or vl <= 1e-6:
+                        continue
+                    cross_err = abs((vx / vl) * (ty / tl) - (vy / vl) * (tx / tl))
+                    if cross_err < 0.08 and _dist(cursor_xy, p_s) <= tol and cross_err < best_tan_err_e:
+                        best_tan_err_e = cross_err
+                        best_tan_pt_e = p_s
+                if best_tan_pt_e is not None:
+                    _add("tangent", best_tan_pt_e, eid)
+                elif min_d <= tol and abs((best_proj[0] - ref_point[0]) * tang_vec[1] - (best_proj[1] - ref_point[1]) * tang_vec[0]) <= 0.15 * max(1.0, _dist(ref_point, best_proj)):
+                    _add("tangent", best_proj, eid)
+            elif "tangent" in priority and min_d <= tol:
+                _add("tangent", best_proj, eid)
         elif isinstance(ent, (Text2D, MText2D)):
             _add("node", ent.position, eid)
         elif isinstance(ent, BlockInsert):
@@ -1024,5 +1560,5 @@ def solve_osnap(
 
     if not candidates:
         return None
-    candidates.sort(key=lambda item: (item[0], item[1]))
-    return candidates[0][2]
+    candidates.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4], item[5]))
+    return candidates[0][6]

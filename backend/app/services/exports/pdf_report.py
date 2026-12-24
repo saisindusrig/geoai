@@ -23,6 +23,16 @@ from reportlab.platypus import (
 )
 
 from app.core.disclaimer import DISCLAIMER
+from app.domain.user_preferences import UserLanguage
+from app.services.exports.bilingual_formatter import (
+    format_bilingual_section_header,
+    format_reportlab_markup,
+    primary_reportlab_font_for_language,
+    register_reportlab_bilingual_fonts,
+    translate_owner_summary_payload,
+    translate_phrase,
+    verify_font_glyph_coverage,
+)
 
 styles = getSampleStyleSheet()
 H1 = styles["Heading1"]
@@ -32,9 +42,27 @@ WARN = ParagraphStyle("warn", parent=BODY, textColor=colors.HexColor("#8a1f1f"),
 NOTE = ParagraphStyle("note", parent=BODY, textColor=colors.HexColor("#555555"), fontSize=9)
 
 
-def Paragraph(text, style):
+def _styles_for_language(language: UserLanguage) -> dict[str, ParagraphStyle]:
+    register_reportlab_bilingual_fonts()
+    if language == "en":
+        return {"H1": H1, "H2": H2, "BODY": BODY, "WARN": WARN, "NOTE": NOTE}
+    font_reg = primary_reportlab_font_for_language(language, bold=False)
+    font_bold = primary_reportlab_font_for_language(language, bold=True)
+    body = ParagraphStyle(f"body_{language}", parent=BODY, fontName=font_reg, leading=15)
+    return {
+        "H1": ParagraphStyle(f"h1_{language}", parent=H1, fontName=font_bold, leading=22),
+        "H2": ParagraphStyle(f"h2_{language}", parent=H2, fontName=font_bold, leading=18),
+        "BODY": body,
+        "WARN": ParagraphStyle(f"warn_{language}", parent=WARN, fontName=font_reg, leading=12),
+        "NOTE": ParagraphStyle(f"note_{language}", parent=NOTE, fontName=font_reg, leading=13),
+    }
+
+
+def Paragraph(text, style, *, language: UserLanguage = "en", bold: bool = False):
     """Report content is text, never executable ReportLab markup or URLs."""
-    return _MarkupParagraph(escape(str(text)), style)
+    if language == "en":
+        return _MarkupParagraph(escape(str(text)), style)
+    return _MarkupParagraph(format_reportlab_markup(str(text), language, bold=bold), style)
 
 
 def _bullets(items: list[str]) -> list:
@@ -132,7 +160,12 @@ def revision_report_snapshot(project_id, scenario_id, revision):
                 digest_format="sorted-json-utf8-v1", document=document)
 
 
-def build_revision_pdf(snapshot) -> bytes:
+def build_revision_pdf(
+    snapshot,
+    *,
+    language: UserLanguage = "en",
+    bilingual_headers: bool = True,
+) -> bytes:
     """Saved model record, deliberately not a backfilled engineering calculation."""
     snap = deepcopy(snapshot)
     document = snap["document"]
@@ -141,10 +174,34 @@ def build_revision_pdf(snapshot) -> bytes:
     raw = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     if hashlib.sha256(raw.encode("utf-8")).hexdigest() != snap["document_sha256"]:
         raise ValueError("REPORT_SNAPSHOT_DIGEST_MISMATCH")
+    lang_styles = _styles_for_language(language)
+    l_h1 = lang_styles["H1"]
+    l_h2 = lang_styles["H2"]
+    l_body = lang_styles["BODY"]
+    l_warn = lang_styles["WARN"]
+    l_note = lang_styles["NOTE"]
     buf = io.BytesIO()
     pdf = SimpleDocTemplate(buf, pagesize=A4, title=f"StruvoCivil Saved Model Revision {snap['revision_id']}")
-    story = [Paragraph("StruvoCivil — Exact Saved Model Revision", H1), Paragraph(
-        "LIMITED MODEL RECORD. Engineering calculations, design approval and certification are not included.", WARN)]
+    rev_title = (
+        format_bilingual_section_header(
+            "saved_revision_title",
+            "StruvoCivil — Exact Saved Model Revision",
+            language,
+            bilingual=bilingual_headers,
+        )
+        if language != "en"
+        else "StruvoCivil — Exact Saved Model Revision"
+    )
+    story = [
+        Paragraph(rev_title, l_h1, language=language, bold=True),
+        Paragraph(
+            translate_phrase("owner_signoff_notice", language)
+            if language != "en"
+            else "LIMITED MODEL RECORD. Engineering calculations, design approval and certification are not included.",
+            l_warn,
+            language=language,
+        ),
+    ]
     story.append(_kv_table([(key, str(snap[key])) for key in (
         "mode", "project_id", "scenario_id", "revision_id", "revision_number", "saved_at", "source", "document_sha256", "digest_format")]))
     story.extend([Paragraph("Snapshot scope and exclusions", H2), Paragraph(
@@ -168,7 +225,7 @@ def build_revision_pdf(snapshot) -> bytes:
             "id", "name", "category", "parent_id", "visible", "locked", "geometry", "transform", "material", "quantity", "metadata")], bounded=True))
         story.append(Spacer(1, .2 * cm))
     if not document["components"]:
-        story.append(Paragraph("Saved model contains no components.", NOTE))
+        story.append(Paragraph("Saved model contains no components.", l_note))
     story.append(Paragraph("Saved document provenance (unverified)", H2))
     story.append(Paragraph(json.dumps(document.get("metadata", {}), ensure_ascii=False, sort_keys=True), BODY))
     story.append(Paragraph("Engineering limitations", H2))
@@ -179,34 +236,66 @@ def build_revision_pdf(snapshot) -> bytes:
     return buf.getvalue()
 
 
-def build_pdf(project, analysis, scenario, estimate, validation: dict | None = None, *, report_context=None, engineering_audit: dict | None = None) -> bytes:
+def build_pdf(
+    project,
+    analysis,
+    scenario,
+    estimate,
+    validation: dict | None = None,
+    *,
+    report_context=None,
+    engineering_audit: dict | None = None,
+    language: UserLanguage = "en",
+    bilingual_headers: bool = True,
+) -> bytes:
+    lang_styles = _styles_for_language(language)
+    l_h2 = lang_styles["H2"]
+    l_body = lang_styles["BODY"]
+    l_warn = lang_styles["WARN"]
+
+    def _hdr(key: str, en_text: str):
+        label = (
+            format_bilingual_section_header(key, en_text, language, bilingual=bilingual_headers)
+            if language != "en"
+            else en_text
+        )
+        cov = verify_font_glyph_coverage(label, language, bold=True)
+        if not cov.passed:
+            label = en_text
+        return Paragraph(label, l_h2 if language != "en" else H2, language=language, bold=True)
+
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, title=f"StruvoCivil Preliminary Plan - {project.name}")
     design = (scenario.design_output_json or {}) if scenario else {}
     calc = design.get("calculated", {})
+    owner_tr = translate_owner_summary_payload(
+        summary_text=(design.get("summary") if scenario else None),
+        language=language,
+    )
     story = []
 
     # 1. Cover page
     story.append(Spacer(1, 5 * cm))
     story.append(Image(str(Path(__file__).parent / "assets" / "struvocivil-main-light.png"), width=7.6 * cm, height=5.2 * cm))
-    story.append(Paragraph(f"Preliminary Planning Report: {project.name}", H2))
-    story.append(Paragraph(f"Project type: {project.project_type.title()} | Units: {project.units}", BODY))
+    cover_title = f"{owner_tr['report_title']}: {project.name}"
+    story.append(Paragraph(cover_title, l_h2, language=language, bold=True))
+    story.append(Paragraph(f"Project type: {project.project_type.title()} | Units: {project.units} | Language: {language}", BODY))
     story.append(Paragraph(f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}", BODY))
     context = report_context or {"mode": "latest_saved", "project_id": project.id, "scenario_id": scenario.id if scenario else None}
     story.append(_kv_table([(key, str(value)) for key, value in context.items()]))
+    story.append(Paragraph(owner_tr["signoff_notice"], l_warn, language=language))
     story.append(Paragraph("LATEST SAVED PLANNING STATE — not an exact model-revision report. "
                            "Project-level analysis and estimates may have independent timestamps and are not verified as matching a model revision. Unsaved work is excluded.", WARN))
     story.append(Spacer(1, 2 * cm))
     story.append(Paragraph(DISCLAIMER, WARN))
     story.append(PageBreak())
 
-    # 2. Project summary
-    story.append(Paragraph("2. Project Summary", H2))
-    summary = design.get("summary") if scenario else None
-    story.append(Paragraph(
-        summary or "No design scenario generated yet. Open AI Design Studio to create a preliminary concept.",
-        BODY,
-    ))
+    # 2. Project summary (Owner-facing language + authoritative technical metrics)
+    story.append(_hdr("sec_project_summary", "2. Project Summary"))
+    summary_text = owner_tr["owner_summary"]
+    story.append(Paragraph(summary_text, l_body if language != "en" else BODY, language=language))
+    if language != "en":
+        story.append(Paragraph(owner_tr["signoff_notice"], l_warn, language=language))
     loc = project.location_name or (
         f"{project.center_lat}, {project.center_lng}" if project.center_lat is not None else "Not set"
     )
@@ -222,19 +311,19 @@ def build_pdf(project, analysis, scenario, estimate, validation: dict | None = N
     ]))
 
     # 3 & 4. Map / model placeholders
-    story.append(Paragraph("3. Location Map", H2))
+    story.append(_hdr("sec_location_map", "3. Location Map"))
     story.append(Paragraph(
         "Interactive map available in the application. Export GeoJSON for GIS workflows.",
         BODY,
     ))
-    story.append(Paragraph("4. 3D Model", H2))
+    story.append(_hdr("sec_3d_model", "4. 3D Model"))
     story.append(Paragraph(
         "Interactive 3D model available in the application when a design scenario has been generated.",
         BODY,
     ))
 
     # 5. Site analysis
-    story.append(Paragraph("5. Site Analysis & Terrain", H2))
+    story.append(_hdr("sec_site_analysis", "5. Site Analysis & Terrain"))
     if analysis is not None:
         story.append(_kv_table([
             ("Area", f"{analysis.area_sqm:,.0f} sqm" if analysis.area_sqm else "n/a"),
@@ -246,34 +335,34 @@ def build_pdf(project, analysis, scenario, estimate, validation: dict | None = N
         story.append(Paragraph("Site analysis not run. Run site analysis from the map or analysis page.", NOTE))
 
     # Validation / survey grade
-    story.append(Paragraph("5b. Survey Grade & Validation", H2))
+    story.append(_hdr("sec_survey_validation", "5b. Survey Grade & Validation"))
     story.extend(_validation_section(validation))
 
     design_review = design.get("design_review") if scenario else None
-    story.append(Paragraph("5c. Design Engineering Review", H2))
+    story.append(_hdr("sec_design_review", "5c. Design Engineering Review"))
     story.extend(_design_review_section(design_review))
 
     # 6. Assumptions
-    story.append(Paragraph("6. Input Assumptions", H2))
+    story.append(_hdr("sec_assumptions", "6. Input Assumptions"))
     story.extend(_bullets((scenario.assumptions_json if getattr(scenario, "assumptions_json", None) is not None else design.get("assumptions", [])) if scenario else []))
 
     # 7 & 8. Design concept + dimensions
-    story.append(Paragraph("7. Proposed Design Concept", H2))
+    story.append(_hdr("sec_concept", "7. Proposed Design Concept"))
     if scenario and design.get("layers"):
         story.extend(_bullets([f"{l['name']}: {l['description']}" for l in design.get("layers", [])]))
     else:
         story.append(Paragraph("Data not available. Generate a design scenario first.", NOTE))
 
-    story.append(Paragraph("8. Dimensions", H2))
+    story.append(_hdr("sec_dimensions", "8. Dimensions"))
     geom = design.get("geometry", {}) if scenario else {}
     if geom:
         story.append(_kv_table([(k, str(v)) for k, v in geom.items()]))
     else:
         story.append(Paragraph("Data not available.", NOTE))
 
-    # 8b. Structural Analysis & Code-Compliance Calculation Sheet (Auditable Dossier)
+    # 8b. Structural Analysis & Code-Compliance Calculation Sheet (Auditable Dossier — authoritative English)
     if engineering_audit:
-        story.append(Paragraph("8b. Structural Analysis & Code-Compliance Calculation Sheet", H2))
+        story.append(_hdr("sec_structural_dossier", "8b. Structural Analysis & Code-Compliance Calculation Sheet"))
         db_info = engineering_audit.get("designBasis") or {}
         if db_info:
             story.append(_kv_table([
@@ -317,7 +406,7 @@ def build_pdf(project, analysis, scenario, estimate, validation: dict | None = N
             story.append(Spacer(1, 0.3 * cm))
 
         # 8c. Detailed Schedules & 3D Quality Certificate (BBS, Steel Fabrication, Zero-Gap Audit)
-        story.append(Paragraph("8c. Fabrication Schedules & 3D Zero-Gap / Clash Certificate", H2))
+        story.append(_hdr("sec_schedules_cert", "8c. Fabrication Schedules & 3D Zero-Gap / Clash Certificate"))
         rc_aud = engineering_audit.get("rebarClearanceAudit") or {}
         st_aud = engineering_audit.get("steelConnectionAudit") or {}
         st_fab = engineering_audit.get("steelFabricationSchedule") or {}
@@ -336,13 +425,20 @@ def build_pdf(project, analysis, scenario, estimate, validation: dict | None = N
         story.append(Spacer(1, 0.3 * cm))
 
     # 9. BOQ
-    story.append(Paragraph("9. Quantity Estimate / BOQ", H2))
+    story.append(_hdr("sec_boq", "9. Quantity Estimate / BOQ"))
     line_items = (estimate.line_items_json or []) if estimate else []
+    unpriced_boq_count = 0
     if line_items:
         rows = [["Item", "Qty", "Unit", "Rate", "Amount"]]
         for li in line_items:
-            rows.append([li["item_name"], f"{li['quantity']:,}", li["unit"],
-                         f"{li['rate']:,}", f"{li['amount']:,.0f}"])
+            raw_rate = li.get("rate")
+            raw_amount = li.get("amount")
+            is_unpriced = raw_rate is None or raw_amount is None or li.get("pricing_status") == "unknown"
+            if is_unpriced:
+                unpriced_boq_count += 1
+            rate_str = "Unknown" if raw_rate is None else f"{raw_rate:,}"
+            amount_str = "Unknown" if raw_amount is None else f"{raw_amount:,.0f}"
+            rows.append([li["item_name"], f"{li['quantity']:,}", li["unit"], rate_str, amount_str])
         table = Table(rows, colWidths=[7 * cm, 2.5 * cm, 1.5 * cm, 2.5 * cm, 3 * cm])
         table.setStyle(TableStyle([
             ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
@@ -350,24 +446,38 @@ def build_pdf(project, analysis, scenario, estimate, validation: dict | None = N
             ("FONTSIZE", (0, 0), (-1, -1), 8),
         ]))
         story.append(table)
+        if unpriced_boq_count > 0:
+            story.append(Spacer(1, 0.2 * cm))
+            story.append(Paragraph(
+                f"Partial planning total: {unpriced_boq_count} BOQ item(s) have unknown rates and are excluded from priced subtotals.",
+                WARN,
+            ))
     else:
         story.append(Paragraph("Data not available. Generate a design scenario first.", NOTE))
 
     # 10. Cost estimate
-    story.append(Paragraph("10. Cost Estimate", H2))
+    story.append(_hdr("sec_cost", "10. Cost Estimate"))
     cost = calc.get("cost_summary", {})
     if cost:
-        story.append(_kv_table([
-            ("Low", f"{cost.get('total_low', 0):,.0f} {cost.get('currency', '')}"),
-            ("Medium", f"{cost.get('total_medium', 0):,.0f} {cost.get('currency', '')}"),
-            ("High", f"{cost.get('total_high', 0):,.0f} {cost.get('currency', '')}"),
+        is_partial = (
+            cost.get("total_status") == "PARTIAL_EXCLUSIONS"
+            or (cost.get("unpriced_item_count") or 0) > 0
+            or unpriced_boq_count > 0
+        )
+        cost_rows = [
+            ("Low" + (" (Partial)" if is_partial else ""), f"{cost.get('total_low', 0):,.0f} {cost.get('currency', '')}"),
+            ("Medium" + (" (Partial)" if is_partial else ""), f"{cost.get('total_medium', 0):,.0f} {cost.get('currency', '')}"),
+            ("High" + (" (Partial)" if is_partial else ""), f"{cost.get('total_high', 0):,.0f} {cost.get('currency', '')}"),
             ("Contingency", f"{cost.get('contingency_percent', 0)}%"),
-        ]))
+        ]
+        if is_partial:
+            cost_rows.append(("Total status", "Partial planning total (unpriced items excluded)"))
+        story.append(_kv_table(cost_rows))
     else:
         story.append(Paragraph("Data not available. Generate a design scenario first.", NOTE))
 
     # 11. Construction sequence / timeline
-    story.append(Paragraph("11. Construction Sequence & Timeline", H2))
+    story.append(_hdr("sec_timeline", "11. Construction Sequence & Timeline"))
     seq = design.get("construction_sequence", []) if scenario else []
     if seq:
         story.extend([Paragraph(f"{i+1}. {step}", BODY) for i, step in enumerate(seq)])
@@ -375,28 +485,32 @@ def build_pdf(project, analysis, scenario, estimate, validation: dict | None = N
         story.append(Paragraph("Data not available.", NOTE))
 
     # 12. Risks
-    story.append(Paragraph("12. Risk Checklist & Limitations", H2))
+    story.append(_hdr("sec_risks", "12. Risk Checklist & Limitations"))
     story.extend(_bullets(design.get("risks", []) if scenario else []))
 
     # 13. Required surveys/approvals
-    story.append(Paragraph("13. Required Surveys and Approvals", H2))
+    story.append(_hdr("sec_approvals", "13. Required Surveys and Approvals"))
     story.extend(_bullets(design.get("required_permissions", []) if scenario else []))
 
     # 14. Disclaimer
-    story.append(Paragraph("14. Engineering Disclaimer", H2))
+    story.append(_hdr("sec_disclaimer", "14. Engineering Disclaimer"))
     story.append(Paragraph(DISCLAIMER, WARN))
     story.append(Spacer(1, 0.5 * cm))
     story.append(Paragraph(
-        "This report is preliminary planning output only — not for construction approval, "
-        "tender, or legal submission without licensed professional review.",
-        WARN,
+        translate_phrase("preliminary_stamp", language),
+        l_warn if language != "en" else WARN,
+        language=language,
     ))
+
+    footer_font = primary_reportlab_font_for_language(language, bold=False) if language != "en" else "Helvetica"
+    footer_stamp = translate_phrase("preliminary_stamp", language)
 
     def _footer(canvas, doc_):
         canvas.saveState()
-        canvas.setFont("Helvetica", 6)
+        canvas.setFont(footer_font, 6)
         canvas.setFillColor(colors.HexColor("#8a1f1f"))
-        canvas.drawString(1.5 * cm, 0.8 * cm, "PRELIMINARY PLANNING OUTPUT ONLY - NOT FOR CONSTRUCTION")
+        canvas.drawString(1.5 * cm, 0.8 * cm, footer_stamp)
+        canvas.setFont("Helvetica", 6)
         canvas.drawRightString(A4[0] - 1.5 * cm, 0.8 * cm, f"Page {doc_.page}")
         canvas.restoreState()
 

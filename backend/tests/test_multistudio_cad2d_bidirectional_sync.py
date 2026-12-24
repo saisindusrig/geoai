@@ -742,3 +742,252 @@ def test_sync_3d_to_2d_reads_transform_and_scale_over_geometry(db_session):
     assert beam_ul["kind"] == "line"
     assert beam_ul["start"] == pytest.approx([10.0, 1.0], abs=1e-3)
     assert beam_ul["end"] == pytest.approx([10.0, 9.0], abs=1e-3)
+
+
+# ---------------------------------------------------------------------------
+# Wave 3: All 6 CADCraft Regressions Across All 4 Studios + 5-Node DAG + Saga
+# ---------------------------------------------------------------------------
+
+
+def test_wave3_all_6_cadcraft_regressions_and_multistudio_dag(db_session):
+    from types import SimpleNamespace
+    from app.db.models import ArtifactPublicationJob
+    from app.services.assistant.draft_service import AssistantDraftService
+    from app.services.assistant.site_tools import stage_dxf_three_way_merge_draft
+    from app.services.cad_kernel.bim_sync import build_synced_bim_document
+    from app.services.cad_kernel.dxf_codec import export_to_dxf, import_from_dxf
+    from app.services.cad_kernel.models import CadSheetSpec, Opening2D
+    from app.services.governance.dependency_graph import (
+        DRAFT_RECALC_DAG_EDGES,
+        StaleDraftVersionError,
+        propagate_draft_mutation,
+    )
+
+    proj, owner, struct_ed, mepf_ed, civil_ed, _reviewer = _seed_multistudio_project(db_session)
+    cad_svc = Cad2DService()
+    users_by_studio = {
+        "architecture": owner.id,
+        "structural": struct_ed.id,
+        "mepf": mepf_ed.id,
+        "civil": civil_ed.id,
+    }
+
+    # Regression 1 & 3: All 4 studios support wall/opening transform + topology BEFORE associativity
+    for studio, uid in users_by_studio.items():
+        initial_state = cad_svc.get_document(db_session, proj.id, uid, studio_id=studio)
+        created = cad_svc.apply_commands(
+            db_session,
+            proj.id,
+            uid,
+            commands=[
+                {"op": "add_wall", "entity_id": f"{studio}_w_s", "storey_index": 1, "start": [0.0, 0.0], "end": [6.0, 0.0], "thickness_m": 0.23, "height_m": 3.4},
+                {"op": "add_wall", "entity_id": f"{studio}_w_e", "storey_index": 1, "start": [6.0, 0.0], "end": [6.0, 4.0], "thickness_m": 0.23, "height_m": 3.4},
+                {"op": "add_wall", "entity_id": f"{studio}_w_n", "storey_index": 1, "start": [6.0, 4.0], "end": [0.0, 4.0], "thickness_m": 0.23, "height_m": 3.4},
+                {"op": "add_wall", "entity_id": f"{studio}_w_w", "storey_index": 1, "start": [0.0, 4.0], "end": [0.0, 0.0], "thickness_m": 0.23, "height_m": 3.4},
+                {"op": "add_opening", "entity_id": f"{studio}_d1", "host_wall_id": f"{studio}_w_s", "opening_kind": "door", "offset_m": 2.0, "width_m": 1.0, "height_m": 2.1, "tag": "D01"},
+                {"op": "add_opening", "entity_id": f"{studio}_win1", "host_wall_id": f"{studio}_w_e", "opening_kind": "window", "offset_m": 2.0, "width_m": 1.8, "height_m": 1.4, "tag": "W01"},
+                {"op": "add_dimension", "entity_id": f"{studio}_dim1", "p1": [0.0, 4.0], "p2": [6.0, 4.0], "associated_entity_ids": [f"{studio}_w_n"]},
+            ],
+            if_match=initial_state["cad_etag"],
+            studio_id=studio,
+            refresh_topology=True,
+            recompute_associativity=True,
+        )
+        doc_st = CadDocumentV1.model_validate(created["document"])
+        assert len(doc_st.rooms) >= 1
+
+        # Move north wall by +2m via move_entities -> topology AND associative dim must update in one command
+        moved = cad_svc.apply_commands(
+            db_session,
+            proj.id,
+            uid,
+            commands=[{"op": "move_entities", "entity_ids": [f"{studio}_w_n"], "dx": 0.0, "dy": 2.0}],
+            if_match=created["cad_etag"],
+            studio_id=studio,
+            refresh_topology=True,
+            recompute_associativity=True,
+        )
+        assert moved["journal_seq"] == created["journal_seq"] + 1
+
+    # Regression 2: BIM sync preserves storey_index, facade orientation, real door/window variants + tags
+    arch_doc = CadDocumentV1.model_validate(
+        cad_svc.get_document(db_session, proj.id, owner.id, studio_id="architecture")["document"]
+    )
+    bim_prev = cad_svc.preview_bim_sync(db_session, proj.id, owner.id, studio_id="architecture")
+    assert bim_prev["bim_qa_preview"]["passed"] is True
+    doc_3d, _tel = build_synced_bim_document(
+        project=proj,
+        scenario_id=None,
+        cad_doc=arch_doc,
+        head_rev=None,
+        collaborative_mode=False,
+        role="owner",
+    )
+    comps = doc_3d["components"]
+    door_c = next(c for c in comps if c["id"] == "arch-op-architecture_d1")
+    win_c = next(c for c in comps if c["id"] == "arch-op-architecture_win1")
+    door_spec = next(o for o in doc_3d["openings"] if o["opening_id"] == "architecture_d1")
+    win_spec = next(o for o in doc_3d["openings"] if o["opening_id"] == "architecture_win1")
+    assert door_c["catalog_id"] == "arch_door_assembly"
+    assert door_spec["variant_id"] == "DOOR-RES-1000X2100"
+    assert "DOOR-RES-1000X2100" in str(door_c)
+    assert door_c["metadata"]["storey_index"] == 1
+    assert door_c["metadata"]["tag"] == "D01"
+    assert door_spec["facade_cardinal"] == "S"
+    assert win_c["catalog_id"] == "arch_window_assembly"
+    assert win_spec["variant_id"] == "WIN-SLIDE-1800X1400"
+    assert "WIN-SLIDE-1800X1400" in str(win_c)
+    assert win_spec["facade_cardinal"] == "E"
+
+    # Regression 4: Minimum 5-node in-draft DAG recalculation + stale draft version guard
+    assert len(DRAFT_RECALC_DAG_EDGES) == 4
+    dag_res = propagate_draft_mutation(
+        draft_id="drft_chk_5node",
+        expected_draft_version=1,
+        state={"cad_doc": arch_doc, "db": db_session, "user_id": owner.id},
+    )
+    assert dag_res["recalculated_nodes"] == [
+        "arch_2d_walls_openings",
+        "arch_room_topology",
+        "mepf_clearance_check",
+        "boq_quantities",
+        "cost_estimate",
+    ]
+    assert dag_res["elapsed_ms"] < 1500.0
+    with pytest.raises(StaleDraftVersionError):
+        propagate_draft_mutation(
+            draft_id="drft_chk_5node",
+            expected_draft_version=1,
+            actual_draft_version=2,
+            state={"cad_doc": arch_doc},
+        )
+
+    # Regression 5 & 6: 3-way DXF merge draft -> resolve_conflict (no ModelRevision write) -> accept_draft stages DXF+PDF outbox jobs
+    incoming_doc = arch_doc.model_copy(deep=True)
+    incoming_doc.sheets = [CadSheetSpec(sheet_id="A-101", title="Plan", paper_size="A3", scale_label="1:100")]
+    for w in incoming_doc.walls:
+        if w.entity_id == "architecture_w_s":
+            w.end = (7.5, 0.0)
+    mine_doc = arch_doc.model_copy(deep=True)
+    for w in mine_doc.walls:
+        if w.entity_id == "architecture_w_s":
+            w.end = (6.5, 0.0)
+
+    revs_before = db_session.query(ModelRevision).filter(ModelRevision.project_id == proj.id).count()
+    staged = stage_dxf_three_way_merge_draft(
+        db_session,
+        owner=owner.id,
+        request=SimpleNamespace(project_id=proj.id, pre_conversation_id=None, draft_id=None, attachment_ids=[]),
+        project_id=proj.id,
+        base_doc=arch_doc,
+        current_doc=mine_doc,
+        incoming_dxf_or_doc=incoming_doc,
+        studio_id="architecture",
+    )
+    assert len(staged["conflicts"]) == 1
+    cid = staged["conflicts"][0]["conflictId"]
+    draft_svc = AssistantDraftService()
+    resolved = draft_svc.resolve_conflict(
+        db_session,
+        owner.id,
+        staged["draftId"],
+        cid,
+        "use_ai",
+        expected_draft_version=1,
+    )
+    assert resolved["draft"]["status"] == "ACTIVE"
+    assert resolved["staged2dSummary"]["recalculation_summary"]["recalculated_nodes"] == [
+        "arch_2d_walls_openings",
+        "arch_room_topology",
+        "mepf_clearance_check",
+        "boq_quantities",
+        "cost_estimate",
+    ]
+    # Zero ModelRevision writes during draft staging or conflict resolution
+    assert db_session.query(ModelRevision).filter(ModelRevision.project_id == proj.id).count() == revs_before
+
+    # Accept staged draft -> Phase A/B/C stages & publishes DXF + PDF ArtifactPublicationJob rows
+    receipt = draft_svc.accept_draft(
+        db_session,
+        owner.id,
+        staged["draftId"],
+        client_request_id="w3-merge-accept-1",
+        target="project_head",
+        expected_package_hash=staged["packageHash"],
+    )
+    assert receipt["publicationState"] == "PUBLISHED"
+    jobs = (
+        db_session.query(ArtifactPublicationJob)
+        .filter(ArtifactPublicationJob.receipt_id == receipt["receiptId"])
+        .all()
+    )
+    kinds = {j.artifact_kind for j in jobs}
+    assert {"dxf", "pdf"}.issubset(kinds)
+    assert all(j.status == "PUBLISHED" and j.expected_bytes > 0 for j in jobs)
+
+
+def test_wave3_array_entities_and_parse_command_line_walls_touched_all_studios(db_session):
+    """array_entities & parse_command_line mutating walls must trigger walls_touched=True across all 4 studios."""
+    proj, owner, struct_ed, mepf_ed, civil_ed, _reviewer = _seed_multistudio_project(db_session)
+    cad_svc = Cad2DService()
+    users_by_studio = {
+        "architecture": owner.id,
+        "structural": struct_ed.id,
+        "mepf": mepf_ed.id,
+        "civil": civil_ed.id,
+    }
+
+    for studio, uid in users_by_studio.items():
+        st0 = cad_svc.get_document(db_session, proj.id, uid, studio_id=studio)
+        r1 = cad_svc.apply_commands(
+            db_session,
+            proj.id,
+            uid,
+            commands=[
+                {"op": "add_wall", "entity_id": f"{studio}_arr_w_s", "start": [0.0, 0.0], "end": [5.0, 0.0], "thickness_m": 0.2},
+                {"op": "add_wall", "entity_id": f"{studio}_arr_w_e", "start": [5.0, 0.0], "end": [5.0, 4.0], "thickness_m": 0.2},
+                {"op": "add_wall", "entity_id": f"{studio}_arr_w_n", "start": [5.0, 4.0], "end": [0.0, 4.0], "thickness_m": 0.2},
+                {"op": "add_wall", "entity_id": f"{studio}_arr_w_w", "start": [0.0, 4.0], "end": [0.0, 0.0], "thickness_m": 0.2},
+            ],
+            if_match=st0["cad_etag"],
+            studio_id=studio,
+            refresh_topology=True,
+        )
+        doc_r1 = CadDocumentV1.model_validate(r1["document"])
+        assert len(doc_r1.rooms) == 1
+
+        # Rectangular array creates a 2nd closed bay adjacent at x=[10..15] -> walls_touched=True creates 2nd room!
+        r2 = cad_svc.apply_commands(
+            db_session,
+            proj.id,
+            uid,
+            commands=[
+                {
+                    "op": "array_entities",
+                    "entity_ids": [f"{studio}_arr_w_s", f"{studio}_arr_w_e", f"{studio}_arr_w_n", f"{studio}_arr_w_w"],
+                    "array_kind": "rectangular",
+                    "rows": 1,
+                    "cols": 2,
+                    "row_spacing_m": 0.0,
+                    "col_spacing_m": 10.0,
+                }
+            ],
+            if_match=r1["cad_etag"],
+            studio_id=studio,
+            refresh_topology=True,
+        )
+        doc_r2 = CadDocumentV1.model_validate(r2["document"])
+        assert len(doc_r2.rooms) == 2
+
+        # parse_command_line moving closing north wall away opens first room -> walls_touched=True leaves only 2nd room!
+        r3 = cad_svc.apply_commands(
+            db_session,
+            proj.id,
+            uid,
+            commands=[{"op": "parse_command_line", "command_line": f"M {studio}_arr_w_n 0,2.0"}],
+            if_match=r2["cad_etag"],
+            studio_id=studio,
+            refresh_topology=True,
+        )
+        doc_r3 = CadDocumentV1.model_validate(r3["document"])
+        assert len(doc_r3.rooms) == 1

@@ -11,6 +11,7 @@ export type ContingencyPct = 5 | 10 | 15;
 export type AssistantDetail = "concise" | "detailed";
 export type ConcreteGrade = "M20" | "M25" | "M30" | "M35";
 export type SteelGrade = "Fe415" | "Fe500" | "Fe550";
+export type UserLanguage = "en" | "hi" | "te" | "ta" | "kn" | "ml" | "mr" | "gu" | "bn" | "pa";
 export type PreferencesSyncState = "idle" | "saving" | "synced" | "local_only" | "error";
 
 export type UserPreferences = {
@@ -27,6 +28,9 @@ export type UserPreferences = {
   enableLocalWorkers: boolean;
   enableLocalAssetCache: boolean;
   assistantDetail: AssistantDetail;
+  language: UserLanguage;
+  showDualUnits: boolean;
+  bilingualDrawingLabels: boolean;
 };
 
 export type UserBillingProfile = {
@@ -114,6 +118,9 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   enableLocalWorkers: true,
   enableLocalAssetCache: true,
   assistantDetail: "concise",
+  language: "en",
+  showDualUnits: true,
+  bilingualDrawingLabels: false,
 };
 
 export const DEFAULT_BILLING_PROFILE: UserBillingProfile = {
@@ -141,8 +148,11 @@ function normalizeGraphicsQuality(value: unknown): GraphicsQuality {
   return "auto";
 }
 
+const VALID_LANGUAGES = new Set<UserLanguage>(["en", "hi", "te", "ta", "kn", "ml", "mr", "gu", "bn", "pa"]);
+
 export function normalizeUserPreferences(raw: Partial<UserPreferences> | null | undefined): UserPreferences {
   const src = raw && typeof raw === "object" ? raw : {};
+  const rawLang = typeof src.language === "string" ? (src.language as UserLanguage) : "en";
   return {
     units: src.units === "imperial" ? "imperial" : "metric",
     currency: src.currency === "USD" || src.currency === "EUR" || src.currency === "GBP" ? src.currency : "INR",
@@ -157,6 +167,9 @@ export function normalizeUserPreferences(raw: Partial<UserPreferences> | null | 
     enableLocalWorkers: typeof src.enableLocalWorkers === "boolean" ? src.enableLocalWorkers : true,
     enableLocalAssetCache: typeof src.enableLocalAssetCache === "boolean" ? src.enableLocalAssetCache : true,
     assistantDetail: src.assistantDetail === "detailed" ? "detailed" : "concise",
+    language: VALID_LANGUAGES.has(rawLang) ? rawLang : "en",
+    showDualUnits: typeof src.showDualUnits === "boolean" ? src.showDualUnits : true,
+    bilingualDrawingLabels: typeof src.bilingualDrawingLabels === "boolean" ? src.bilingualDrawingLabels : false,
   };
 }
 

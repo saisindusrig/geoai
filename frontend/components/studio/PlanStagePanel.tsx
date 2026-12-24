@@ -77,6 +77,12 @@ export default function PlanStagePanel({
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
   const drawnBoundary = useProjectStore((s) => s.drawnBoundary);
   const drawnAlignment = useProjectStore((s) => s.drawnAlignment);
+  const canonicalParamsByStudio = useProjectStore((s) => s.paramsByStudio);
+  const canonicalBrief = useProjectStore((s) => s.briefText);
+  const setStudioParamsBulk = useProjectStore((s) => s.setStudioParamsBulk);
+  const setBriefText = useProjectStore((s) => s.setBriefText);
+  const canonicalStudioParams = canonicalParamsByStudio[activeStudio] ?? {};
+  const effectiveBrief = brief !== "" ? brief : canonicalBrief;
 
   const studioDef = STUDIO_REGISTRY[activeStudio];
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -184,9 +190,13 @@ export default function PlanStagePanel({
         </span>
         <textarea
           rows={3}
-          value={brief}
+          value={effectiveBrief}
           disabled={!canEdit}
-          onChange={(e) => onChangeBrief(e.target.value)}
+          onChange={(e) => {
+            const next = e.target.value;
+            setBriefText(next);
+            onChangeBrief(next);
+          }}
           placeholder={`Describe your ${studioDef.label.toLowerCase()} goals in plain English…`}
           className="w-full resize-none rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 text-xs text-[#0F172A] outline-none transition focus:border-[#0F766E] focus:bg-white dark:focus:bg-[#1E2024] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#F1F2F4] dark:focus:border-white"
         />
@@ -312,7 +322,7 @@ export default function PlanStagePanel({
         <p className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">Key Choices (Smart Defaults)</p>
         <div className="space-y-2.5">
           {studioDef.plainEnglishParameters.map((param) => {
-            const val = plainValues[param.key] ?? param.defaultValue;
+            const val = canonicalStudioParams[param.key] ?? plainValues[param.key] ?? param.defaultValue;
             return (
               <label key={param.key} className="block space-y-1">
                 <span className="flex items-center justify-between text-[11px] font-medium text-[#475569] dark:text-[#B8C0CC]">
@@ -328,9 +338,14 @@ export default function PlanStagePanel({
                       const opt = param.options?.find(
                         (o) => String(o.value) === e.target.value,
                       );
+                      const nextVal = opt?.value ?? e.target.value;
+                      setStudioParamsBulk(activeStudio, {
+                        [param.key]: nextVal,
+                        ...(opt?.solverPatch ?? {}),
+                      });
                       onChangePlainParam(
                         param.key,
-                        opt?.value ?? e.target.value,
+                        nextVal,
                         opt?.solverPatch,
                       );
                     }}
@@ -347,7 +362,10 @@ export default function PlanStagePanel({
                     type="checkbox"
                     disabled={!canEdit}
                     checked={Boolean(val)}
-                    onChange={(e) => onChangePlainParam(param.key, e.target.checked)}
+                    onChange={(e) => {
+                      setStudioParamsBulk(activeStudio, { [param.key]: e.target.checked });
+                      onChangePlainParam(param.key, e.target.checked);
+                    }}
                     className="size-4 cursor-pointer accent-[#0F766E] dark:accent-white"
                   />
                 ) : (
@@ -362,6 +380,7 @@ export default function PlanStagePanel({
                     onChange={(e) => {
                       const num = Number(e.target.value);
                       const safe = Number.isFinite(num) ? num : Number(param.defaultValue);
+                      setStudioParamsBulk(activeStudio, { [param.key]: safe });
                       onChangePlainParam(param.key, safe, { [param.key]: safe });
                     }}
                     className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-xs tabular-nums text-[#0F172A] outline-none transition focus:border-[#0F766E] focus:bg-white dark:focus:bg-[#1E2024] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#F1F2F4] dark:focus:border-white"

@@ -366,6 +366,13 @@ def classify_ifc_entity(
                 if "pavement" in cat or "asphalt" in cat or "ballast" in cat or "wearing" in cat:
                     return "IFCCOURSE"
             if ifc_raw.startswith("IFC") and len(ifc_raw) > 3:
+                if schema == "IFC4X3":
+                    ifc_raw = {
+                        "IFCWALLSTANDARDCASE": "IFCWALL",
+                        "IFCSLABSTANDARDCASE": "IFCSLAB",
+                        "IFCBEAMSTANDARDCASE": "IFCBEAM",
+                        "IFCCOLUMNSTANDARDCASE": "IFCCOLUMN",
+                    }.get(ifc_raw, ifc_raw)
                 return ifc_raw
 
     if schema == "IFC4X3":
@@ -430,17 +437,193 @@ def classify_ifc_entity(
             return "IFCSTAIR"
         if "ramp" in cat:
             return "IFCRAMP"
+        if "shell" in cat or "dome" in cat or "canopy" in cat:
+            return "IFCROOF"
         return "IFCSLAB"
     if "railing" in cat or "barrier" in cat:
         return "IFCRAILING"
     if "curtain" in cat or "glaz" in cat or "cladding" in cat or "facade" in cat:
         return "IFCCURTAINWALL"
-    if "roof" in cat:
+    if "roof" in cat or "shell" in cat or "dome" in cat or "canopy" in cat:
         return "IFCROOF"
+    if "wall" in cat or "masonry" in cat or "partition" in cat:
+        return "IFCWALL"
     return "IFCCOVERING"
 
 
-def build_universal_pset_dict(c: dict[str, Any]) -> dict[str, Any]:
+def canonical_material_family(comp: dict[str, Any]) -> str:
+    """Return canonical lowercase MaterialFamily for IDS v2."""
+    u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_mat = u.get("material") if isinstance(u.get("material"), dict) else {}
+    mat = comp.get("material") if isinstance(comp.get("material"), dict) else {}
+    raw = str(
+        comp.get("material_family")
+        or u_mat.get("family")
+        or mat.get("family")
+        or mat.get("name")
+        or ""
+    ).strip().lower()
+    if raw in ("steel", "rebar", "structural_steel") or "steel" in raw or "rebar" in raw or "iron" in raw:
+        return "steel"
+    if raw in ("concrete", "rcc", "pcc") or "concrete" in raw or "cement" in raw or "grout" in raw:
+        return "concrete"
+    if raw in ("timber", "wood", "glulam", "clt") or "timber" in raw or "glulam" in raw or "clt" in raw or "wood" in raw:
+        return "timber"
+    if raw in ("aluminum", "aluminium") or "alum" in raw:
+        return "aluminum"
+    if "composite" in raw:
+        return "composite"
+    if raw in ("masonry", "brick", "aac", "block") or "masonry" in raw or "brick" in raw:
+        return "masonry"
+    if raw in ("earth", "earthwork", "soil", "clay", "sand", "rock", "gravel", "subgrade") or "soil" in raw or "earth" in raw:
+        return "earth"
+    return "other"
+
+
+def canonical_discipline(
+    comp: dict[str, Any],
+    document: dict[str, Any] | None = None,
+) -> str:
+    """Return canonical lowercase Discipline for IDS v2."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_bim = u.get("bim") if isinstance(u.get("bim"), dict) else {}
+    u_bim_props = u_bim.get("properties") if isinstance(u_bim.get("properties"), dict) else {}
+    u_geom = u.get("geometry") if isinstance(u.get("geometry"), dict) else {}
+    u_eng = u.get("engineering") if isinstance(u.get("engineering"), dict) else {}
+    cat = str(comp.get("category") or comp.get("layer") or "").strip().lower()
+    cid = str(comp.get("catalog_id") or (comp.get("identity") or {}).get("catalog_id") or (u.get("identity") or {}).get("catalog_id") or "").strip().lower()
+    mat_fam = canonical_material_family(comp)
+    raw = str(
+        u_bim_props.get("Discipline")
+        or comp.get("discipline")
+        or meta.get("discipline")
+        or u_eng.get("discipline")
+        or ""
+    ).strip().lower()
+
+    if raw in ("structural_steel", "structural_rcc", "mepf", "civil_alignment", "timber", "architecture", "geotech"):
+        return raw
+    if raw in ("mep", "hvac", "electrical", "plumbing", "fire"):
+        return "mepf"
+    if raw in ("arch", "architectural"):
+        return "architecture"
+    if raw in ("geo", "geotechnical"):
+        return "geotech"
+    if raw in ("civil", "alignment", "highway", "road", "rail", "railway", "transport"):
+        return "civil_alignment"
+    if raw in ("timber", "glulam", "clt"):
+        return "timber"
+    if raw in ("steel", "is800", "aisc", "ec3"):
+        return "structural_steel"
+    if raw in ("rcc", "concrete"):
+        return "structural_rcc"
+
+    hay = f"{cat} {cid}"
+    if mat_fam == "timber" or any(k in hay for k in ("timber", "glulam", "clt")):
+        return "timber"
+    if u_geom.get("service_discipline") or any(k in hay for k in ("mep", "hvac", "duct", "pipe", "cable", "sprinkler", "ahu", "chiller", "electrical", "plumbing")):
+        return "mepf"
+    if u_geom.get("chainage_start_m") is not None or any(k in hay for k in ("alignment", "road", "highway", "rail", "pavement", "asphalt", "ballast", "sleeper", "runway", "culvert")):
+        return "civil_alignment"
+    if mat_fam == "earth" or any(k in hay for k in ("borehole", "stratum", "subgrade", "slope", "soil")):
+        return "geotech"
+    if (
+        (
+            mat_fam == "steel"
+            or is_steel_is800_component(comp, document)
+            or any(k in hay for k in ("steel", "ismb", "ismc", "i_section", "purlin", "girt", "truss", "base_plate", "gusset"))
+        )
+        and "rebar" not in hay
+        and "tendon" not in hay
+        and "rcc" not in hay
+        and mat_fam != "concrete"
+    ):
+        return "structural_steel"
+    if mat_fam == "concrete" or "rebar" in hay or "tendon" in hay or any(k in hay for k in ("footing", "pile", "pier", "slab", "column", "beam", "girder", "foundation", "raft")):
+        return "structural_rcc"
+    if any(k in hay for k in ("wall", "door", "window", "curtain", "roof", "stair", "ramp", "railing", "covering", "arch", "masonry")):
+        return "architecture"
+    return "structural_rcc"
+
+
+def _resolve_component_ur(comp: dict[str, Any]) -> float:
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_bim = u.get("bim") if isinstance(u.get("bim"), dict) else {}
+    u_bim_props = u_bim.get("properties") if isinstance(u_bim.get("properties"), dict) else {}
+    mtb = meta.get("math_to_bim") if isinstance(meta.get("math_to_bim"), dict) else {}
+    for cand in (
+        u_bim_props.get("CodeUtilizationRatio"),
+        mtb.get("UR_max"),
+        meta.get("utilization_ratio"),
+        meta.get("UR_max"),
+        meta.get("utilization"),
+    ):
+        if cand is not None and not isinstance(cand, bool):
+            try:
+                val = float(cand)
+                if math.isfinite(val) and val >= 0.0:
+                    return round(val, 4)
+            except (TypeError, ValueError):
+                pass
+    return 0.0
+
+
+def build_universal_pset_v2_fields(
+    comp: dict[str, Any],
+    document: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build required Pset_StruvoCivil_UniversalComponent v2 properties (always non-empty)."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    doc_meta = (document or {}).get("metadata") if isinstance((document or {}).get("metadata"), dict) else {}
+    gov = doc_meta.get("governance") if isinstance(doc_meta.get("governance"), dict) else {}
+    u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_id = u.get("identity") if isinstance(u.get("identity"), dict) else {}
+    u_bim = u.get("bim") if isinstance(u.get("bim"), dict) else {}
+    u_eng = u.get("engineering") if isinstance(u.get("engineering"), dict) else {}
+    ident = comp.get("identity") if isinstance(comp.get("identity"), dict) else {}
+
+    comp_id = str(comp.get("id") or u_id.get("component_id") or comp.get("name") or "comp-1").strip() or "comp-1"
+    cat_id = str(
+        comp.get("catalog_id")
+        or ident.get("catalog_id")
+        or u_id.get("catalog_id")
+        or meta.get("catalog_id")
+        or comp.get("category")
+        or "custom.component"
+    ).strip() or "custom.component"
+    if cat_id.upper() in ("TBD", "N/A", "NA", "UNKNOWN", "TODO", "NONE", "NULL"):
+        cat_id = "custom.component"
+
+    req_lod_raw = u_bim.get("requested_lod") or meta.get("requested_lod") or 300
+    ach_lod_raw = u_bim.get("achieved_lod") or meta.get("achieved_lod") or 200
+    req_lod = max(100, min(500, int(req_lod_raw)))
+    ach_lod = max(100, min(500, int(ach_lod_raw)))
+
+    design_status = str(
+        meta.get("readiness_state")
+        or gov.get("readiness_state")
+        or doc_meta.get("readiness_state")
+        or u_eng.get("engineering_status")
+        or "PRELIMINARY"
+    ).strip() or "PRELIMINARY"
+    if design_status.upper() in ("TBD", "N/A", "NA", "UNKNOWN", "TODO", "NONE", "NULL"):
+        design_status = "PRELIMINARY"
+
+    return {
+        "ComponentId": comp_id,
+        "Discipline": canonical_discipline(comp, document),
+        "CatalogId": cat_id,
+        "MaterialFamily": canonical_material_family(comp),
+        "RequestedLOD": req_lod,
+        "AchievedLOD": ach_lod,
+        "DesignStatus": design_status,
+        "CodeUtilizationRatio": _resolve_component_ur(comp),
+    }
+
+
+def build_universal_pset_dict(c: dict[str, Any], document: dict[str, Any] | None = None) -> dict[str, Any]:
     """Build Pset_StruvoCivil_UniversalComponent property map shared across IFC4 & IFC4X3 exporters."""
     u = c.get("universal") or {}
     bim = u.get("bim") or {}
@@ -456,13 +639,18 @@ def build_universal_pset_dict(c: dict[str, Any]) -> dict[str, Any]:
             if isinstance(value, (str, int, float, bool)):
                 props["".join(word.capitalize() for word in key.split("_"))] = value
 
+    v2_fields = build_universal_pset_v2_fields(c, document)
     props.update(
-        ComponentId=c.get("id"),
-        CatalogId=u_id.get("catalog_id"),
+        ComponentId=v2_fields["ComponentId"],
+        Discipline=v2_fields["Discipline"],
+        CatalogId=v2_fields["CatalogId"],
+        MaterialFamily=v2_fields["MaterialFamily"],
         Family=u_id.get("family"),
         Variant=u_id.get("variant"),
-        RequestedLOD=bim.get("requested_lod"),
-        AchievedLOD=bim.get("achieved_lod"),
+        RequestedLOD=v2_fields["RequestedLOD"],
+        AchievedLOD=v2_fields["AchievedLOD"],
+        DesignStatus=v2_fields["DesignStatus"],
+        CodeUtilizationRatio=v2_fields["CodeUtilizationRatio"],
         CatalogEntity=str(bim.get("ifc_entity") or "").upper(),
         GeometryVersion=cad.get("version") or "universal-param/1",
         DimensionSource=cad.get("source") or geom.get("dimension_source"),
@@ -781,13 +969,38 @@ def build_struvo_is800_pset_dict(
             json.dumps(hash_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
 
+    design_code = str(
+        meta.get("design_code")
+        or doc_meta.get("design_code")
+        or "IS 800:2007"
+    ).strip() or "IS 800:2007"
+    sec_profile = str(
+        meta.get("section_name")
+        or meta.get("section_label")
+        or meta.get("steel_profile")
+        or ((u.get("geometry") or {}).get("profile"))
+        or comp.get("category")
+        or "STEEL_SECTION"
+    ).strip() or "STEEL_SECTION"
+    slenderness_raw = meta.get("slenderness_ratio") or ((u.get("geometry") or {}).get("slenderness_ratio")) or 0.0
+    try:
+        slenderness = max(0.0, float(slenderness_raw))
+    except (TypeError, ValueError):
+        slenderness = 0.0
+    fab_status = str(meta.get("fabrication_status") or ("READY" if readiness_state in ("DETAILED", "COMPUTATIONALLY_VERIFIED", "PROFESSIONALLY_APPROVED") else "PRELIMINARY")).strip() or "PRELIMINARY"
+
     props: dict[str, Any] = {
+        "DesignCode": design_code,
         "CatalogEdition": catalog_edition,
         "SteelGrade": steel_grade,
         "SubGrade": sub_grade,
         "ZQualityGrade": z_quality_grade,
+        "SectionProfile": sec_profile,
         "GoverningLimitState": gov_limit_state,
         "UtilizationRatio": round(utilization_ratio, 4),
+        "CodeUtilizationRatio": round(utilization_ratio, 4),
+        "SlendernessRatio": round(slenderness, 2),
+        "FabricationStatus": fab_status,
         "ReadinessState": readiness_state,
         "AuditHash": raw_hash,
     }
@@ -814,3 +1027,151 @@ def build_struvo_is800_pset_dict(
         props["GammaMw"] = 1.25 if wtype == "SHOP_WELD" else 1.50
 
     return props
+
+
+def build_struvo_rcc_pset_dict(
+    comp: dict[str, Any],
+    document: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build Pset_StruvoRCC property map for structural_rcc components."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    doc_meta = (document or {}).get("metadata") or {}
+    u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_mat = u.get("material") if isinstance(u.get("material"), dict) else {}
+    u_geom = u.get("geometry") if isinstance(u.get("geometry"), dict) else {}
+    rmodel = meta.get("reinforcement_model") if isinstance(meta.get("reinforcement_model"), dict) else {}
+
+    design_code = str(meta.get("design_code") or doc_meta.get("design_code") or "IS 456:2000").strip() or "IS 456:2000"
+    concrete_grade = str(meta.get("concrete_grade") or u_mat.get("grade") or doc_meta.get("concrete_grade") or "M30").strip() or "M30"
+    rebar_grade = str(meta.get("rebar_grade") or rmodel.get("rebar_grade") or "Fe500D").strip() or "Fe500D"
+    cover_mm_raw = meta.get("cover_mm")
+    if cover_mm_raw is None and u_geom.get("cover_m") is not None:
+        cover_mm_raw = float(u_geom["cover_m"]) * 1000.0
+    if cover_mm_raw is None and meta.get("cover_m") is not None:
+        cover_mm_raw = float(meta["cover_m"]) * 1000.0
+    try:
+        clear_cover_mm = max(0.0, float(cover_mm_raw if cover_mm_raw is not None else 40.0))
+    except (TypeError, ValueError):
+        clear_cover_mm = 40.0
+    try:
+        rebar_ratio = max(0.0, float(meta.get("rebar_ratio") if meta.get("rebar_ratio") is not None else 0.012))
+    except (TypeError, ValueError):
+        rebar_ratio = 0.012
+
+    return {
+        "DesignCode": design_code,
+        "ConcreteGrade": concrete_grade,
+        "RebarGrade": rebar_grade,
+        "ClearCoverMm": round(clear_cover_mm, 2),
+        "RebarRatio": round(rebar_ratio, 5),
+        "CodeUtilizationRatio": _resolve_component_ur(comp),
+    }
+
+
+def build_struvo_mepf_pset_dict(
+    comp: dict[str, Any],
+    document: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build Pset_StruvoMEPF property map for mepf components."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    doc_meta = (document or {}).get("metadata") or {}
+    u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_geom = u.get("geometry") if isinstance(u.get("geometry"), dict) else {}
+
+    design_code = str(meta.get("design_code") or doc_meta.get("design_code") or "ASHRAE / NFPA / IEC").strip() or "ASHRAE / NFPA / IEC"
+    mepf_sys = str(
+        u_geom.get("service_discipline")
+        or u_geom.get("system_id")
+        or meta.get("system_id")
+        or comp.get("category")
+        or "HVAC"
+    ).strip() or "HVAC"
+    try:
+        flow_or_load = max(0.0, float(u_geom.get("flow_rate") or meta.get("flow_rate") or meta.get("load_kw") or 0.0))
+    except (TypeError, ValueError):
+        flow_or_load = 0.0
+    try:
+        vel_or_drop = max(0.0, float(u_geom.get("velocity_ms") or u_geom.get("voltage_drop_pct") or meta.get("velocity_ms") or 0.0))
+    except (TypeError, ValueError):
+        vel_or_drop = 0.0
+    try:
+        clearance_mm = max(0.0, float(meta.get("clearance_mm") if meta.get("clearance_mm") is not None else 50.0))
+    except (TypeError, ValueError):
+        clearance_mm = 50.0
+
+    return {
+        "DesignCode": design_code,
+        "MepfSystem": mepf_sys,
+        "FlowRateOrLoad": round(flow_or_load, 4),
+        "VelocityOrDrop": round(vel_or_drop, 4),
+        "ClearanceMm": round(clearance_mm, 2),
+        "CodeUtilizationRatio": _resolve_component_ur(comp),
+    }
+
+
+def build_struvo_civil_alignment_pset_dict(
+    comp: dict[str, Any],
+    document: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build Pset_StruvoCivilAlignment property map for civil_alignment components."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    doc_meta = (document or {}).get("metadata") or {}
+    align_meta = doc_meta.get("alignment_spec") if isinstance(doc_meta.get("alignment_spec"), dict) else {}
+    u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_geom = u.get("geometry") if isinstance(u.get("geometry"), dict) else {}
+
+    design_code = str(meta.get("design_code") or doc_meta.get("design_code") or "IRC 73 / AASHTO GDHS").strip() or "IRC 73 / AASHTO GDHS"
+    try:
+        ch_start = float(u_geom.get("chainage_start_m") if u_geom.get("chainage_start_m") is not None else (meta.get("chainage_start_m") or 0.0))
+    except (TypeError, ValueError):
+        ch_start = 0.0
+    try:
+        ch_end = float(u_geom.get("chainage_end_m") if u_geom.get("chainage_end_m") is not None else (meta.get("chainage_end_m") or 100.0))
+    except (TypeError, ValueError):
+        ch_end = 100.0
+    try:
+        speed = max(0.0, float(meta.get("design_speed_kmh") or align_meta.get("design_speed_kmh") or 80.0))
+    except (TypeError, ValueError):
+        speed = 80.0
+    try:
+        super_pct = float(u_geom.get("superelevation_pct") if u_geom.get("superelevation_pct") is not None else (meta.get("superelevation_pct") or 2.5))
+    except (TypeError, ValueError):
+        super_pct = 2.5
+
+    return {
+        "DesignCode": design_code,
+        "ChainageStartM": round(ch_start, 3),
+        "ChainageEndM": round(ch_end, 3),
+        "DesignSpeedKmh": round(speed, 2),
+        "SuperelevationPct": round(super_pct, 3),
+        "CodeUtilizationRatio": _resolve_component_ur(comp),
+    }
+
+
+def build_struvo_timber_pset_dict(
+    comp: dict[str, Any],
+    document: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build Pset_StruvoTimber property map for timber components."""
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    doc_meta = (document or {}).get("metadata") or {}
+    u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_mat = u.get("material") if isinstance(u.get("material"), dict) else {}
+
+    design_code = str(meta.get("design_code") or doc_meta.get("design_code") or "EN 1995-1-1 / IS 883").strip() or "EN 1995-1-1 / IS 883"
+    timber_grade = str(meta.get("timber_grade") or u_mat.get("grade") or "GL24h").strip() or "GL24h"
+    service_class = str(meta.get("service_class") or "SC1").strip() or "SC1"
+    try:
+        moisture = max(0.0, float(meta.get("moisture_pct") if meta.get("moisture_pct") is not None else 12.0))
+    except (TypeError, ValueError):
+        moisture = 12.0
+    load_dur = str(meta.get("load_duration_class") or "medium_term").strip() or "medium_term"
+
+    return {
+        "DesignCode": design_code,
+        "TimberGrade": timber_grade,
+        "ServiceClass": service_class,
+        "MoisturePct": round(moisture, 2),
+        "LoadDurationClass": load_dur,
+        "CodeUtilizationRatio": _resolve_component_ur(comp),
+    }

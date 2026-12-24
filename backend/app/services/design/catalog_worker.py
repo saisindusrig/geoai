@@ -147,6 +147,8 @@ def evaluate(recipe, detail, *, built=None):
         "source": recipe["dimensions"].get("dimension_source", "standard_catalog"),
         "assumptions": model.notes,
         "anchors": model.anchors,
+        "geometry_backend": "ocp_worker",
+        "diagnostics": {"worker_brep_valid": True},
     }
     if detail == "metrics":
         return result

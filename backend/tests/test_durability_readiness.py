@@ -91,27 +91,60 @@ def test_synthetic_sqlite_backup_restore_preserves_ids_hashes_relationships_and_
     assert hashlib.sha256(artifact.read_bytes()).hexdigest()!=proof
 
 
-def test_assistant_spending_transactions_across_connections_survive_restart(tmp_path,monkeypatch):
-    from app.services.assistant import site_store
-    from app.core.config import settings
+def test_assistant_spending_transactions_across_connections_survive_restart(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
     from fastapi import HTTPException
-    monkeypatch.setattr(settings,'ASSISTANT_HISTORY_DB',str(tmp_path/'synthetic-ledger.db'))
-    monkeypatch.setattr(settings,'ASSISTANT_BUDGET_USD',1.)
-    monkeypatch.setattr(settings,'ASSISTANT_DAILY_TOKENS',100000)
-    monkeypatch.setattr(settings,'ASSISTANT_DAILY_REQUESTS',100)
-    def reserve(owner):
-        try:
-            task={'id':str(owner),'request':{'owner':owner},'status':'RUNNING'}
-            site_store.reserve(owner,owner,str(owner),'mock',.6,10,task)
-            return True
-        except HTTPException:return False
-    with ThreadPoolExecutor(max_workers=2) as workers:outcomes=list(workers.map(reserve,[1,2]))
-    assert sorted(outcomes)==[False,True]
-    assert site_store.snapshot(1)['accounted_usd']==.6
-    with site_store.connection() as db:db.execute('UPDATE tasks SET started=0')
-    # Reopened ledger marks the interrupted lease, retaining its full reservation.
-    assert site_store.snapshot(2)['accounted_usd']==.6
-    with site_store.connection() as db:assert db.execute('SELECT status FROM tasks').fetchone()[0]=='INTERRUPTED'
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.core.config import settings
+    from app.db.models import AssistantSpendReservation, Base, User
+    from app.services.ai import billing as ai_billing
+
+    monkeypatch.setattr(settings, 'ASSISTANT_BUDGET_USD', 1.0)
+    monkeypatch.setattr(settings, 'ASSISTANT_DAILY_TOKENS', 100000)
+    monkeypatch.setattr(settings, 'ASSISTANT_DAILY_REQUESTS', 100)
+
+    db_path = tmp_path / 'synthetic-billing.sqlite'
+    engine = create_engine(f'sqlite:///{db_path.as_posix()}', connect_args={'check_same_thread': False, 'timeout': 20})
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    with Session() as s:
+        s.add_all([User(id=1, name='U1', email='u1_dur@test'), User(id=2, name='U2', email='u2_dur@test')])
+        s.commit()
+
+    def reserve_for(uid: int, suffix: str = 'a') -> bool:
+        with Session() as s:
+            try:
+                ai_billing.reserve_spend(
+                    s,
+                    uid,
+                    request_id=f'dur-{uid}-{suffix}',
+                    round_index=0,
+                    model='mock',
+                    reserved_usd=0.6,
+                    reserved_tokens=10,
+                    new_turn=True,
+                )
+                return True
+            except HTTPException:
+                return False
+
+    assert reserve_for(1, 'a') is True
+    assert reserve_for(1, 'b') is False  # same user cannot exceed concurrency/budget limit
+    assert reserve_for(2, 'a') is False  # global budget cap (0.6 + 0.6 > 1.0) enforced across users
+
+    with Session() as s:
+        assert ai_billing.spend_snapshot(s, 1)['accounted_usd'] == pytest.approx(0.6)
+        row = s.query(AssistantSpendReservation).filter_by(user_id=1, request_id='dur-1-a').one()
+        row.created_at = datetime.now(timezone.utc) - timedelta(seconds=600)
+        s.commit()
+
+    # Fresh connection reaps stale RESERVED >300s to INTERRUPTED while retaining full reservation
+    with Session() as s2:
+        snap = ai_billing.spend_snapshot(s2, 2)
+        assert snap['accounted_usd'] == pytest.approx(0.6)
+        row2 = s2.query(AssistantSpendReservation).filter_by(user_id=1, request_id='dur-1-a').one()
+        assert row2.status == 'INTERRUPTED'
 
 @pytest.mark.parametrize('status',['AUTHORIZED','SOLVER_FAILED'])
 def test_real_engineering_route_never_reexecutes_uncertain_attempt(db_session,monkeypatch,status):

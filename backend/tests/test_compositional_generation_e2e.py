@@ -533,3 +533,203 @@ def test_assistant_tools_and_api_share_unified_persistence_pipeline(generation_s
         rev_master = db.get(ModelRevision, master_out["revisionId"])
         assert rev_master is not None
         assert _geom_signature(rev_master.document_json)[0] != _geom_signature(rev1.document_json)[0]
+
+
+def test_mega_project_zone_transforms_fixed_origin_cache_and_saved_result_fencing():
+    from fastapi import HTTPException
+    from app.domain.universal_component import UniversalComponentProperties
+    from app.services.design.generation_cache import scenario_input_hash
+    from app.services.design.mega_project_composer import (
+        MegaProjectSpec,
+        MegaProjectZoneSpec,
+        _transform_and_namespace_zone,
+        compile_mega_project,
+    )
+    from app.services.design.saved_result_view import project_records, saved_result_report_response
+
+    # 1. All 6 missed transform fields + zero placement.parent_id drift
+    raw_comps = [
+        {
+            "id": "main_col",
+            "name": "Main Column",
+            "category": "columns",
+            "geometry": {"kind": "cylinder", "start": [0.0, 0.0, 0.0], "end": [0.0, 0.0, 4.0], "radius_m": 0.25},
+            "transform": {"position": [1.0, 0.0, 0.0], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+            "metadata": {
+                "connected_element_ids": ["tie_beam"],
+                "assembly_id": "asm-1",
+                "assembly_parent": "tie_beam",
+                "assembly_spec": {"assembly_id": "asm-1", "origin_m": [1.0, 0.0, 0.0], "rotation_deg": [0.0, 0.0, 0.0], "host_component_id": "tie_beam"},
+                "centerline_m": [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+                "alignment_spec": {"pis_xy_m": [[0.0, 0.0], [5.0, 0.0]]},
+            },
+            "universal": {
+                "identity": {"component_id": "main_col", "catalog_id": "str_rcc_column", "family": "rcc", "variant": "RCC-COL-400X400"},
+                "geometry": {"profile": "rcc_column", "ports": [{"id": "p1", "position_m": [1.0, 0.0, 0.0], "normal_local": [1.0, 0.0, 0.0]}]},
+                "placement": {"position_m": [1.0, 0.0, 0.0], "rotation_deg": [0.0, 0.0, 0.0], "local_axes": {"x": [1.0, 0.0, 0.0], "y": [0.0, 1.0, 0.0], "z": [0.0, 0.0, 1.0]}},
+                "connections": {"constraints": [{"constraint_type": "host_face", "target_component_id": "tie_beam"}]},
+                "construction": {"parent_id": "tie_beam", "predecessor_ids": ["tie_beam"], "assembly_id": "asm-1"},
+            },
+        },
+        {
+            "id": "tie_beam",
+            "name": "Tie Beam",
+            "category": "beams",
+            "geometry": {"kind": "box", "size": [2.0, 0.4, 0.5]},
+            "transform": {"position": [2.0, 0.0, 4.0], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        },
+    ]
+    transformed, bounds = _transform_and_namespace_zone(
+        raw_comps, zone_id="Z1", zone_title="Zone 1", origin_m=(10.0, 20.0, 0.0), yaw_deg=90.0
+    )
+    c0 = transformed[0]
+    UniversalComponentProperties.model_validate(c0["universal"])
+    assert "parent_id" not in c0["universal"]["placement"]
+    assert c0["universal"]["placement"]["local_axes"]["x"] == pytest.approx((0.0, 1.0, 0.0), abs=1e-5)
+    assert c0["universal"]["connections"]["constraints"][0]["target_component_id"] == "z1__tie_beam"
+    assert c0["universal"]["construction"]["parent_id"] == "z1__tie_beam"
+    assert c0["universal"]["construction"]["predecessor_ids"] == ["z1__tie_beam"]
+    assert c0["universal"]["construction"]["assembly_id"] == "z1__asm-1"
+    assert c0["metadata"]["connected_element_ids"] == ["z1__tie_beam"]
+    assert c0["metadata"]["assembly_parent"] == "z1__tie_beam"
+    assert c0["metadata"]["assembly_spec"]["origin_m"] == [10.0, 21.0, 0.0]
+    assert c0["metadata"]["assembly_spec"]["host_component_id"] == "z1__tie_beam"
+    assert c0["metadata"]["centerline_m"][1] == [10.0, 22.0, 0.0]
+    assert c0["metadata"]["alignment_spec"]["pis_xy_m"][1] == [10.0, 25.0]
+    assert c0["universal"]["geometry"]["ports"][0]["normal_local"] == pytest.approx([0.0, 1.0, 0.0], abs=1e-5)
+    assert bounds[5] >= 4.0
+
+    # 2. fixed_origin collision rejection vs explicit allow_overlap_with_zone_ids permission
+    overlap_spec = MegaProjectSpec(
+        project_title="Fixed Origin Overlap",
+        zones=[
+            MegaProjectZoneSpec(zone_id="z1", title="Pump House A", kind="master_structure", registry_id="STRUC-12-007", origin_m=(0.0, 0.0, 0.0), fixed_origin=True),
+            MegaProjectZoneSpec(zone_id="z2", title="Pump House B", kind="master_structure", registry_id="STRUC-12-007", origin_m=(0.0, 0.0, 0.0), fixed_origin=True),
+        ],
+    )
+    with pytest.raises(ValueError, match="Fixed-origin"):
+        compile_mega_project(overlap_spec)
+
+    allowed_spec = overlap_spec.model_copy(
+        update={
+            "zones": [
+                overlap_spec.zones[0],
+                overlap_spec.zones[1].model_copy(update={"allow_overlap_with_zone_ids": ["z1"]}),
+            ]
+        }
+    )
+    compiled_allowed = compile_mega_project(allowed_spec)
+    assert compiled_allowed["zone_summaries"][1]["effectiveOriginM"] == [0.0, 0.0, 0.0]
+
+    # 3. Complete generation_cache fingerprint
+    h_base = scenario_input_hash(1, None, None, {"a": 1}, scenario_id=10, revision_id=2, site_snapshot_hash="abc", jurisdiction="IN", design_basis={"code": "IS"}, mode="balanced", user_id=7)
+    assert h_base != scenario_input_hash(1, None, None, {"a": 1}, scenario_id=11, revision_id=2, site_snapshot_hash="abc", jurisdiction="IN", design_basis={"code": "IS"}, mode="balanced", user_id=7)
+    assert h_base != scenario_input_hash(1, None, None, {"a": 1}, scenario_id=10, revision_id=3, site_snapshot_hash="abc", jurisdiction="IN", design_basis={"code": "IS"}, mode="balanced", user_id=7)
+    assert h_base != scenario_input_hash(1, None, None, {"a": 1}, scenario_id=10, revision_id=2, site_snapshot_hash="def", jurisdiction="IN", design_basis={"code": "IS"}, mode="balanced", user_id=7)
+    assert h_base != scenario_input_hash(1, None, None, {"a": 1}, scenario_id=10, revision_id=2, site_snapshot_hash="abc", jurisdiction="US", design_basis={"code": "IS"}, mode="balanced", user_id=7)
+
+    # 4. Strict read-only admission in saved_result_view
+    sha = "a" * 64
+    other_sha = "b" * 64
+    bad_rec = {
+        "id": 99,
+        "model_revision_id": 5,
+        "status": "VERIFIED",
+        "result": {"scenario_id": 10, "model_document_sha256": other_sha, "elements": [{"component_id": "c1", "samples": []}]},
+    }
+    admitted, rejected = project_records([bad_rec], revision_id=5, scenario_id=10, document_sha256=sha, component_ids={"c1"})
+    assert admitted == [] and len(rejected) == 1 and rejected[0]["status"] == "UNQUALIFIED_OR_STALE"
+
+    row = SimpleNamespace(id=1, project_id=1, model_revision_id=5, algorithm_version="1.0", result_json={"scenario_id": 10, "model_document_sha256": sha})
+    with pytest.raises(HTTPException) as exc_info:
+        saved_result_report_response(1, row, "VERIFIED", {}, expected_revision_id=6, expected_document_sha256=sha)
+    assert exc_info.value.status_code == 409
+
+
+def test_lod_400_honesty_null_safe_4d_cost_and_reality_capture_strict_bim():
+    from app.domain.universal_component import UniversalComponentProperties
+    from app.services.design.lod_sequencing_reality import (
+        RealityCaptureRequest,
+        SurveyPointSample,
+        analyze_reality_capture_deviation,
+        build_4d_construction_schedule,
+        evaluate_lod_status,
+    )
+
+    # 1. LOD 400 honesty: primary structural component claiming achieved_lod=400 without assembly completeness/detailing is downgraded
+    unverified_lod400 = [
+        {
+            "id": "col-incomplete",
+            "name": "Bare Column",
+            "category": "columns",
+            "geometry": {"kind": "box", "size": [0.4, 0.4, 3.5]},
+            "transform": {"position": [0.0, 0.0, 1.75], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+            "metadata": {"requires_fasteners": True},
+            "universal": {
+                "identity": {"component_id": "col-incomplete", "catalog_id": "str_steel_i_section", "family": "steel", "variant": "ISMB-300"},
+                "geometry": {"profile": "i_section", "height_mm": 300.0, "width_mm": 140.0, "length_mm": 3500.0},
+                "bim": {"ifc_entity": "IfcColumn", "requested_lod": 400, "achieved_lod": 400},
+            },
+        }
+    ]
+    lod_res = evaluate_lod_status(unverified_lod400)
+    assert lod_res["lod_400_complete"] is False
+    assert lod_res["assembly_completeness"]["passed"] is False
+    assert "col-incomplete" in lod_res["lod_400_downgraded_ids"]
+    assert lod_res["counts_by_achieved_lod"]["350"] == 1
+    assert lod_res["counts_by_achieved_lod"]["400"] == 0
+
+    # 2. Null-safe 4D cost aggregation when material_family is unknown (cost_usd=None, cost_local=None)
+    unpriced_comp = {
+        "id": "mystery-part",
+        "name": "Unpriced Part",
+        "category": "cladding",
+        "material_family": "exotic_alloy_unknown",
+        "geometry": {"kind": "box", "size": [2.0, 1.0, 0.5]},
+        "transform": {"position": [0.0, 0.0, 1.0], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "universal": {
+            "identity": {"component_id": "mystery-part", "catalog_id": "custom", "family": "exotic", "variant": "V1"},
+            "geometry": {"profile": "steel_plate", "width_mm": 2000.0, "height_mm": 1000.0, "thickness_mm": 50.0},
+            "material": {"family": "steel", "grade": "Custom", "density_kg_m3": 7850.0},
+            "quantities": {"volume_m3": 0.1, "mass_kg": 785.0},
+        },
+    }
+    # Force unknown material family via top-level + universal bypass on raw dict
+    unpriced_comp["universal"]["material"]["family"] = "unknown_family"
+    sched = build_4d_construction_schedule([unpriced_comp], simulation_day=80)
+    assert sched["unpriced_task_count"] == 1
+    assert sched["tasks"][0]["cost_usd"] is None
+    assert sched["tasks"][0]["cost_local"] is None
+    assert sched["tasks"][0]["pricing_status"] == "unknown"
+    assert sched["time_linked_boq"]["unpriced_task_count"] == 1
+    assert sched["time_linked_boq"]["total_status"] == "PARTIAL_EXCLUSIONS"
+
+    # 3. Reality capture LOD 500 writes usibd_loa/gcp_rmse_m/crs inside bim.properties (strictly valid UniversalComponent)
+    rc_comp = {
+        "id": "pier-rc-1",
+        "name": "Pier 1",
+        "category": "columns",
+        "geometry": {"kind": "box", "size": [1.0, 1.0, 4.0]},
+        "transform": {"position": [0.0, 0.0, 2.0], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "universal": {
+            "identity": {"component_id": "pier-rc-1", "catalog_id": "str_rcc_column", "family": "rcc", "variant": "RCC-COL-400X400"},
+            "geometry": {"profile": "rcc_column", "width_mm": 1000.0, "height_mm": 1000.0, "length_mm": 4000.0},
+            "bim": {"ifc_entity": "IfcColumn", "requested_lod": 300, "achieved_lod": 200},
+        },
+    }
+    rc = analyze_reality_capture_deviation(
+        RealityCaptureRequest(
+            components=[rc_comp],
+            survey_points=[SurveyPointSample(point_id="P1", component_id="pier-rc-1", x_m=0.0, y_m=0.0, z_m=2.0)],
+            tolerance_mm=25.0,
+            gcp_rmse_m=0.008,
+            crs="EPSG:32643",
+        )
+    )
+    assert "pier-rc-1" in rc["verified_lod500_component_ids"]
+    u_validated = UniversalComponentProperties.model_validate(rc["components"][0]["universal"])
+    assert u_validated.bim.achieved_lod == 500
+    assert u_validated.bim.properties["usibd_loa"].startswith("LOA")
+    assert u_validated.bim.properties["gcp_rmse_m"] == 0.008
+    assert u_validated.bim.properties["crs"] == "EPSG:32643"
+    assert u_validated.geometry.crs == "EPSG:32643"

@@ -27,7 +27,7 @@ export default function DesktopWorkspaceGate({ required, projectId, projectName,
           <p className="text-sm leading-6 text-muted-foreground">StruvoCivil&apos;s 3D engineering workspace is designed for desktop use. Open this project on a desktop or laptop for the complete engineering experience.</p>
         </>}
         {projectId && <p className="break-words text-sm text-foreground">{projectName ?? `Project #${projectId}`}</p>}
-        <Link href={`/dashboard?returnTo=${encodeURIComponent(returnPath)}`} className="inline-flex min-h-11 items-center justify-center border border-primary bg-primary px-5 py-3 font-medium text-primary-foreground focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-primary">Back to Dashboard</Link>
+        <Link href={`/dashboard?returnTo=${encodeURIComponent(returnPath)}`} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-primary bg-primary px-5 py-3 font-medium text-primary-foreground focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-ring dark:border-[#75D4C5]">Back to Dashboard</Link>
         <p className="text-xs leading-5 text-muted-foreground">Your project link is retained when you return to the dashboard. Desktop editing requires a wide screen and a mouse or trackpad.</p>
       </div>
     </main>}

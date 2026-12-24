@@ -5,7 +5,7 @@ import EstimatePage from './page';
 const m=vi.hoisted(()=>({project:31,scenario:1,get:vi.fn(),put:vi.fn(),select:vi.fn(),toast:vi.fn()}));
 vi.mock('next/navigation',()=>({useParams:()=>({id:String(m.project)})}));
 vi.mock('@/hooks/useProjectData',()=>({useProjectData:()=>({project:{id:m.project},scenario:{id:m.scenario},scenarios:[{id:1,name:'SYNTHETIC A',status:'completed'},{id:2,name:'SYNTHETIC B',status:'completed'}],scenarioSummaries:[{scenario_id:1},{scenario_id:2}],selectScenario:m.select,summaryStats:{},loading:false,load:vi.fn()})}));
-vi.mock('@/lib/api',()=>({api:{getOptional:m.get,put:m.put}}));
+vi.mock('@/lib/api',()=>({api:{getOptional:m.get,put:m.put},authRequired:()=>true,getAuthToken:()=>null}));
 vi.mock('@/lib/toast',()=>({toast:m.toast}));
 vi.mock('@/components/project-results/ProjectResultShell',()=>({default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
 vi.mock('@/components/ui/download-button',()=>({DownloadButton:({path,children,disabled}:{path:string;children:React.ReactNode;disabled:boolean})=><button disabled={disabled} data-path={path}>{children}</button>}));
@@ -37,8 +37,24 @@ it('does not let a delayed Save overwrite a newly opened project',async()=>{
  let resolve!:(v:unknown)=>void;m.put.mockReturnValue(new Promise(r=>{resolve=r}));const view=render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');fireEvent.change(quantity(),{target:{value:'6'}});fireEvent.blur(quantity());fireEvent.click(screen.getByRole('button',{name:'Save BOQ'}));await waitFor(()=>expect(m.put).toHaveBeenCalled());
  m.project=32;m.get.mockResolvedValue({...estimate(22),line_items:[{...row,item_name:'Current project row'}]});view.rerender(<EstimatePage/>);await screen.findByText('Current project row');await act(async()=>resolve(estimate()));expect(screen.queryByText('SYNTHETIC planning row')).toBeNull();expect(m.toast).not.toHaveBeenCalled();
 });
-it('keeps unsaved edits when a scenario cannot be opened',async()=>{
- vi.spyOn(window,'confirm').mockReturnValue(true);m.select.mockRejectedValue(new Error('SYNTHETIC unavailable scenario'));render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');fireEvent.change(quantity(),{target:{value:'7'}});fireEvent.blur(quantity());fireEvent.change(screen.getByTitle('Select a design scenario'),{target:{value:'2'}});await waitFor(()=>expect(m.toast).toHaveBeenCalledWith('SYNTHETIC unavailable scenario',{variant:'error'}));expect(quantity()).toHaveValue('7');expect(screen.getByRole('button',{name:'Save BOQ'})).toBeEnabled();
+it('keeps unsaved edits when a scenario cannot be opened and confirms via accessible modal',async()=>{
+ m.select.mockRejectedValue(new Error('SYNTHETIC unavailable scenario'));render(<EstimatePage/>);await screen.findByText('SYNTHETIC planning row');
+ expect(screen.getByRole('region',{name:'Design readiness and owner scope'})).toBeVisible();
+ fireEvent.change(quantity(),{target:{value:'7'}});fireEvent.blur(quantity());
+ const selector = screen.getByTitle('Select a design scenario');
+ fireEvent.change(selector,{target:{value:'2'}});
+ const dialog = await screen.findByRole('dialog',{name:'Discard unsaved BOQ edits?'});
+ expect(dialog).toBeVisible();
+ // Pressing Escape cancels switch and keeps unsaved draft
+ fireEvent.keyDown(dialog,{key:'Escape'});
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ expect(m.select).not.toHaveBeenCalled();
+ expect(quantity()).toHaveValue('7');
+ // Re-open modal and confirm discard & switch
+ fireEvent.change(selector,{target:{value:'2'}});
+ await screen.findByRole('dialog',{name:'Discard unsaved BOQ edits?'});
+ fireEvent.click(screen.getByRole('button',{name:'Discard edits & switch'}));
+ await waitFor(()=>expect(m.toast).toHaveBeenCalledWith('SYNTHETIC unavailable scenario',{variant:'error'}));expect(quantity()).toHaveValue('7');expect(screen.getByRole('button',{name:'Save BOQ'})).toBeEnabled();
 });
 
 it('reconciles line extensions and allowances while editing the BOQ', async () => {
@@ -50,10 +66,28 @@ it('reconciles line extensions and allowances while editing the BOQ', async () =
  fireEvent.change(rate, { target: { value: '1.005' } });
  fireEvent.blur(rate);
  expect(screen.getByText('Manual override')).toBeVisible();
- expect(screen.getByText('1.17')).toBeVisible();
- expect(screen.getAllByText('1.01').length).toBeGreaterThan(0);
+ expect(screen.getByText(/1\.17/)).toBeVisible();
+ expect(screen.getAllByText(/1\.01/).length).toBeGreaterThan(0);
  fireEvent.change(rate, { target: { value: '0' } });
  fireEvent.blur(rate);
  expect(screen.getByText('Partial planning total')).toBeVisible();
  expect(screen.getByText(/1 item has a quantity and a zero rate/)).toBeVisible();
+});
+
+it('handles null-rate BOQ rows safely without BigInt or toFixed crashes and distinguishes null vs 0', async () => {
+ const pricedRow = { ...row, item_code: 'PRICED', item_name: 'Priced concrete', quantity: 2, rate: 100, amount: 200, pricing_status: 'priced' as const };
+ const unknownRow = { ...row, item_code: 'UNPRICED', item_name: 'Mystery timber', quantity: 3, rate: null, amount: null, rate_source: 'unpriced', pricing_status: 'unknown' as const };
+ m.get.mockResolvedValue({ ...estimate(), line_items: [pricedRow, unknownRow], total_cost_estimate: 232 });
+ render(<EstimatePage />);
+ await screen.findByText('Mystery timber');
+ expect(screen.getByText('Partial planning total')).toBeVisible();
+ expect(screen.getByText('Unknown (rate missing)')).toBeVisible();
+ expect(screen.getByText(/1 item has an unknown \(missing\) rate/)).toBeVisible();
+ expect(screen.queryByRole('button', { name: 'Save BOQ' })).toBeNull();
+
+ const unknownRateInput = screen.getByLabelText('Rate · Mystery timber (INR/m3)');
+ expect(unknownRateInput).toHaveValue('');
+ fireEvent.change(unknownRateInput, { target: { value: '0' } });
+ fireEvent.blur(unknownRateInput);
+ expect(screen.getByRole('button', { name: 'Save BOQ' })).toBeEnabled();
 });

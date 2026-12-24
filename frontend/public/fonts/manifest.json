@@ -1,0 +1,476 @@
+{
+  "schemaVersion": "1.0.0",
+  "license": "SIL-OFL-1.1",
+  "fonts": [
+    {
+      "family": "Inter",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Latn"
+      ],
+      "languages": [
+        "en"
+      ],
+      "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+      "filename": "Inter-Regular.woff2",
+      "format": "woff2",
+      "bytes": 111268,
+      "sha256": "e06f6b1bc553aaea4e4668023ed0ab0a147129c3107f511bc7d03d361b0ae085"
+    },
+    {
+      "family": "Inter",
+      "weight": 500,
+      "weightName": "medium",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Latn"
+      ],
+      "languages": [
+        "en"
+      ],
+      "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+      "filename": "Inter-Medium.woff2",
+      "format": "woff2",
+      "bytes": 114348,
+      "sha256": "0ff3e94614e1493eb556314fd247ae6c4a85a7783b4cc86be539940cf83f2a48"
+    },
+    {
+      "family": "Inter",
+      "weight": 600,
+      "weightName": "semibold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Latn"
+      ],
+      "languages": [
+        "en"
+      ],
+      "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+      "filename": "Inter-SemiBold.woff2",
+      "format": "woff2",
+      "bytes": 114812,
+      "sha256": "5cb7103e4e605989afebc03d989c79201e54b21b5183db33981f70db9178a301"
+    },
+    {
+      "family": "Inter",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Latn"
+      ],
+      "languages": [
+        "en"
+      ],
+      "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+      "filename": "Inter-Bold.woff2",
+      "format": "woff2",
+      "bytes": 114840,
+      "sha256": "fa888127b6da015b65569f0351f3b5c391ad928904951f1c20e9f8462a8d95ea"
+    },
+    {
+      "family": "JetBrainsMono",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Latn"
+      ],
+      "languages": [
+        "en"
+      ],
+      "source": "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip",
+      "filename": "JetBrainsMono-Regular.woff2",
+      "format": "woff2",
+      "bytes": 92164,
+      "sha256": "a9cb1cd82332b23a47e3a1239d25d13c86d16c4220695e34b243effa999f45f2"
+    },
+    {
+      "family": "JetBrainsMono",
+      "weight": 500,
+      "weightName": "medium",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Latn"
+      ],
+      "languages": [
+        "en"
+      ],
+      "source": "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip",
+      "filename": "JetBrainsMono-Medium.woff2",
+      "format": "woff2",
+      "bytes": 93824,
+      "sha256": "086c48dfbea9ddaff1320f7e09399b8e2924e88ce67453721255db3bdbb5a353"
+    },
+    {
+      "family": "JetBrainsMono",
+      "weight": 600,
+      "weightName": "semibold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Latn"
+      ],
+      "languages": [
+        "en"
+      ],
+      "source": "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip",
+      "filename": "JetBrainsMono-SemiBold.woff2",
+      "format": "woff2",
+      "bytes": 94472,
+      "sha256": "918edad542a1da608fd2ba8daebaff9ac802309103fe760eed465b8b4e47faf1"
+    },
+    {
+      "family": "JetBrainsMono",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Latn"
+      ],
+      "languages": [
+        "en"
+      ],
+      "source": "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip",
+      "filename": "JetBrainsMono-Bold.woff2",
+      "format": "woff2",
+      "bytes": 94588,
+      "sha256": "c503cc5ec5f8b2c7666b7ecda1adf44bd45f2e6579b2eba0fc292150416588a2"
+    },
+    {
+      "family": "NotoSans",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Latn"
+      ],
+      "languages": [
+        "en"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSans/full/ttf/NotoSans-Regular.ttf",
+      "filename": "NotoSans-Regular.woff2",
+      "format": "woff2",
+      "bytes": 272612,
+      "sha256": "a026deb9a628a58a1e899bc582b6178148262f8cb8304b0ebda31e0bf49be4cd"
+    },
+    {
+      "family": "NotoSans",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Latn"
+      ],
+      "languages": [
+        "en"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSans/full/ttf/NotoSans-Bold.ttf",
+      "filename": "NotoSans-Bold.woff2",
+      "format": "woff2",
+      "bytes": 283396,
+      "sha256": "bf0e7d5182903279d2d562a582aac0fa6830d2aaf27404a71a1886dab652dd30"
+    },
+    {
+      "family": "NotoSansDevanagari",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Deva"
+      ],
+      "languages": [
+        "hi",
+        "mr"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansDevanagari/full/ttf/NotoSansDevanagari-Regular.ttf",
+      "filename": "NotoSansDevanagari-Regular.woff2",
+      "format": "woff2",
+      "bytes": 88428,
+      "sha256": "2682ba5893ed2fb300a2ee6a54e81811cd9f2aae768ea74562bf4abc66d5ef1e"
+    },
+    {
+      "family": "NotoSansDevanagari",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Deva"
+      ],
+      "languages": [
+        "hi",
+        "mr"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansDevanagari/full/ttf/NotoSansDevanagari-Bold.ttf",
+      "filename": "NotoSansDevanagari-Bold.woff2",
+      "format": "woff2",
+      "bytes": 90984,
+      "sha256": "e3787d21ffe786a7ef853f8d14b0f63e4933875f4856ba27c911acfffaf9b6c6"
+    },
+    {
+      "family": "NotoSansTelugu",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Telu"
+      ],
+      "languages": [
+        "te"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansTelugu/full/ttf/NotoSansTelugu-Regular.ttf",
+      "filename": "NotoSansTelugu-Regular.woff2",
+      "format": "woff2",
+      "bytes": 81832,
+      "sha256": "0c07086362a7daa13c0f193dac998af4cb4b4125d69050ac10373b92a56184d1"
+    },
+    {
+      "family": "NotoSansTelugu",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Telu"
+      ],
+      "languages": [
+        "te"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansTelugu/full/ttf/NotoSansTelugu-Bold.ttf",
+      "filename": "NotoSansTelugu-Bold.woff2",
+      "format": "woff2",
+      "bytes": 85176,
+      "sha256": "0eb39f4b904c0674b1c43bb893d179b2d7ec496eaa6a88e14c13b61b989828f3"
+    },
+    {
+      "family": "NotoSansTamil",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Taml"
+      ],
+      "languages": [
+        "ta"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansTamil/full/ttf/NotoSansTamil-Regular.ttf",
+      "filename": "NotoSansTamil-Regular.woff2",
+      "format": "woff2",
+      "bytes": 46296,
+      "sha256": "bc0979716b81181d71d883dc32723c65f40fbeb4cb40622994115b728348431d"
+    },
+    {
+      "family": "NotoSansTamil",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Taml"
+      ],
+      "languages": [
+        "ta"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansTamil/full/ttf/NotoSansTamil-Bold.ttf",
+      "filename": "NotoSansTamil-Bold.woff2",
+      "format": "woff2",
+      "bytes": 46696,
+      "sha256": "c602a49d7abe133977df1afc43bb169c00e88e9537795800761213a53b13a270"
+    },
+    {
+      "family": "NotoSansKannada",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Knda"
+      ],
+      "languages": [
+        "kn"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansKannada/full/ttf/NotoSansKannada-Regular.ttf",
+      "filename": "NotoSansKannada-Regular.woff2",
+      "format": "woff2",
+      "bytes": 68164,
+      "sha256": "b50162edd6b956d5f61bcaf51aa0265772983cb4f338ac063fc1e6d60571ce10"
+    },
+    {
+      "family": "NotoSansKannada",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Knda"
+      ],
+      "languages": [
+        "kn"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansKannada/full/ttf/NotoSansKannada-Bold.ttf",
+      "filename": "NotoSansKannada-Bold.woff2",
+      "format": "woff2",
+      "bytes": 69944,
+      "sha256": "339fc83942893d73778d9bbda0ad3666d435d5aee1130736ebbe90dc4258210b"
+    },
+    {
+      "family": "NotoSansMalayalam",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Mlym"
+      ],
+      "languages": [
+        "ml"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansMalayalam/full/ttf/NotoSansMalayalam-Regular.ttf",
+      "filename": "NotoSansMalayalam-Regular.woff2",
+      "format": "woff2",
+      "bytes": 59060,
+      "sha256": "1f8f982414cb9668baa53b065accbcfb745c321e1b3e656d6af87b24068c91f5"
+    },
+    {
+      "family": "NotoSansMalayalam",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Mlym"
+      ],
+      "languages": [
+        "ml"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansMalayalam/full/ttf/NotoSansMalayalam-Bold.ttf",
+      "filename": "NotoSansMalayalam-Bold.woff2",
+      "format": "woff2",
+      "bytes": 59116,
+      "sha256": "e953958d9a03fd3c1334fa9e962d1c0f8c66ac5e1cf2a34eae4cc9027ff0e919"
+    },
+    {
+      "family": "NotoSansGujarati",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Gujr"
+      ],
+      "languages": [
+        "gu"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansGujarati/full/ttf/NotoSansGujarati-Regular.ttf",
+      "filename": "NotoSansGujarati-Regular.woff2",
+      "format": "woff2",
+      "bytes": 73664,
+      "sha256": "85fb7b32157b8b622a433f3089747fddb4aab9e4944895ada73ffa0243747fee"
+    },
+    {
+      "family": "NotoSansGujarati",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Gujr"
+      ],
+      "languages": [
+        "gu"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansGujarati/full/ttf/NotoSansGujarati-Bold.ttf",
+      "filename": "NotoSansGujarati-Bold.woff2",
+      "format": "woff2",
+      "bytes": 73796,
+      "sha256": "0b1bbe0ea87aa60f1f53d0d1eaa16041db23a2a1d4076cb78d1c9aaf17978827"
+    },
+    {
+      "family": "NotoSansBengali",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Beng"
+      ],
+      "languages": [
+        "bn"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansBengali/full/ttf/NotoSansBengali-Regular.ttf",
+      "filename": "NotoSansBengali-Regular.woff2",
+      "format": "woff2",
+      "bytes": 72992,
+      "sha256": "759fccf6a5da3b54ed6d858d2f597ff22acd0834fc2a7bc93c94d53df139f9ee"
+    },
+    {
+      "family": "NotoSansBengali",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Beng"
+      ],
+      "languages": [
+        "bn"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansBengali/full/ttf/NotoSansBengali-Bold.ttf",
+      "filename": "NotoSansBengali-Bold.woff2",
+      "format": "woff2",
+      "bytes": 76032,
+      "sha256": "7925b6a2169fb510b13809558f7c5d8210219169a120cbc2227d5286b8ab7257"
+    },
+    {
+      "family": "NotoSansGurmukhi",
+      "weight": 400,
+      "weightName": "regular",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Guru"
+      ],
+      "languages": [
+        "pa"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansGurmukhi/full/ttf/NotoSansGurmukhi-Regular.ttf",
+      "filename": "NotoSansGurmukhi-Regular.woff2",
+      "format": "woff2",
+      "bytes": 39064,
+      "sha256": "bc528624c3dd07eeaf6a344b3e61527f2bded3322ab734cf03e4a6a3cc09c215"
+    },
+    {
+      "family": "NotoSansGurmukhi",
+      "weight": 700,
+      "weightName": "bold",
+      "style": "normal",
+      "license": "SIL-OFL-1.1",
+      "scripts": [
+        "Guru"
+      ],
+      "languages": [
+        "pa"
+      ],
+      "source": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansGurmukhi/full/ttf/NotoSansGurmukhi-Bold.ttf",
+      "filename": "NotoSansGurmukhi-Bold.woff2",
+      "format": "woff2",
+      "bytes": 39236,
+      "sha256": "b5395a4ed97054a763a2cafeea8d03d7445c080a2e0a2b46f4323f5632663f1c"
+    }
+  ]
+}

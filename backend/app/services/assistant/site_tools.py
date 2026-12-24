@@ -4,8 +4,8 @@ import math
 from typing import Any, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from app.api.routes.projects import get_owned_project
-from app.db.models import Project, ModelRevision
+from app.core.project_access import require_project_access, require_project_capability
+from app.db.models import Project, ModelRevision, ProjectMember
 from app.domain.structure_intent import StructureGenerationIntent
 from app.domain.universal_blueprint import PRELIMINARY_ENGINEERING_DISCLAIMER, UniversalStructureBlueprint
 from app.services.assistant.drawing_brief import (
@@ -253,7 +253,26 @@ class GenerateSiteTradeoffs(Strict):
     structure_focus: str | None = Field(default=None, max_length=60)
     deck_width_m: float | None = Field(default=None, ge=3.5, le=45.0)
     floors: int | None = Field(default=None, ge=1, le=60)
-    priority: Literal["balanced", "lowest_cost", "lowest_carbon", "fastest_schedule"] = "balanced"
+    priority: Literal[
+        "balanced",
+        "lowest_cost",
+        "greater_capacity",
+        "easier_construction",
+        "lowest_carbon",
+        "fastest_schedule",
+    ] = "balanced"
+    min_aisle_width_m: float | None = Field(default=None, gt=0.0, le=50.0)
+    immutable_constraints: dict[str, Any] | None = None
+    rate_overrides: dict[str, float | None] | None = None
+    shortlist_option_ids: list[str] | None = Field(default=None, max_length=20)
+    include_all_headings: bool = True
+
+    @field_validator("immutable_constraints", "rate_overrides", mode="after")
+    @classmethod
+    def _validate_tradeoff_dicts_finite(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        if v is None:
+            return None
+        return _reject_non_finite_nested(v, "GenerateSiteTradeoffs")
 
 
 class AuditReinforcement(Strict):
@@ -566,9 +585,26 @@ class RecordDrawingBrief(Strict):
         return DrawingInterpretationBrief.model_validate(cleaned).model_dump(mode="json")
 
 
+class PlanBespokeProject(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    brief: str = Field(min_length=2, max_length=2000)
+    jurisdiction: Literal["IN", "US", "EU", "UK"] = "IN"
+    span_m: float | None = Field(default=None, gt=1.0, le=500.0)
+    width_m: float | None = Field(default=None, gt=1.0, le=500.0)
+    height_m: float | None = Field(default=None, gt=1.5, le=200.0)
+    floors: int | None = Field(default=None, ge=1, le=60)
+    cantilever_m: float | None = Field(default=None, gt=0.5, le=100.0)
+    soil_bearing_kpa: float | None = Field(default=None, gt=10.0, le=5000.0)
+    wind_speed_ms: float | None = Field(default=None, gt=5.0, le=120.0)
+    seismic_zone_factor: float | None = Field(default=None, gt=0.0, le=0.50)
+    allow_assumed_envelope: bool = False
+    compile_preview: bool = False
+
+
 class SimulateUniversalBlueprint(Strict):
     project_id: int | None = Field(default=None, gt=0)
     blueprint: dict[str, Any] = Field(description=_BLUEPRINT_FIELD_DESC)
+    bespoke_plan: dict[str, Any] | None = None
     max_auto_size_iterations: int = Field(default=4, ge=1, le=4)
     include_member_self_weight: bool = True
     include_environmental_loads: bool = True
@@ -587,6 +623,7 @@ class SynthesizeUniversalStructure(Strict):
     project_id: int | None = Field(default=None, gt=0)
     scenario_name: str = Field(default="Universal Blueprint Structure", min_length=1, max_length=120)
     blueprint: dict[str, Any] = Field(description=_BLUEPRINT_FIELD_DESC)
+    bespoke_plan: dict[str, Any] | None = None
     verification_digest: str | None = Field(default=None, min_length=16, max_length=128)
     max_auto_size_iterations: int = Field(default=4, ge=1, le=4)
     include_member_self_weight: bool = True
@@ -838,7 +875,7 @@ class SwitchActiveStudioArgs(Strict):
 class PropagateCrossDisciplineArgs(Strict):
     project_id: int | None = Field(default=None, gt=0)
     trigger_node: str = Field(min_length=1, max_length=120)
-    recalculate: bool = False
+    recalculate: bool = True
 
 
 class GenerateStudio2DSheetArgs(Strict):
@@ -995,6 +1032,33 @@ class Cad2dManageSheetSetArgs(Strict):
     section_y2: float | None = None
     section_label: str = Field(default="A-A", max_length=32)
     view_direction: Literal["left", "right"] = "left"
+    path_points: list[list[float]] = Field(default_factory=list, max_length=64)
+    is_curved: bool = False
+    pitch_deg: float = Field(default=90.0, ge=5.0, le=175.0)
+    azimuth_deg: float | None = Field(default=None, ge=0.0, le=360.0)
+    flipped: bool = False
+    cut_depth_m: float = Field(default=25.0, gt=0.1, le=500.0)
+    if_match: str | None = Field(default=None, max_length=160)
+
+
+class Cad2dSliceSectionArgs(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    studio_id: Literal["architecture", "structural", "mepf", "civil"] = "architecture"
+    section_id: str = Field(default="sec-A-A", min_length=1, max_length=64)
+    section_label: str = Field(default="A-A", min_length=1, max_length=32)
+    sheet_id: str | None = Field(default=None, max_length=128)
+    origin_xyz_m: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0], min_length=3, max_length=3)
+    azimuth_deg: float = Field(default=0.0, ge=0.0, le=360.0)
+    pitch_deg: float = Field(default=90.0, ge=5.0, le=175.0)
+    normal_3d: list[float] | None = Field(default=None, min_length=3, max_length=3)
+    flipped: bool = False
+    cut_depth_m: float = Field(default=25.0, gt=0.1, le=500.0)
+    slice_thickness_m: float = Field(default=0.25, gt=0.01, le=10.0)
+    path_points_xy: list[list[float]] = Field(default_factory=list, max_length=64)
+    is_curved: bool = False
+    spline_degree: int = Field(default=3, ge=1, le=5)
+    scale_label: str = Field(default="1:100", max_length=24)
+    components_override: list[dict[str, Any]] | None = None
     if_match: str | None = Field(default=None, max_length=160)
 
 
@@ -1012,6 +1076,17 @@ class Cad2dExportAndPublishArgs(Strict):
 
 class Cad2dListEnginesArgs(Strict):
     project_id: int | None = Field(default=None, gt=0)
+
+
+class Cad2dDxfThreeWayMergeArgs(Strict):
+    project_id: int | None = Field(default=None, gt=0)
+    studio_id: Literal["architecture", "structural", "mepf", "civil"] = "architecture"
+    incoming_dxf_text: str | None = None
+    incoming_attachment_id: str | None = Field(default=None, max_length=128)
+    base_dxf_text: str | None = None
+    summary: str | None = Field(default=None, max_length=500)
+    uncertain_entity_ids: list[str] = Field(default_factory=list, max_length=200)
+    reference_only_entity_ids: list[str] = Field(default_factory=list, max_length=200)
 
 
 REGISTRY = {
@@ -1042,6 +1117,7 @@ REGISTRY = {
     'record_drawing_brief': (RecordDrawingBrief, 'Extract and persist a structured DrawingInterpretationBrief (typology, media type, complexity, ambiguity level, detected multi-structure zones, labeled elevations/spans, architectural features, foundation type, design codes, and schedule SKUs) from an uploaded drawing or photograph. Zero DB writes.'),
     'ask_engineering_clarification': (AskEngineeringClarification, 'Present an interactive Clarification Card (1..4 multiple-choice questions with recommended defaults) when an uploaded photo/drawing, user prompt, or site parcel has genuine ambiguity (unscaled photo, multiple structures with unclear scope, or parcel overflow) BEFORE planning or generating 3D. Zero DB writes.'),
     'propose_engineering_plan': (ProposeEngineeringPlan, 'Emit a structured Engineering Plan Artifact card (project brief, complexity tier, execution engine, multi-zone breakdown, morphology decomposition, structural system & load path, Universal Component Library mapping, design code & load cases, assumptions/unknowns, verification criteria, and 1-click Approve Plan & Build 3D trigger) BEFORE synthesizing complex, bespoke, or extreme mega-scale 3D projects. Zero DB writes.'),
+    'plan_bespoke_project': (PlanBespokeProject, 'Positive-admitted first-principles bespoke spatial/structural planner for novel non-standard geometries (curved shells, helical ramps, twisted diagrids, cable-stayed canopies, asymmetrical grids). Returns zone_decomposition, specialist_review_badges, FreeformRecipeSpec envelopes, plain-English clarifications, and a verifiable UniversalStructureBlueprint; fails closed on empty/vague/ungrounded briefs. Zero DB writes.'),
     'simulate_universal_blueprint': (SimulateUniversalBlueprint, 'Compile a 3D UniversalStructureBlueprint from real Universal Component Library elements and run multi-load-case 3D FEA verification + deterministic auto-sizing (up to 4 iterations), returning global equilibrium proof, member DCRs, deflections, lateral drift, footing bearing/uplift checks, rebar audit, Universal BOQ, and auto-sizing diffs. Zero DB writes.'),
     'synthesize_universal_structure': (SynthesizeUniversalStructure, 'Bind a mathematically verified UniversalStructureBlueprint + verification digest to a REVIEW_REQUIRED proposal; upon user approval via /api/assistant/approve-proposal, persists the full editable 3D ModelRevision, ModelPlacement, QuantityEstimate, and verified GLB via UnifiedStructureRouter.'),
     'build_master_structure': (BuildMasterStructure, 'Orchestrate ANY of the 476 Master List civil engineering structures (bridges, buildings, civic/cultural, stadiums, industrial, roads, railways, tunnels, aviation, dams/hydraulics, water/wastewater, marine/offshore, energy/telecom, geotech, agricultural, emergency) step-by-step from 0% to 100% across the 5 BIM engineering layers (Subsurface -> Core -> Rebar/Hardware -> Slabs/Decks -> Envelope/MEPF) & BIMForum LOD 100-400, saving the editable ModelRevision and BOQ estimate to the workspace for progressive layer-by-layer 3D reveal.'),
@@ -1071,10 +1147,12 @@ REGISTRY = {
     'cad2d_inspect_document': (Cad2dInspectDocumentArgs, 'Inspect the active 2D CAD sheet, layers, walls, openings, rooms, ADA/egress checks, geometric constraint DOF, and 2D/3D head drift status. Read-only.'),
     'cad2d_apply_commands': (Cad2dApplyCommandsArgs, 'Validate and apply flat 2D CAD command envelopes or command lines (walls, doors, windows, lines, polylines, dimensions, constraints). Emits a non-persisting cad2d_ghost_proposal when the canvas has unsaved changes (dirty=True); otherwise commits atomically with If-Match CAS.'),
     'cad2d_calibrate_and_trace_underlay': (Cad2dCalibrateAndTraceUnderlayArgs, 'Perform 2-point underlay scale/rotation calibration and trace vector PDF/underlay paths into 2D CAD commands. Respects unsaved canvas changes via cad2d_ghost_proposal.'),
-    'cad2d_manage_sheet_set': (Cad2dManageSheetSetArgs, 'Manage ISO 5457/7200/19650 drawing sheets, CTB plot styles, detail callouts, and section cut markers. Never assigns PROFESSIONALLY_APPROVED and respects unsaved canvas changes via cad2d_ghost_proposal.'),
+    'cad2d_manage_sheet_set': (Cad2dManageSheetSetArgs, 'Manage ISO 5457/7200/19650 drawing sheets, CTB plot styles, detail callouts, and curved/oblique section cut markers. Never assigns PROFESSIONALLY_APPROVED and respects unsaved canvas changes via cad2d_ghost_proposal.'),
+    'cad2d_slice_section': (Cad2dSliceSectionArgs, 'Slice 3D model components along a named (A-A, B-B, C-C), oblique (azimuth/pitch), or curved BSpline2D section plane into closed Hatch2D cut loops and elevation silhouettes, staging a cad2d_ghost_proposal draft (saved=False).'),
     'cad2d_preview_bim_sync': (Cad2dPreviewBimSyncArgs, 'Run a strictly read-only 2D-to-3D BIM sync preview showing curved-wall tessellation, 6-gate BIM QA status, and approved-part warnings. Never commits 3D changes.'),
     'cad2d_export_and_publish': (Cad2dExportAndPublishArgs, 'Export or publish the active 2D sheet as DXF, PDF, SVG, batch ZIP, or qualified BYO formats (DWG/FCStd/PNG), returning honest 503 engine details when an optional binary is unavailable.'),
     'cad2d_list_engines': (Cad2dListEnginesArgs, 'List built-in (ezdxf, ReportLab, StruvoCivil SVG) and optional BYO 2D CAD engine qualification status and license disclosures.'),
+    'cad2d_dxf_three_way_merge': (Cad2dDxfThreeWayMergeArgs, 'Run deterministic 3-way DXF/CAD2D merge against the current workspace, staging conflict resolutions, reference isolation on A-REF-IMPORT, and 5-node cross-discipline checks for owner review.'),
 }
 
 
@@ -1475,13 +1553,47 @@ def proposal(name, arguments, db, owner, request):
               "taskId":getattr(request, "request_id", None), "requestRevisionId":request.revision_id, "revisionId":revision.id if revision else None,
               "sourceHash":source, "selectedIds":request.selected_ids, "saved":False, "requiresApproval":True}
     if name == "synthesize_universal_structure":
+        from app.services.design.capability_admission import admit_capability
         from app.services.design.engineering_verification_loop import verify_and_optimize_blueprint
 
         bp = UniversalStructureBlueprint.model_validate(args["blueprint"])
         active_brief = getattr(request, "_active_drawing_brief", None)
         bp = apply_drawing_brief_to_blueprint(bp, active_brief)
+        bespoke_plan_raw = args.get("bespoke_plan")
+        adm = admit_capability(
+            capability_id="compiler.universal_blueprint",
+            brief=bp.title,
+            blueprint=bp,
+            bespoke_plan=bespoke_plan_raw,
+            context="site_tools.proposal.synthesize_universal_structure",
+        )
         if active_brief is not None and "detailing" not in args["blueprint"]:
             args["blueprint"] = bp.model_dump(mode="json")
+        if bespoke_plan_raw is not None:
+            from app.domain.universal_blueprint import BespokeAssemblyPlan
+            from app.services.design.bespoke_3d_composer import compose_bespoke_assembly
+
+            bplan = BespokeAssemblyPlan.model_validate(bespoke_plan_raw)
+            comp_res = compose_bespoke_assembly(bplan)
+            result["admissionMode"] = "bespoke_first_principles"
+            result["specialistReviewBadges"] = list(comp_res.specialist_review_badges)
+            result["zoneDecomposition"] = list(comp_res.zone_decomposition)
+            result["complianceClaimAllowed"] = comp_res.compliance_claim_allowed
+            result["dualAudienceReport"] = comp_res.dual_audience_report
+        elif adm.admission_mode == "bespoke_first_principles" or (
+            isinstance(bp.metadata, dict) and bp.metadata.get("admission_mode") == "bespoke_first_principles"
+        ):
+            result["admissionMode"] = "bespoke_first_principles"
+            result["complianceClaimAllowed"] = False
+            result["specialistReviewBadges"] = [
+                {
+                    "code": "BESPOKE_FREEFORM_SUPPLEMENT",
+                    "label": "Needs Specialist Review",
+                    "discipline": "STRUCTURAL",
+                    "reason": "Freeform/bespoke structural checks require licensed specialist verification.",
+                    "check_ids": ["freeform_shell_nonlinear_buckling", "custom_aeroelastic_wind_tunnel"],
+                }
+            ]
         verification = verify_and_optimize_blueprint(
             bp,
             max_iterations=int(args.get("max_auto_size_iterations", 4)),
@@ -1526,7 +1638,8 @@ def proposal(name, arguments, db, owner, request):
         from app.services.design.mega_project_composer import MegaProjectSpec, preview_mega_project
 
         m_spec = MegaProjectSpec.model_validate(args["spec"])
-        m_prev = preview_mega_project(m_spec, site_context=_resolve_project_site_context(project, db))
+        m_site_ctx, _, _ = _resolve_project_site_context(db, project, getattr(m_spec, "soil_bearing_kpa", None), None)
+        m_prev = preview_mega_project(m_spec, site_context=m_site_ctx)
         result["megaProjectPreview"] = m_prev
         result["qaGate"] = m_prev.get("qaGate")
         if m_prev.get("saveBlocked"):
@@ -1685,6 +1798,14 @@ def proposal(name, arguments, db, owner, request):
 
 
 def dispatch_model_tool(name, arguments, db, owner, request):
+    if name in ("approve_project_concept", "approve_pipeline_part"):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "ASSISTANT_SELF_APPROVAL_FORBIDDEN",
+                "message": "AI assistant cannot self-approve project concepts or pipeline parts. A human owner or reviewer must approve.",
+            },
+        )
     if name in REVIEW_REQUIRED and not getattr(request, "autonomous_mode", False):
         return proposal(name, arguments, db, owner, request)
     return execute(name, arguments, db, owner, request)
@@ -1934,9 +2055,307 @@ def _dispatch_legacy_unified_tool(
     return {**dispatched, 'capability_id': legacy_intent.capability_id}
 
 
+def _stage_tool_draft_result(
+    db,
+    *,
+    owner: int,
+    request: Any,
+    project_id: int | None,
+    tool_name: str,
+    arguments: dict[str, Any],
+    result_kind: str,
+    owner_summary: str,
+    target_scope: str | None = None,
+    studio_id: str | None = None,
+    readiness_state: str = "PRELIMINARY",
+    changed_2d_count: int = 0,
+    changed_3d_count: int = 0,
+    assumed_inputs: list[str] | None = None,
+    checks: list[dict[str, Any]] | None = None,
+    staged_payload_extra: dict[str, Any] | None = None,
+    result_extra: dict[str, Any] | None = None,
+    staged_2d_summary: dict[str, Any] | None = None,
+    staged_3d_summary: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from app.services.assistant.draft_service import AssistantDraftService
+
+    svc = AssistantDraftService()
+    att_ids = list((staged_payload_extra or {}).get("attachment_ids") or getattr(request, "attachment_ids", None) or [])
+    payload_extra = dict(staged_payload_extra or {})
+    if att_ids and "attachment_ids" not in payload_extra:
+        payload_extra["attachment_ids"] = att_ids
+    if isinstance(payload_extra.get("result_template"), dict) and "kind" not in payload_extra["result_template"]:
+        payload_extra["result_template"] = {"kind": result_kind, **payload_extra["result_template"]}
+    staged = svc.stage_tool_draft(
+        db,
+        user_id=owner,
+        project_id=project_id,
+        pre_conversation_id=getattr(request, "pre_conversation_id", None),
+        tool_name=tool_name,
+        arguments=arguments,
+        target_scope=target_scope,
+        studio_id=studio_id,
+        owner_summary=owner_summary,
+        readiness_state=readiness_state,
+        changed_2d_count=changed_2d_count,
+        changed_3d_count=changed_3d_count,
+        assumed_inputs=assumed_inputs,
+        checks=checks,
+        staged_payload_extra=payload_extra,
+        draft_id=getattr(request, "draft_id", None),
+        staged_2d_summary=staged_2d_summary,
+        staged_3d_summary=staged_3d_summary,
+    )
+    out: dict[str, Any] = {
+        **(result_extra or {}),
+        "kind": result_kind,
+        "projectId": project_id,
+        "saved": False,
+        "requiresApproval": True,
+        "draft": staged["draft"],
+        "draftId": staged["draftId"],
+        "versionNumber": staged["versionNumber"],
+        "packageHash": staged["packageHash"],
+        "reviewPackage": staged["reviewPackage"],
+        "conflicts": staged.get("conflicts") or [],
+        "staged2dDiff": staged.get("staged2dSummary"),
+        "staged3dDiff": staged.get("staged3dSummary"),
+        "preConversationId": staged.get("preConversationId"),
+    }
+    return out
+
+
+def _compile_intent_in_memory(
+    db,
+    project: Project,
+    intent: StructureGenerationIntent,
+    *,
+    scenario_name: str = "Assistant Candidate",
+) -> tuple[dict[str, Any], dict[str, Any], Any]:
+    from types import SimpleNamespace
+    from app.domain.routing_errors import MissingGeometryOrCrsError
+    from app.services.design.unified_router import UnifiedStructureRouter
+
+    router = UnifiedStructureRouter()
+    prep_project: Any = project
+    try:
+        prepared = router.prepare(prep_project, intent, db=db)
+    except MissingGeometryOrCrsError:
+        cap = router.resolve_intent(intent, project.project_type)[1]
+        if getattr(project, "alignment_geojson", None) is not None or not getattr(cap, "requires_alignment", False):
+            raise
+        span_len = max(40.0, float((intent.dimensions.values or {}).get("length_m") or 120.0))
+        d_lng = span_len / 111320.0
+        base_lng = float(getattr(project, "origin_lng", None) or getattr(project, "center_lng", None) or 77.5946)
+        base_lat = float(getattr(project, "origin_lat", None) or getattr(project, "center_lat", None) or 12.9716)
+        prep_project = SimpleNamespace(
+            id=project.id,
+            user_id=project.user_id,
+            name=getattr(project, "name", "Project"),
+            project_type=getattr(project, "project_type", "unclassified"),
+            units=getattr(project, "units", "metric"),
+            origin_lng=base_lng,
+            origin_lat=base_lat,
+            center_lng=base_lng,
+            center_lat=base_lat,
+            offset_h_m=getattr(project, "offset_h_m", None),
+            boundary_geojson=getattr(project, "boundary_geojson", None),
+            alignment_geojson={"type": "LineString", "coordinates": [[base_lng, base_lat], [base_lng + d_lng, base_lat]]},
+            engineering_crs_epsg=getattr(project, "engineering_crs_epsg", None),
+            offset_e_m=getattr(project, "offset_e_m", None),
+            offset_n_m=getattr(project, "offset_n_m", None),
+        )
+        prepared = router.prepare(prep_project, intent, db=db)
+
+    synth_scen = SimpleNamespace(id=1, name=scenario_name, input_parameters_json=dict(prepared.inputs))
+    doc, output = router.build_model(prep_project, synth_scen, prepared)
+    return doc, output, prepared
+
+
+def _build_zone_patch_doc_in_memory(
+    project: Any,
+    rev: ModelRevision,
+    *,
+    component_ids: list[str] | None = None,
+    category: str | None = None,
+    name_contains: str | None = None,
+    zone_bounds: dict[str, float] | None = None,
+    translate_m: list[float] | None = None,
+    scale_size: list[float] | None = None,
+    set_size_m: list[float] | None = None,
+    set_color: str | None = None,
+    set_material_name: str | None = None,
+    set_visibility: bool | None = None,
+    delete_matched: bool = False,
+    patch_summary: str = "",
+) -> tuple[dict[str, Any], list[str]]:
+    from app.services.assistant.surgical_editor import _matches_zone
+
+    if not rev or not isinstance(rev.document_json, dict):
+        raise ValueError("No saved 3D model revision exists yet. Generate a 3D model first.")
+    ids = {str(i) for i in (component_ids or []) if str(i).strip()}
+    if not (ids or category or name_contains or zone_bounds):
+        raise ValueError("Specify component_ids, category, name_contains, or zone_bounds to target a specific area.")
+    doc = copy.deepcopy(rev.document_json)
+    comps: list[dict[str, Any]] = list(doc.get("components") or [])
+    matched_indices = [
+        idx
+        for idx, comp in enumerate(comps)
+        if not comp.get("locked")
+        and _matches_zone(comp, ids=ids, category=category, name_contains=name_contains, zone_bounds=zone_bounds)
+    ]
+    if not matched_indices:
+        raise ValueError("No unlocked components matched the requested selection or zone filter.")
+    if len(matched_indices) > 250:
+        raise ValueError(f"Zone filter matched {len(matched_indices)} components (max 250 per surgical patch). Narrow the selection.")
+    affected_ids: list[str] = []
+    if delete_matched:
+        matched_set = set(matched_indices)
+        affected_ids = [str(comps[i].get("id") or "") for i in matched_indices]
+        doc["components"] = [c for i, c in enumerate(comps) if i not in matched_set]
+    else:
+        for idx in matched_indices:
+            comp = comps[idx]
+            affected_ids.append(str(comp.get("id") or ""))
+            tr = comp.setdefault("transform", {"position": [0.0, 0.0, 0.0], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]})
+            if translate_m is not None:
+                pos = tr.get("position") or [0.0, 0.0, 0.0]
+                tr["position"] = [round(float(pos[i]) + float(translate_m[i]), 4) for i in range(3)]
+            geom = comp.get("geometry") or {}
+            if set_size_m is not None and geom.get("kind") == "box":
+                geom["size"] = [max(0.05, round(float(v), 4)) for v in set_size_m]
+            elif scale_size is not None:
+                if geom.get("kind") == "box" and isinstance(geom.get("size"), list) and len(geom["size"]) == 3:
+                    geom["size"] = [max(0.05, round(float(geom["size"][i]) * float(scale_size[i]), 4)) for i in range(3)]
+                elif geom.get("kind") == "cylinder":
+                    if "radius" in geom:
+                        geom["radius"] = max(0.05, round(float(geom["radius"]) * float(scale_size[0]), 4))
+                    if "height" in geom:
+                        geom["height"] = max(0.05, round(float(geom["height"]) * float(scale_size[2]), 4))
+                else:
+                    sc = tr.get("scale") or [1.0, 1.0, 1.0]
+                    tr["scale"] = [max(0.05, round(float(sc[i]) * float(scale_size[i]), 4)) for i in range(3)]
+            if set_color is not None or set_material_name is not None:
+                mat = comp.setdefault("material", {"name": "Concrete", "color": "#cbd5e1", "roughness": 0.72, "metalness": 0.08})
+                if set_color is not None:
+                    mat["color"] = set_color
+                if set_material_name is not None:
+                    mat["name"] = set_material_name
+            if set_visibility is not None:
+                comp["visible"] = bool(set_visibility)
+        doc["components"] = comps
+    meta = doc.setdefault("metadata", {})
+    history = list(meta.get("surgical_patches") or [])
+    history.append({
+        "type": "zone_patch",
+        "parentRevisionId": rev.id,
+        "summary": patch_summary or ("Deleted matched zone components" if delete_matched else "Patched matched zone components"),
+        "affectedCount": len(affected_ids),
+        "affectedIds": affected_ids[:40],
+    })
+    meta["surgical_patches"] = history[-20:]
+    doc.setdefault("units", getattr(project, "units", None) or "metric")
+    doc.setdefault("origin", {"lng": 0.0, "lat": 0.0, "elevation_m": 0.0, "heading_deg": 0.0})
+    return doc, affected_ids
+
+
+def _build_civil_feature_doc_in_memory(
+    project: Any,
+    rev: ModelRevision,
+    *,
+    feature_type: str,
+    position: list[float],
+    length_m: float = 16.0,
+    width_m: float = 4.0,
+    height_m: float = 4.5,
+    yaw_deg: float = 0.0,
+    label: str = "",
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    from uuid import uuid4
+    from app.services.assistant.surgical_editor import _box_component, _cyl_component, _local_offset
+    from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
+
+    if not rev or not isinstance(rev.document_json, dict):
+        raise ValueError("No saved 3D model revision exists yet. Generate a 3D model first.")
+    doc = copy.deepcopy(rev.document_json)
+    comps: list[dict[str, Any]] = list(doc.get("components") or [])
+    cx, cy, cz = float(position[0]), float(position[1]), float(position[2])
+    tag = f"{feature_type}-{uuid4().hex[:6]}"
+    title = label.strip() or feature_type.replace("_", " ").title()
+    added: list[dict[str, Any]] = []
+    if feature_type == "retaining_wall":
+        stem_t = max(0.35, min(1.2, height_m * 0.11))
+        base_w = max(width_m, height_m * 0.65)
+        added.append(_box_component(f"{tag}-base", f"{title} Base Slab", "foundations", [length_m, base_w, 0.65], _local_offset(cx, cy, cz, 0, 0, -0.325, yaw_deg), [0, 0, yaw_deg], "#94a3b8", "RCC M30 Foundation", feature_tag=tag))
+        added.append(_box_component(f"{tag}-stem", f"{title} RCC Stem", "concrete", [length_m, stem_t, height_m], _local_offset(cx, cy, cz, 0, -base_w * 0.18, height_m / 2, yaw_deg), [0, 0, yaw_deg], "#cbd5e1", "RCC M35 Stem", feature_tag=tag))
+        added.append(_box_component(f"{tag}-coping", f"{title} Coping Barrier", "barriers", [length_m, stem_t + 0.25, 0.45], _local_offset(cx, cy, cz, 0, -base_w * 0.18, height_m + 0.225, yaw_deg), [0, 0, yaw_deg], "#e2e8f0", "Precast Coping", feature_tag=tag))
+        rib_count = max(2, min(12, int(round(length_m / 4.0)) + 1))
+        for i in range(rib_count):
+            lx = -length_m / 2 + (length_m * i / max(1, rib_count - 1))
+            added.append(_box_component(f"{tag}-rib-{i+1}", f"{title} Counterfort {i+1}", "concrete", [0.4, base_w * 0.55, height_m * 0.85], _local_offset(cx, cy, cz, lx, base_w * 0.14, height_m * 0.425, yaw_deg), [0, 0, yaw_deg], "#b8c5d6", "RCC Counterfort", feature_tag=tag))
+    elif feature_type == "pedestrian_ramp":
+        pitch_deg = -math.degrees(math.atan2(height_m, max(4.0, length_m)))
+        slope_len = math.hypot(length_m, height_m)
+        added.append(_box_component(f"{tag}-deck", f"{title} Sloped Deck", "ramps", [slope_len, width_m, 0.35], _local_offset(cx, cy, cz, 0, 0, height_m / 2, yaw_deg), [0, pitch_deg, yaw_deg], "#cbd5e1", "RCC Ramp Deck", feature_tag=tag))
+        for side, sy in (("left", -width_m / 2 + 0.12), ("right", width_m / 2 - 0.12)):
+            added.append(_box_component(f"{tag}-rail-{side}", f"{title} {side.title()} Railing", "railings", [slope_len, 0.12, 1.1], _local_offset(cx, cy, cz, 0, sy, height_m / 2 + 0.65, yaw_deg), [0, pitch_deg, yaw_deg], "#475569", "Galvanized Steel Railing", roughness=0.45, metalness=0.6, feature_tag=tag))
+        added.append(_box_component(f"{tag}-pier-mid", f"{title} Mid Support Pier", "piers", [0.6, max(1.2, width_m * 0.7), max(1.0, height_m * 0.5)], _local_offset(cx, cy, cz, 0, 0, height_m * 0.25, yaw_deg), [0, 0, yaw_deg], "#94a3b8", "RCC Support Pier", feature_tag=tag))
+    elif feature_type == "box_culvert":
+        wall_t = 0.4
+        added.append(_box_component(f"{tag}-bottom", f"{title} Invert Slab", "foundations", [length_m, width_m, wall_t], _local_offset(cx, cy, cz, 0, 0, wall_t / 2, yaw_deg), [0, 0, yaw_deg], "#94a3b8", "RCC M35 Invert", feature_tag=tag))
+        added.append(_box_component(f"{tag}-top", f"{title} Top Deck Slab", "deck", [length_m, width_m, wall_t + 0.1], _local_offset(cx, cy, cz, 0, 0, height_m - wall_t / 2, yaw_deg), [0, 0, yaw_deg], "#cbd5e1", "RCC M35 Culvert Deck", feature_tag=tag))
+        for side, sy in (("left", -width_m / 2 + wall_t / 2), ("center", 0.0), ("right", width_m / 2 - wall_t / 2)):
+            added.append(_box_component(f"{tag}-wall-{side}", f"{title} {side.title()} Cell Wall", "concrete", [length_m, wall_t, max(0.8, height_m - wall_t)], _local_offset(cx, cy, cz, 0, sy, height_m / 2, yaw_deg), [0, 0, yaw_deg], "#b8c5d6", "RCC Cell Wall", feature_tag=tag))
+    elif feature_type == "pier_bent":
+        cap_w = max(width_m, 8.0)
+        added.append(_box_component(f"{tag}-pilecap", f"{title} Pile Cap", "pile_caps", [3.6, cap_w * 0.78, 1.4], _local_offset(cx, cy, cz, 0, 0, -0.7, yaw_deg), [0, 0, yaw_deg], "#94a3b8", "RCC M40 Pile Cap", feature_tag=tag))
+        for px in (-1.1, 1.1):
+            for py in (-cap_w * 0.24, cap_w * 0.24):
+                added.append(_cyl_component(f"{tag}-pile-{px:+.1f}-{py:+.1f}", f"{title} Bored Pile", "piles", 0.55, 9.0, _local_offset(cx, cy, cz, px, py, -5.9, yaw_deg), "#64748b", "Bored RCC Pile", feature_tag=tag))
+        for idx, py in enumerate((-cap_w * 0.22, cap_w * 0.22)):
+            added.append(_cyl_component(f"{tag}-col-{idx+1}", f"{title} Pier Column {idx+1}", "piers", 0.75, height_m, _local_offset(cx, cy, cz, 0, py, height_m / 2, yaw_deg), "#cbd5e1", "RCC M40 Pier", feature_tag=tag))
+        added.append(_box_component(f"{tag}-cap", f"{title} Hammerhead Cap", "pier_caps", [2.2, cap_w, 1.35], _local_offset(cx, cy, cz, 0, 0, height_m + 0.675, yaw_deg), [0, 0, yaw_deg], "#dbe4ee", "PT Pier Cap", feature_tag=tag))
+    elif feature_type == "solar_canopy":
+        added.append(_box_component(f"{tag}-array", f"{title} Photovoltaic Deck", "roof", [length_m, width_m, 0.18], _local_offset(cx, cy, cz, 0, 0, height_m, yaw_deg), [8.0, 0, yaw_deg], "#1e3a5f", "Monocrystalline PV Panel", roughness=0.25, metalness=0.55, feature_tag=tag))
+        for sx in (-length_m * 0.38, length_m * 0.38):
+            for sy in (-width_m * 0.35, width_m * 0.35):
+                added.append(_box_component(f"{tag}-post-{sx:+.1f}-{sy:+.1f}", f"{title} Steel Column", "steel", [0.3, 0.3, height_m], _local_offset(cx, cy, cz, sx, sy, height_m / 2, yaw_deg), [0, 0, yaw_deg], "#475569", "Structural Steel E350", roughness=0.42, metalness=0.72, feature_tag=tag))
+    elif feature_type == "stair_tower":
+        added.append(_box_component(f"{tag}-core", f"{title} Shear Core Shaft", "shear_core", [length_m, width_m, height_m], _local_offset(cx, cy, cz, 0, 0, height_m / 2, yaw_deg), [0, 0, yaw_deg], "#cbd5e1", "RCC M35 Core Wall", feature_tag=tag))
+        added.append(_box_component(f"{tag}-bulkhead", f"{title} Roof Bulkhead", "roof", [length_m + 0.4, width_m + 0.4, 1.8], _local_offset(cx, cy, cz, 0, 0, height_m + 0.9, yaw_deg), [0, 0, yaw_deg], "#94a3b8", "RCC Bulkhead", feature_tag=tag))
+    elif feature_type == "drainage_channel":
+        added.append(_box_component(f"{tag}-bed", f"{title} Channel Invert", "subsurface", [length_m, width_m, 0.28], _local_offset(cx, cy, cz, 0, 0, -height_m + 0.14, yaw_deg), [0, 0, yaw_deg], "#94a3b8", "Lined Concrete Invert", feature_tag=tag))
+        for side, sy in (("left", -width_m / 2 + 0.14), ("right", width_m / 2 - 0.14)):
+            added.append(_box_component(f"{tag}-wall-{side}", f"{title} {side.title()} Curb Wall", "concrete", [length_m, 0.28, height_m], _local_offset(cx, cy, cz, 0, sy, -height_m / 2, yaw_deg), [0, 0, yaw_deg], "#cbd5e1", "RCC Drain Wall", feature_tag=tag))
+    else:
+        added.append(_box_component(f"{tag}-roof", f"{title} Canopy Roof", "roof", [length_m, width_m, 0.28], _local_offset(cx, cy, cz, 0, 0, height_m, yaw_deg), [0, 0, yaw_deg], "#0f766e", "Architectural Canopy", roughness=0.35, metalness=0.45, feature_tag=tag))
+        for sx in (-length_m * 0.4, length_m * 0.4):
+            for sy in (-width_m * 0.38, width_m * 0.38):
+                added.append(_cyl_component(f"{tag}-col-{sx:+.1f}-{sy:+.1f}", f"{title} Canopy Column", "columns", 0.22, height_m, _local_offset(cx, cy, cz, sx, sy, height_m / 2, yaw_deg), "#475569", "Steel SHS Column", feature_tag=tag))
+    comps.extend(added)
+    doc["components"] = comps
+    enforce_pre_save_bim_qa({"components": added, "project_type": getattr(project, "project_type", None)}, strict_catalog_identity=True, check_connectivity=True, check_clashes=True, check_rebar=True)
+    enforce_pre_save_bim_qa(doc, strict_catalog_identity=True, check_connectivity=False, check_clashes=True, check_rebar=True)
+    meta = doc.setdefault("metadata", {})
+    history = list(meta.get("surgical_patches") or [])
+    history.append({"type": "add_local_civil_feature", "featureType": feature_type, "parentRevisionId": rev.id, "addedCount": len(added), "addedIds": [c["id"] for c in added]})
+    meta["surgical_patches"] = history[-20:]
+    doc.setdefault("units", getattr(project, "units", None) or "metric")
+    doc.setdefault("origin", {"lng": 0.0, "lat": 0.0, "elevation_m": 0.0, "heading_deg": 0.0})
+    return doc, added
+
+
 def execute(name, arguments, db, owner, request):
     if name not in REGISTRY:
         raise ValueError('Tool is not allowlisted')
+    if name in ("approve_project_concept", "approve_pipeline_part"):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "ASSISTANT_SELF_APPROVAL_FORBIDDEN",
+                "message": "AI assistant cannot self-approve project concepts or pipeline parts. A human owner or reviewer must approve.",
+            },
+        )
     if name in ('design_steel_structure', 'propagate_cross_discipline_changes', *_STUDIO_DESIGN_TOOLS.keys()):
         arguments = sanitize_tool_proposal(arguments, strict=True)
     elif name in (
@@ -1959,24 +2378,48 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
-        sync_mode = 'sync_revision' if getattr(request, 'autonomous_mode', False) else 'async_job'
-        mode = {'prepare_design_brief': 'brief_only', 'generate_3d_model': sync_mode,
-                'edit_3d_model': sync_mode, 'build_master_structure': 'sync_revision'}[name]
-        intent = args.intent.model_copy(update={'execution_mode': mode})
-        result = UnifiedStructureRouter().dispatch(db, p, owner, intent, scenario_name=getattr(args, 'scenario_name', None))
-        kind = 'design_generation' if result.get('job_id') else 'model_updated' if result.get('model_revision_id') else 'design_brief'
-        return {**result, 'kind': kind, 'projectId': p.id, 'scenarioId': result.get('scenario_id'),
-                'jobId': result.get('job_id'), 'revisionId': result.get('model_revision_id')}
+        if name == 'prepare_design_brief':
+            p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
+            intent = args.intent.model_copy(update={'execution_mode': 'brief_only'})
+            prepared = UnifiedStructureRouter().prepare(p, intent, db=db)
+            return {'kind': 'design_brief', 'status': 'brief_ready', 'projectId': p.id, **prepared.as_dict(), 'saved': False}
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
+        intent = args.intent.model_copy(update={'execution_mode': 'sync_revision'})
+        doc, output, prepared = _compile_intent_in_memory(
+            db, p, intent, scenario_name=getattr(args, 'scenario_name', None) or 'Assistant Candidate'
+        )
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='model_updated' if name == 'edit_3d_model' else 'design_generation',
+            owner_summary=f"Prepared {name.replace('_', ' ')} ({len(doc.get('components') or [])} components) for owner acceptance.",
+            changed_3d_count=len(doc.get('components') or []),
+            staged_payload_extra={
+                "candidate_doc": doc,
+                "capability_id": prepared.intent.capability_id,
+                "bim_qa_mode": "warn",
+                "result_template": {"capabilityId": prepared.intent.capability_id, "status": "staged"},
+            },
+            result_extra={"capabilityId": prepared.intent.capability_id, "componentCount": len(doc.get('components') or [])},
+        )
     if name == 'read_context':
         return current
     if name == 'list_projects':
-        query=db.query(Project).filter_by(user_id=owner)
+        from sqlalchemy import or_
+        query = (
+            db.query(Project)
+            .outerjoin(ProjectMember, ProjectMember.project_id == Project.id)
+            .filter(or_(Project.user_id == owner, ProjectMember.user_id == owner))
+            .distinct()
+        )
         return {'totalOwnedProjects':query.count(),'limit':50,'projects':[{'id':p.id,'name':p.name,'status':p.status} for p in query.order_by(Project.id.desc()).limit(50)]}
     if name == 'switch_active_studio':
         target_id = args.project_id or request.project_id
         if target_id is not None:
-            from app.core.project_access import require_project_access
             require_project_access(db, target_id, owner, min_role="viewer")
         return {
             'kind': 'studio_switch',
@@ -1987,18 +2430,18 @@ def execute(name, arguments, db, owner, request):
         }
     if name in _STUDIO_DESIGN_TOOLS:
         from app.api.routes.studios import execute_studio_run_and_persist
-        from app.core.project_access import require_project_access
         from app.db.models import ProjectHead
 
         studio_id = _STUDIO_DESIGN_TOOLS[name]
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p, _, _ = require_project_access(db, target_id, owner, min_role="editor", studio_id=studio_id)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit", studio_id=studio_id)
         head_row = db.get(ProjectHead, p.id)
         eff_target = args.target
         if head_row is not None and head_row.collaborative_mode and "target" not in getattr(args, "model_fields_set", set()):
             eff_target = "working_model"
+        eff_scope = "working_branch" if eff_target == "working_model" else "project_head"
         att_ids = list(getattr(args, "attachment_ids", None) or getattr(request, "attachment_ids", None) or [])
         req_artifacts = list(getattr(request, "_ingested_artifacts", None) or [])
         payload = execute_studio_run_and_persist(
@@ -2009,7 +2452,7 @@ def execute(name, arguments, db, owner, request):
             jurisdiction=args.jurisdiction,
             prompt=args.prompt,
             parameters=args.parameters,
-            persist_revision=True,
+            persist_revision=False,
             attachment_ids=att_ids,
             ingested_artifacts=req_artifacts or None,
             target=eff_target,
@@ -2021,92 +2464,93 @@ def execute(name, arguments, db, owner, request):
         }
         views_compact = [v.model_dump(mode='json') for v in payload.views_2d]
         schedules_compact = [s.model_dump(mode='json') for s in payload.schedules]
-        return {
-            'kind': 'dual_audience_report',
-            'projectId': payload.project_id,
-            'scenarioId': payload.scenario_id,
-            'revisionId': payload.revision_id,
-            'modelRevisionId': payload.revision_id,
-            'revisionNumber': payload.revision_number or 1,
-            'studio_id': payload.studio_id,
-            'dualAudienceReport': {
-                'kind': 'dual_audience_report',
-                'discipline': payload.studio_id,
-                'project_id': payload.project_id,
-                'revision_id': payload.revision_id,
-                'owner_summary': payload.owner_summary,
-                'engineer_deliverables': payload.engineer_deliverables,
-                'governance_summary': gov_summary,
+        owner_sum_str = str((payload.owner_summary or {}).get('headline') or (payload.owner_summary or {}).get('summary') or f"Prepared {studio_id} studio design for review.")
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='dual_audience_report',
+            owner_summary=owner_sum_str,
+            target_scope=eff_scope,
+            studio_id=studio_id,
+            readiness_state=payload.readiness_state,
+            changed_2d_count=len(views_compact),
+            changed_3d_count=max(1, len((payload.engineer_deliverables or {}).get('bom_summary') or [])),
+            staged_payload_extra={"attachment_ids": att_ids},
+            result_extra={
+                'scenarioId': payload.scenario_id,
+                'revisionId': payload.revision_id,
+                'modelRevisionId': payload.revision_id,
+                'revisionNumber': payload.revision_number or 1,
+                'studio_id': payload.studio_id,
+                'dualAudienceReport': {
+                    'kind': 'dual_audience_report',
+                    'discipline': payload.studio_id,
+                    'project_id': payload.project_id,
+                    'revision_id': payload.revision_id,
+                    'owner_summary': payload.owner_summary,
+                    'engineer_deliverables': payload.engineer_deliverables,
+                    'governance_summary': gov_summary,
+                },
+                'ownerSummary': payload.owner_summary,
+                'engineerDeliverables': payload.engineer_deliverables,
+                'governance': gov_summary,
+                'qaGate': {
+                    'passed': bool(payload.bim_qa.get('passed')),
+                    'summary': payload.bim_qa.get('summary'),
+                    'counts': payload.bim_qa.get('counts'),
+                    'violations': list(payload.bim_qa.get('violations') or [])[:16],
+                },
+                'views2d': views_compact,
+                'schedules': schedules_compact,
+                'target': eff_target,
+                'etag': payload.etag,
             },
-            'ownerSummary': payload.owner_summary,
-            'engineerDeliverables': payload.engineer_deliverables,
-            'governance': gov_summary,
-            'qaGate': {
-                'passed': bool(payload.bim_qa.get('passed')),
-                'summary': payload.bim_qa.get('summary'),
-                'counts': payload.bim_qa.get('counts'),
-                'violations': list(payload.bim_qa.get('violations') or [])[:16],
-            },
-            'views2d': views_compact,
-            'schedules': schedules_compact,
-            'target': eff_target,
-            'etag': payload.etag,
-            'saved': True,
-        }
+        )
     if name == 'propagate_cross_discipline_changes':
-        from app.db.models import ProjectHead, StudioWorkingModel
         from app.services.governance import propagate_studio_mutation
         from app.services.governance.revalidation_orchestrator import RevalidationOrchestrator
-        from app.services.pipeline.command_service import ProjectCommandService
 
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
-        has_wm = (
-            db.query(StudioWorkingModel.id)
-            .filter(StudioWorkingModel.project_id == p.id)
-            .first()
-            is not None
-        )
-        head_row = db.get(ProjectHead, p.id)
-        collab_mode = bool(head_row is not None and head_row.collaborative_mode)
-        handlers = (
-            RevalidationOrchestrator.build_dag_handlers(db, p.id, actor_id=owner)
-            if (getattr(args, 'recalculate', False) and (has_wm or collab_mode))
-            else None
-        )
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
+        handlers = RevalidationOrchestrator.build_dag_handlers(db, p.id, actor_id=owner) if args.recalculate else None
         prop_res = propagate_studio_mutation(args.trigger_node, {}, handlers=handlers)
-        ProjectCommandService().record_dag_propagation(
-            db,
-            project_id=p.id,
-            actor_id=owner,
-            trigger_node=prop_res['trigger_node'],
-            trigger_studio=prop_res['trigger_studio'],
-            dirty_nodes=list(prop_res['dirty_nodes']),
-            affected_studios=list(prop_res['affected_studios']),
-            recalculated_nodes=list(prop_res['recalculated_nodes']),
-            commit=True,
-        )
-        saved_flag = True
-        return {
-            'kind': 'cross_discipline_propagation',
-            'projectId': p.id,
+        prop_meta = {
             'trigger_node': prop_res['trigger_node'],
             'trigger_studio': prop_res['trigger_studio'],
             'dirty_nodes': list(prop_res['dirty_nodes']),
             'affected_studios': list(prop_res['affected_studios']),
             'recalculated_nodes': list(prop_res['recalculated_nodes']),
-            'records': [r.model_dump(mode='json') for r in prop_res['records']],
-            'saved': saved_flag,
         }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='cross_discipline_propagation',
+            owner_summary=f"Prepared cross-discipline propagation from {prop_meta['trigger_node']} affecting {len(prop_meta['affected_studios'])} studio(s).",
+            studio_id=prop_meta['trigger_studio'],
+            changed_3d_count=len(prop_meta['dirty_nodes']),
+            staged_payload_extra={"propagation": prop_meta},
+            result_extra={
+                **prop_meta,
+                'records': [r.model_dump(mode='json') for r in prop_res['records']],
+            },
+        )
     if name == 'generate_studio_2d_sheet':
         from app.api.routes.studios import execute_studio_run_and_persist
 
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "project:read")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         views_list: list[dict[str, Any]] = []
         want_kind = str(args.view_kind or 'plan').strip().lower()
@@ -2168,71 +2612,46 @@ def execute(name, arguments, db, owner, request):
         'approve_pipeline_part',
         'undo_pipeline_part',
     ):
-        import uuid as _uuid
-        from app.domain.project_pipeline import (
-            ConceptApproveRequest,
-            ConceptDraftRequest,
-            PartApproveRequest,
-            PartExecuteRequest,
-            PartPlanRequest,
-            PartPreviewRequest,
-            PartUndoRequest,
-        )
+        from app.domain.project_pipeline import PartPreviewRequest
         from app.services.pipeline.command_service import ProjectCommandService
 
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
         svc = ProjectCommandService()
-        cmd_id = getattr(args, 'command_id', None) or f"asst-{name}-{_uuid.uuid4().hex[:10]}"
 
         if name == 'get_project_pipeline_state':
             payload, etag = svc.get_state(db, target_id, owner)
             return {'kind': 'pipeline_stage_update', 'action': 'state', 'etag': etag, **payload, 'saved': False}
-        if name == 'draft_project_concept':
-            req = ConceptDraftRequest(
-                command_id=cmd_id,
-                title=args.title,
-                summary=args.summary,
-                datum_elevation_m=args.datum_elevation_m,
-                soil_sbc_kpa=args.soil_sbc_kpa,
-                soil_source=args.soil_source,
-                jurisdiction=args.jurisdiction,
-                navigation_mode=args.navigation_mode,
-                zones=args.zones,
-                interfaces=args.interfaces,
+        if name == 'approve_project_concept' or name == 'approve_pipeline_part':
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "ASSISTANT_SELF_APPROVAL_FORBIDDEN",
+                    "message": "AI assistant cannot self-approve project concepts or pipeline parts.",
+                },
             )
-            payload, etag = svc.draft_concept(db, target_id, owner, req)
-            return {'kind': 'pipeline_stage_update', 'action': 'concept_draft', 'etag': etag, **payload, 'saved': True}
-        if name == 'approve_project_concept':
-            req = ConceptApproveRequest(command_id=cmd_id, note=args.note)
-            payload, etag = svc.approve_concept(db, target_id, owner, req)
-            return {'kind': 'pipeline_stage_update', 'action': 'concept_approve', 'etag': etag, **payload, 'saved': True}
-        if name == 'preview_and_plan_pipeline_part':
-            if args.persist_plan:
-                req = PartPlanRequest(command_id=cmd_id, zone_id=args.zone_id, part_id=args.part_id, parameters=args.parameters)
-                payload, etag = svc.plan_part(db, target_id, owner, req)
-                return {'kind': 'pipeline_stage_update', 'action': 'part_plan', 'etag': etag, **payload, 'saved': True}
+        require_project_capability(db, target_id, owner, "draft:create_or_edit")
+        if name == 'preview_and_plan_pipeline_part' and not args.persist_plan:
             prev = svc.preview_part(db, target_id, owner, PartPreviewRequest(zone_id=args.zone_id, part_id=args.part_id, parameters=args.parameters))
             return {'kind': 'pipeline_stage_update', 'action': 'part_preview', **prev, 'saved': False}
-        if name == 'execute_pipeline_part':
-            req = PartExecuteRequest(
-                command_id=cmd_id,
-                zone_id=args.zone_id,
-                part_id=args.part_id,
-                parameters=args.parameters,
-                auto_run_stage_parts=args.auto_run_stage_parts,
-            )
-            payload, etag = svc.execute_part(db, target_id, owner, req)
-            return {'kind': 'pipeline_stage_update', 'action': 'part_execute', 'etag': etag, **payload, 'saved': True}
-        if name == 'approve_pipeline_part':
-            req = PartApproveRequest(command_id=cmd_id, zone_id=args.zone_id, part_id=args.part_id, note=args.note)
-            payload, etag = svc.approve_part(db, target_id, owner, req)
-            return {'kind': 'pipeline_stage_update', 'action': 'part_approve', 'etag': etag, **payload, 'saved': True}
-        if name == 'undo_pipeline_part':
-            req = PartUndoRequest(command_id=cmd_id, target_revision_id=args.target_revision_id, target_command_id=args.target_command_id)
-            payload, etag = svc.undo_command(db, target_id, owner, req)
-            return {'kind': 'pipeline_stage_update', 'action': 'part_undo', 'etag': etag, **payload, 'saved': True}
+        action_map = {
+            'draft_project_concept': 'concept_draft',
+            'preview_and_plan_pipeline_part': 'part_plan',
+            'execute_pipeline_part': 'part_execute',
+            'undo_pipeline_part': 'part_undo',
+        }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=target_id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='pipeline_stage_update',
+            owner_summary=f"Prepared pipeline action '{action_map[name]}' for owner acceptance.",
+            result_extra={'action': action_map[name]},
+        )
     if name == 'read_diagnostics':
         from fastapi import Response
         from app.api.routes.runtime_diagnostics import diagnostics
@@ -2242,9 +2661,11 @@ def execute(name, arguments, db, owner, request):
         'cad2d_apply_commands',
         'cad2d_calibrate_and_trace_underlay',
         'cad2d_manage_sheet_set',
+        'cad2d_slice_section',
         'cad2d_preview_bim_sync',
         'cad2d_export_and_publish',
         'cad2d_list_engines',
+        'cad2d_dxf_three_way_merge',
     ):
         return _execute_cad2d_tool(name, args, db, owner, request)
     if name == 'read_capabilities':
@@ -2256,7 +2677,7 @@ def execute(name, arguments, db, owner, request):
         if project is None:
             raise ValueError('Open a project first')
         from app.services.ai.copilot import build_copilot_context
-        p = get_owned_project(request.project_id,db,owner)
+        p, _, _ = require_project_access(db, request.project_id, owner, min_role="viewer")
         data = build_copilot_context(db,p)
         return {k:data.get(k) for k in ('latest_estimate','calculated_summary')}
     if name == 'navigate':
@@ -2267,7 +2688,7 @@ def execute(name, arguments, db, owner, request):
         target_id=args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        get_owned_project(target_id,db,owner)
+        require_project_access(db, target_id, owner, min_role="viewer")
         if target_id != request.project_id:
             target_revision=db.query(ModelRevision).filter_by(project_id=target_id).order_by(ModelRevision.id.desc()).first()
             project={'revisionId':target_revision.id if target_revision else None,'selected':[]}
@@ -2279,7 +2700,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         site_constraints = synthesize_site_constraints(
             p, db=db, user_id=getattr(owner, "id", owner if isinstance(owner, int) else None)
         )
@@ -2360,13 +2781,12 @@ def execute(name, arguments, db, owner, request):
                 pass
         return brief_dict
     if name == 'design_steel_structure':
-        from app.db.models import AuditLog, DesignScenario, ModelPlacement, QuantityEstimate
-        from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
+        from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
 
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit", studio_id="structural")
         steel_res = _build_steel_intelligence_payload(
             p,
             args.model_dump(mode='json', exclude_none=True),
@@ -2395,35 +2815,10 @@ def execute(name, arguments, db, owner, request):
         doc_meta.setdefault('cde_state', 'WIP')
         doc_meta.setdefault('cde_suitability', 'S0')
         doc_meta['source_tool'] = 'design_steel_structure'
-        qa = enforce_pre_save_bim_qa(
-            doc,
-            strict_catalog_identity=True,
-            check_connectivity=True,
-            check_clashes=True,
-            check_rebar=True,
-            require_math_to_bim_gates=True,
-        )
-
-        scen = DesignScenario(
-            project_id=p.id,
-            name=basis.title[:200],
-            input_parameters_json=basis.model_dump(mode='json'),
-            design_output_json={
-                'workflow': 'design_steel_structure',
-                'archetype': basis.archetype,
-                'resolved_dimensions': pkg.resolved_dimensions,
-                'math_to_bim_gates': pkg.gate_report,
-                'escalation': pkg.escalation,
-            },
-            assumptions_json={'assumed_inputs': list(basis.assumed_inputs)},
-            status='completed',
-        )
-        db.add(scen)
-        db.flush()
+        qa = evaluate_pre_save_bim_qa(doc, strict_catalog_identity=True, check_connectivity=True, check_clashes=True, check_rebar=True, require_math_to_bim_gates=True)
 
         doc['schema_version'] = 1
         doc['project_id'] = p.id
-        doc['scenario_id'] = scen.id
         doc['project_type'] = p.project_type
         doc.setdefault('units', p.units or 'metric')
         doc.setdefault(
@@ -2435,7 +2830,6 @@ def execute(name, arguments, db, owner, request):
                 'heading_deg': 0.0,
             },
         )
-
         dual_pre = adapter.format_dual_audience_output(pkg, project_id=p.id, revision_id=0)
         studios_meta = doc_meta.setdefault('studios', {})
         existing_struct_snap = dict(studios_meta.get('structural') or {})
@@ -2451,215 +2845,307 @@ def execute(name, arguments, db, owner, request):
                 'metrics': dict(pkg.resolved_dimensions or {}),
                 'owner_summary': dual_pre.owner_summary.model_dump(mode='json'),
                 'engineer_deliverables': dual_pre.engineer_deliverables.model_dump(mode='json'),
-                'bim_qa': {
-                    'passed': bool(qa.get('passed', True)),
-                    'summary': qa.get('summary'),
-                    'counts': qa.get('counts'),
-                },
+                'bim_qa': {'passed': bool(qa.get('passed', True)), 'summary': qa.get('summary'), 'counts': qa.get('counts')},
                 'views_2d': list(existing_struct_snap.get('views_2d') or (pkg.gate_report or {}).get('views_2d') or []),
                 'schedules': list(existing_struct_snap.get('schedules') or (pkg.gate_report or {}).get('schedules') or []),
             }
         )
         studios_meta['structural'] = existing_struct_snap
-
-        from app.services.pipeline.command_service import ProjectCommandService
-        rev = ProjectCommandService().commit_external_revision(
-            db,
-            project_id=p.id,
-            scenario_id=scen.id,
-            actor_id=owner,
-            document=doc,
-            source='design_steel_structure',
-            action='design_steel_structure',
-            studio_id='structural',
-            prompt=args.prompt[:500],
-            allow_in_collaborative_mode=False,
-            validate_doc=False,
-            bim_qa_mode='warn',
-            commit=False,
-        ).revision
-
-        db.add(
-            ModelPlacement(
-                project_id=p.id,
-                model_revision_id=rev.id,
-                placement_mode='GROUND_RELATIVE',
-                height_reference='TERRAIN',
-                placement_state='PLACED',
-                anchor_longitude=float(p.center_lng if p.center_lng is not None else 73.8567),
-                anchor_latitude=float(p.center_lat if p.center_lat is not None else 18.5204),
-                anchor_elevation=0.0,
-            )
-        )
-        fab = pkg.fabrication_schedule or {}
-        fab_sum = fab.get('summary') if isinstance(fab.get('summary'), dict) else {}
-        steel_kg = float(fab.get('totalSteelMassKg') or fab_sum.get('total_steel_mass_kg') or fab.get('total_steel_mass_kg') or (pkg.resolved_dimensions.get('steel_tonnage_t', 0.0) * 1000.0))
-        db.add(
-            QuantityEstimate(
-                design_scenario_id=scen.id,
-                model_revision_id=rev.id,
-                steel_kg=round(steel_kg, 2),
-                concrete_m3=round(float(fab_sum.get('foundation_concrete_m3') or 0.0), 2),
-                total_cost_estimate=round(float(fab_sum.get('estimated_cost_inr') or 0.0), 2),
-                line_items_json=list(fab.get('piece_mark_bom') or fab.get('pieceMarkBom') or [])[:60],
-            )
-        )
-        db.add(
-            AuditLog(
-                user_id=owner,
-                project_id=p.id,
-                action='assistant.design_steel_structure',
-                entity_type='model_revision',
-                entity_id=str(rev.id),
-                metadata_json={
-                    'archetype': basis.archetype,
-                    'readiness_state': pkg.governance.readiness_state,
-                    'max_ur': round(float(pkg.gate_report.get('max_ur') or 0.0), 4),
-                    'qa_passed': bool(qa.get('passed', True)),
-                },
-            )
-        )
-        db.commit()
-        db.refresh(rev)
-
-        dual = adapter.format_dual_audience_output(pkg, project_id=p.id, revision_id=rev.id)
-        steel_studio = ((doc.get('metadata') or {}).get('studios') or {}).get('structural') or {}
-        steel_views = list(steel_studio.get('views_2d') or (pkg.gate_report or {}).get('views_2d') or [])
-        steel_scheds = list(steel_studio.get('schedules') or (pkg.gate_report or {}).get('schedules') or [])
-        return {
-            'kind': 'dual_audience_steel_report',
+        steel_views = list(existing_struct_snap.get('views_2d') or [])
+        steel_scheds = list(existing_struct_snap.get('schedules') or [])
+        result_extra = {
             'studio_id': 'structural',
-            'projectId': p.id,
-            'scenarioId': scen.id,
-            'revisionId': rev.id,
-            'modelRevisionId': rev.id,
-            'revisionNumber': rev.revision_number,
             'cdeState': 'WIP',
-            'status': 'completed',
+            'status': 'staged',
             'title': basis.title,
             'archetype': basis.archetype,
             'resolvedDimensions': pkg.resolved_dimensions,
-            'dualAudienceReport': dual.model_dump(mode='json'),
-            'ownerSummary': dual.owner_summary.model_dump(mode='json'),
-            'engineerDeliverables': dual.engineer_deliverables.model_dump(mode='json'),
-            'governance': dual.governance_summary,
+            'dualAudienceReport': dual_pre.model_dump(mode='json'),
+            'ownerSummary': dual_pre.owner_summary.model_dump(mode='json'),
+            'engineerDeliverables': dual_pre.engineer_deliverables.model_dump(mode='json'),
+            'governance': dual_pre.governance_summary,
             'views2d': steel_views,
             'schedules': steel_scheds,
-            'dstvNc1Url': dual.engineer_deliverables.dstv_nc1_url,
-            'dstvNc1Ready': dual.engineer_deliverables.dstv_nc1_ready,
-            'dstvLockReason': dual.engineer_deliverables.dstv_lock_reason,
-            'ifcUrl': f'/api/projects/{p.id}/exports/model.ifc?revision_id={rev.id}',
-            'qaGate': {
-                'passed': bool(qa.get('passed', True)),
-                'summary': qa.get('summary'),
-                'counts': qa.get('counts'),
-            },
-            'mathToBimGates': (
-                {k: v for k, v in pkg.gate_report.items() if k not in ('views_2d', 'schedules')}
-                if isinstance(pkg.gate_report, dict)
-                else pkg.gate_report
-            ),
+            'dstvNc1Url': dual_pre.engineer_deliverables.dstv_nc1_url,
+            'dstvNc1Ready': dual_pre.engineer_deliverables.dstv_nc1_ready,
+            'dstvLockReason': dual_pre.engineer_deliverables.dstv_lock_reason,
+            'qaGate': {'passed': bool(qa.get('passed', True)), 'summary': qa.get('summary'), 'counts': qa.get('counts')},
+            'mathToBimGates': ({k: v for k, v in pkg.gate_report.items() if k not in ('views_2d', 'schedules')} if isinstance(pkg.gate_report, dict) else pkg.gate_report),
             'escalation': pkg.escalation,
-            'saved': True,
         }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='dual_audience_steel_report',
+            owner_summary=str(dual_pre.owner_summary.headline if hasattr(dual_pre.owner_summary, 'headline') else basis.title),
+            studio_id='structural',
+            readiness_state=pkg.governance.readiness_state,
+            changed_2d_count=len(steel_views),
+            changed_3d_count=len(doc.get('components') or []),
+            assumed_inputs=list(basis.assumed_inputs),
+            staged_payload_extra={'candidate_doc': doc, 'bim_qa_mode': 'warn', 'result_template': result_extra},
+            result_extra=result_extra,
+        )
     if name == 'build_master_structure':
-        from app.domain.structure_intent import ValidatedDesignBasis
-        from app.services.design.master_build_pipeline import persist_master_structure_build
+        from types import SimpleNamespace
+        from app.domain.structure_intent import DimensionSpecification, ValidatedDesignBasis
+        from app.services.design.assistant_design_orchestrator import AssistantDesignRequest, orchestrate_structure_from_brief
+        from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
+        from app.services.design.master_build_pipeline import (
+            _resolve_project_site_context,
+            build_0_to_100_stages,
+            normalize_components_for_layers,
+        )
+        from app.services.design.semantic_intent import build_semantic_design_spec
         from app.services.design.unified_router import UnifiedStructureRouter
 
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
-        resolved_master, _ = UnifiedStructureRouter().resolve_intent(
-            StructureGenerationIntent(
-                master_registry_id=args.registry_id,
-                brief=args.brief_text or '',
-                design_basis=ValidatedDesignBasis(
-                    jurisdiction=args.jurisdiction,
-                    soil_bearing_kpa=args.soil_bearing_kpa,
-                    wind_speed_ms=args.wind_speed_ms,
-                    seismic_zone=args.seismic_zone,
-                ),
-            ),
-            p.project_type,
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
+        valid_jur = args.jurisdiction if args.jurisdiction in ("IN", "US", "EU", "UK", "ME") else "IN"
+        site_ctx, _, _ = _resolve_project_site_context(db, p, args.soil_bearing_kpa, args.seismic_zone)
+        overrides: dict[str, Any] = {
+            k: v for k, v in {
+                "floors": args.floors, "span_length_m": args.span_m, "width_m": args.width_m,
+                "depth_m": args.depth_m, "length_m": args.length_m, "height_m": args.height_m,
+                "foundation_type": args.foundation_type, "massing_style": args.massing_style,
+                "roof_style": args.roof_style, "facade_style": args.facade_style,
+                "structural_system": args.structural_system, "include_mepf": args.include_mepf,
+            }.items() if v is not None
+        }
+        sem = build_semantic_design_spec(
+            prompt_notes=args.brief_text, overrides=overrides, site_constraints=site_ctx,
+            project_type=getattr(p, "project_type", None), master_registry_id=args.registry_id,
         )
-        _m_reg = str(resolved_master.master_registry_id or args.registry_id or '').lower()
-        _m_brief = str(args.brief_text or '').lower()
-        _s_res = None
-        _pre_gov_transform = None
-        if any(k in _m_reg or k in _m_brief for k in ('peb', 'warehouse', 'arched_glazed_hall', 'hybrid_steel_frame', 'crane bay', 'steel frame', 'industrial shed')):
-            try:
-                _s_res = _build_steel_intelligence_payload(
-                    p,
-                    {
-                        'prompt': args.brief_text or _m_reg or 'Steel structure',
-                        'width_m': args.width_m or args.span_m,
-                        'depth_m': args.depth_m or args.length_m,
-                        'eave_height_m': args.height_m,
-                        'wind_speed_ms': args.wind_speed_ms,
-                        'seismic_zone': args.seismic_zone,
-                        'soil_sbc_kpa': args.soil_bearing_kpa,
-                    },
-                    getattr(request, '_ingested_artifacts', None),
-                )
-                if not _s_res.get('clarification_required') and _s_res.get('package') is not None:
-                    from app.services.governance.audit_trail import attach_governance_metadata
-                    _gov_pkg = _s_res['package'].governance
-                    _pre_gov_transform = lambda d: attach_governance_metadata(d, _gov_pkg)
-            except Exception:
-                _s_res = None
-        master_res = persist_master_structure_build(
-            db,
-            p,
-            owner,
-            brief_text=args.brief_text,
-            jurisdiction=args.jurisdiction,
-            soil_bearing_kpa=args.soil_bearing_kpa,
-            wind_speed_ms=args.wind_speed_ms,
-            seismic_zone=args.seismic_zone,
-            floors=args.floors,
-            span_m=args.span_m,
-            registry_id=resolved_master.master_registry_id or args.registry_id,
-            width_m=args.width_m,
-            depth_m=args.depth_m,
-            length_m=args.length_m,
-            height_m=args.height_m,
-            foundation_type=args.foundation_type,
-            massing_style=args.massing_style,
-            roof_style=args.roof_style,
-            facade_style=args.facade_style,
-            structural_system=args.structural_system,
-            include_mepf=args.include_mepf,
+        effective_registry = args.registry_id or sem.master_registry_id
+        effective_brief = f"{effective_registry} {args.brief_text}".strip() if effective_registry else args.brief_text
+        dim_vals: dict[str, int | float] = {}
+        if args.floors is not None:
+            dim_vals["floors"] = int(args.floors)
+        elif "floors" in sem.dimensions and isinstance(sem.dimensions["floors"], int):
+            dim_vals["floors"] = int(sem.dimensions["floors"])
+        if args.width_m is not None:
+            dim_vals["width_m"] = float(args.width_m)
+        elif "width_m" in sem.dimensions:
+            dim_vals["width_m"] = float(sem.dimensions["width_m"])
+        if args.depth_m is not None:
+            dim_vals["depth_m"] = float(args.depth_m)
+        elif "depth_m" in sem.dimensions:
+            dim_vals["depth_m"] = float(sem.dimensions["depth_m"])
+        if args.length_m is not None:
+            dim_vals["length_m"] = float(args.length_m)
+        elif "length_m" in sem.dimensions:
+            dim_vals["length_m"] = float(sem.dimensions["length_m"])
+        if args.span_m is not None:
+            dim_vals["span_m"] = float(args.span_m)
+        elif "span_length_m" in sem.dimensions:
+            dim_vals["span_m"] = float(sem.dimensions["span_length_m"])
+        if args.height_m is not None:
+            dim_vals["height_m"] = float(args.height_m)
+        basis_kwargs: dict[str, Any] = {"jurisdiction": valid_jur}
+        if args.soil_bearing_kpa is not None:
+            basis_kwargs["soil_bearing_kpa"] = float(args.soil_bearing_kpa)
+        if args.wind_speed_ms is not None:
+            basis_kwargs["wind_speed_ms"] = float(args.wind_speed_ms)
+        if args.seismic_zone:
+            basis_kwargs["seismic_zone"] = str(args.seismic_zone)
+        router = UnifiedStructureRouter()
+        provisional_intent = StructureGenerationIntent(
+            master_registry_id=effective_registry,
+            brief=effective_brief,
+            semantic_profile=sem.semantic_profile.model_dump(mode="json"),
+            explicit_requirements=list(sem.explicit_overrides),
+            design_basis=ValidatedDesignBasis(**basis_kwargs),
+            foundation_type=args.foundation_type if args.foundation_type in ("pile_group", "stepped_footing", "raft", "abutment_spread", "strip_footing") else None,
+            generation_mode="high_detail",
+            execution_mode="sync_revision",
             idempotency_key=args.idempotency_key,
-            pre_persist_doc_transform=_pre_gov_transform,
         )
-        if _s_res and not _s_res.get('clarification_required') and _s_res.get('package') is not None:
+        resolved_master, capability = router.resolve_intent(provisional_intent, p.project_type)
+        cap_aliases = dict(capability.aliases)
+        cap_bounds = capability.dimension_bounds
+        if "depth_m" in cap_bounds and "length_m" not in cap_bounds:
+            if "length_m" in dim_vals and (args.depth_m is None and ("depth_m" not in dim_vals or args.length_m is not None)):
+                dim_vals["depth_m"] = float(dim_vals["length_m"])
+            dim_vals.pop("length_m", None)
+        filtered_dims: dict[str, int | float] = {}
+        for dk, dv in dim_vals.items():
+            mapped = cap_aliases.get(dk, dk)
+            bound = cap_bounds.get(mapped)
+            if bound is not None:
+                filtered_dims[dk] = int(dv) if bound.integral else float(dv)
+        intent = provisional_intent.model_copy(update={
+            "capability_id": capability.capability_id,
+            "master_registry_id": resolved_master.master_registry_id,
+            "dimensions": DimensionSpecification(values=filtered_dims, provenance={k: "user_provided" for k in filtered_dims}),
+            "foundation_type": resolved_master.foundation_type if capability.geometry_mode == "compiler" else None,
+        })
+        doc, output, _ = _compile_intent_in_memory(db, p, intent, scenario_name="Master Build Staged")
+        label = str(resolved_master.subtype or capability.structure_form.replace("_", " ").title())
+        cnum = int(capability.category_number or 1)
+        comps = normalize_components_for_layers(doc.get("components") or [], label)
+        stages = build_0_to_100_stages(comps, label)
+        doc["components"] = comps
+        bim_qa = evaluate_pre_save_bim_qa(doc, strict_catalog_identity=True, check_connectivity=True, check_clashes=True, check_rebar=True, check_4d=True)
+        req_m = AssistantDesignRequest(
+            brief_text=effective_brief, master_registry_id=resolved_master.master_registry_id or effective_registry,
+            jurisdiction=valid_jur, soil_bearing_kpa=args.soil_bearing_kpa, wind_speed_ms=args.wind_speed_ms,
+            seismic_zone=args.seismic_zone, floors=args.floors, span_m=args.span_m, length_m=args.length_m,
+            width_m=args.width_m, height_m=args.height_m, site_context=site_ctx, crs=site_ctx.get("crs"), include_binary_exports=False,
+        )
+        orch = orchestrate_structure_from_brief(req_m)
+        interp = orch["interpretation"]
+        boq = orch.get("boq_and_cost") or orch.get("boq") or {}
+        lod_summary = orch.get("lod_status") or orch.get("lod_summary") or {}
+        review = orch.get("engineering_review") or {}
+        from app.services.governance.models import IndependentVerificationResult
+        from app.services.governance.readiness import DesignReadinessStateMachine, evaluate_lod_status as _eval_gov_lod
+
+        doc_meta = doc.setdefault("metadata", {})
+        gov = orch.get("governance") or doc_meta.get("governance") or output.get("governance")
+        dual = orch.get("dual_audience_report") or doc_meta.get("dual_audience_report") or output.get("dual_audience_report")
+        completeness = orch.get("completeness_report") or doc_meta.get("completeness_report") or output.get("completeness_report")
+        ind_ver = orch.get("independent_verification") or doc_meta.get("independent_verification") or output.get("independent_verification")
+        code_cov = orch.get("code_coverage") or (gov.get("code_coverage") if isinstance(gov, dict) else None) or doc_meta.get("code_coverage") or output.get("code_coverage")
+        solver_meta = orch.get("solver_meta") or doc_meta.get("solver_meta") or output.get("solver_meta") or {}
+
+        has_unsupported = any(
+            cov in ("UNSUPPORTED", "PARTIAL")
+            for rec in (code_cov or [])
+            if isinstance(rec, dict)
+            for cov in (rec.get("check_coverage") or {}).values()
+        )
+        assumed_list: list[str] = list((gov.get("assumed_inputs") if isinstance(gov, dict) else None) or [])
+        for m in (review.get("missing_inputs") or []):
+            if isinstance(m, dict):
+                txt = f"{m.get('field')}: {m.get('reason') or m.get('default_assumed') or m.get('message') or 'assumed'}"
+                if txt not in assumed_list:
+                    assumed_list.append(txt)
+            elif m is not None and str(m) not in assumed_list:
+                assumed_list.append(str(m))
+        has_assumed = bool(assumed_list or args.soil_bearing_kpa is None)
+        compliance_allowed = bool(isinstance(gov, dict) and gov.get("compliance_claim_allowed")) and not has_unsupported and not has_assumed
+        iv_obj: IndependentVerificationResult | None = None
+        if isinstance(ind_ver, dict):
             try:
-                _dual_m = _s_res['adapter'].format_dual_audience_output(
-                    _s_res['package'],
-                    project_id=p.id,
-                    revision_id=master_res.get('revisionId'),
-                )
-                master_res['dualAudienceReport'] = _dual_m.model_dump(mode='json')
-                master_res['governance'] = _dual_m.governance_summary
-                master_res['dstvNc1Ready'] = _dual_m.engineer_deliverables.dstv_nc1_ready
-                master_res['dstvNc1Url'] = _dual_m.engineer_deliverables.dstv_nc1_url
+                iv_obj = IndependentVerificationResult.model_validate(ind_ver)
             except Exception:
-                pass
-        return master_res
+                iv_obj = None
+        gov_lod = _eval_gov_lod(comps)
+        lod_detailed = bool(gov_lod.get("lod_detailed")) or int(lod_summary.get("achieved_lod") or 0) >= 350
+        audit_entries = (gov.get("audit_entries") or gov.get("audit_trail") or []) if isinstance(gov, dict) else []
+        max_util = (
+            max((float(e.get("utilization_ratio") or 0.0) for e in audit_entries if isinstance(e, dict)), default=None)
+            if audit_entries
+            else None
+        )
+        solver_converged = bool(solver_meta.get("converged")) and int(solver_meta.get("convergence_code", 0)) == 0 if solver_meta else False
+        ids_passed = bool((doc_meta.get("ids_validation") or {}).get("passed", False))
+        computed_readiness, readiness_blockers = DesignReadinessStateMachine.evaluate(
+            has_geometry=bool(comps),
+            lod_detailed=lod_detailed,
+            has_assumed_inputs=has_assumed,
+            bim_qa_passed=bool(bim_qa.get("passed", False)),
+            critical_clashes=int(bim_qa.get("critical_clash_count") or 0),
+            floating_parts=int(bim_qa.get("floating_parts_count") or 0),
+            ids_passed=ids_passed,
+            solver_converged=solver_converged,
+            max_utilization=max_util,
+            independent_verification=iv_obj,
+            compliance_claim_allowed=compliance_allowed,
+        )
+        if isinstance(gov, dict):
+            gov = {
+                **gov,
+                "readiness_state": computed_readiness,
+                "readiness_blockers": list(dict.fromkeys([*(gov.get("readiness_blockers") or []), *readiness_blockers])),
+                "compliance_claim_allowed": compliance_allowed,
+            }
+
+        spec_badges = list(
+            orch.get("specialist_review_badges")
+            or doc_meta.get("specialist_review_badges")
+            or ((dual.get("specialist_review_badges") if isinstance(dual, dict) else None) or [])
+        )
+        zone_decomp = list(
+            orch.get("zone_decomposition")
+            or doc_meta.get("zone_decomposition")
+            or ((dual.get("zone_decomposition") if isinstance(dual, dict) else None) or [])
+        )
+        doc_meta.update({
+            "cde_state": "WIP", "cde_suitability": "S0", "cde_locked": False,
+            "master_structure_id": resolved_master.master_registry_id or interp["matched_registry_id"],
+            "structure_label": label, "category_title": interp["category_title"],
+            "build_stages": stages, "lod_summary": lod_summary, "engineering_review": review,
+            "bim_qa_gate": {k: bim_qa[k] for k in ("passed", "counts", "clash_readiness_score", "rebar_release_status", "summary") if k in bim_qa},
+            "requirements_report": sem.requirements_report,
+            **({"admission_mode": orch["admission_mode"]} if orch.get("admission_mode") else {}),
+            **({"specialist_review_badges": spec_badges} if spec_badges else {}),
+            **({"zone_decomposition": zone_decomp} if zone_decomp else {}),
+            **({"governance": gov} if gov is not None else {}),
+            **({"dual_audience_report": dual} if dual is not None else {}),
+            **({"completeness_report": completeness} if completeness is not None else {}),
+            **({"independent_verification": ind_ver} if ind_ver is not None else {}),
+            **({"code_coverage": code_cov} if code_cov is not None else {}),
+            **({"solver_meta": solver_meta} if solver_meta else {}),
+        })
+        result_extra = {
+            "capabilityId": capability.capability_id,
+            "masterStructureId": resolved_master.master_registry_id or interp["matched_registry_id"],
+            "structureLabel": label,
+            "categoryNumber": cnum,
+            "categoryTitle": interp["category_title"],
+            "jurisdiction": req_m.jurisdiction,
+            "componentCount": len(comps),
+            "buildStages": stages,
+            "lodSummary": lod_summary,
+            "requirementsReport": sem.requirements_report,
+            "readinessState": computed_readiness,
+            "complianceClaimAllowed": compliance_allowed,
+            "qaGate": {k: bim_qa[k] for k in ("passed", "counts", "clash_readiness_score", "rebar_release_status", "summary") if k in bim_qa},
+            "boqSummary": {"currency": boq.get("currency", "INR"), "estimatedCostLocal": boq.get("estimated_cost_local", boq.get("total_cost_local", 0.0)), "totalVolumeM3": boq.get("total_volume_m3", 0.0), "totalMassTons": boq.get("total_mass_tons", 0.0)},
+            "progressiveReveal": True,
+            **({"admissionMode": orch["admission_mode"]} if orch.get("admission_mode") else {}),
+            **({"specialistReviewBadges": spec_badges} if spec_badges else {}),
+            **({"zoneDecomposition": zone_decomp} if zone_decomp else {}),
+            **({"governance": gov} if gov is not None else {}),
+            **({"dualAudienceReport": dual} if dual is not None else {}),
+            **({"ownerSummary": dual.get("owner_summary")} if isinstance(dual, dict) and dual.get("owner_summary") else {}),
+            **({"engineerDeliverables": dual.get("engineer_deliverables")} if isinstance(dual, dict) and dual.get("engineer_deliverables") else {}),
+            **({"completenessReport": completeness} if completeness is not None else {}),
+            **({"independentVerification": ind_ver} if ind_ver is not None else {}),
+            **({"codeCoverage": code_cov} if code_cov is not None else {}),
+        }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='master_build_0_to_100',
+            owner_summary=f"Prepared Master Structure '{label}' ({len(comps)} components) for owner acceptance.",
+            readiness_state=computed_readiness,
+            changed_3d_count=len(comps),
+            assumed_inputs=assumed_list,
+            staged_payload_extra={"candidate_doc": doc, "bim_qa_mode": "enforce", "result_template": result_extra},
+            result_extra=result_extra,
+        )
     if name == 'generate_3d_model':
         from app.core.project_catalog import asset_supports_generation
-        from app.db.models import DesignScenario
-        from app.services import jobs
         from app.services.assistant.site_intelligence import synthesize_site_constraints
         from app.services.design.engineering_brief import build_engineering_brief
-        from app.services.design.unified_router import UnifiedStructureRouter
+        from app.services.design.unified_router import UnifiedStructureRouter, intent_from_legacy_parameters
 
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
         site_constraints = synthesize_site_constraints(
             p, db=db, user_id=getattr(owner, "id", owner if isinstance(owner, int) else None)
         )
@@ -2725,30 +3211,21 @@ def execute(name, arguments, db, owner, request):
         brief_summary = brief.model_dump(exclude={'design_spec'})
         avoid_stations = list(site_constraints.get('avoidStations') or []) if args.avoid_crossing_stations else []
         computed_math = _compute_engineering_math(spec, _site_metrics(p))
-        exec_mode = 'sync_revision' if getattr(request, 'autonomous_mode', False) else 'async_job'
-        dispatched = _dispatch_legacy_unified_tool(
-            db,
-            p,
-            owner,
-            spec=spec,
-            brief_summary=brief_summary,
-            overrides=overrides,
-            custom_modules=args.custom_modules,
-            structure_type=args.structure_type,
-            prompt_notes=args.prompt_notes,
-            scenario_name=args.scenario_name,
-            avoid_stations=avoid_stations,
-            execution_mode=exec_mode,
+        legacy_params: dict[str, Any] = {
+            **overrides, 'archetype': spec.archetype, 'foundation_type': spec.foundation_type,
+            'superstructure_system': spec.superstructure_system, 'roof_or_deck_type': spec.roof_or_deck_type,
+            'custom_modules': args.custom_modules, 'semantic_profile': spec.semantic_profile.model_dump(mode='json'),
+            'design_spec': {k: v for k, v in spec.model_dump(mode='json').items() if k != 'dimensions'},
+        }
+        if args.structure_type is not None:
+            legacy_params['structure_type'] = args.structure_type
+        legacy_intent = intent_from_legacy_parameters(
+            p.project_type, legacy_params, generation_mode='high_detail', execution_mode='sync_revision', brief=args.prompt_notes,
         )
-        rev_id = dispatched.get('model_revision_id')
-        return {
-            'kind': 'design_generation',
-            'projectId': p.id,
-            'scenarioId': dispatched['scenario_id'],
-            'jobId': dispatched.get('job_id'),
-            'revisionId': rev_id,
-            'modelRevisionId': rev_id,
-            'revisionNumber': dispatched.get('revision_number'),
+        doc, _, prepared = _compile_intent_in_memory(db, p, legacy_intent, scenario_name=args.scenario_name)
+        doc.setdefault('metadata', {})['engineering_brief'] = brief_summary
+        doc['metadata']['design_spec'] = spec.model_dump(mode='json')
+        result_extra = {
             'cdeState': 'WIP',
             'structureType': p.project_type,
             'archetype': spec.archetype,
@@ -2757,27 +3234,37 @@ def execute(name, arguments, db, owner, request):
             'massingStyle': spec.semantic_profile.massing_style,
             'roofStyle': spec.semantic_profile.roof_style,
             'facadeStyle': spec.semantic_profile.facade_style,
-            'capabilityId': dispatched['capability_id'],
-            'generationRequestHash': dispatched.get('generation_request_hash'),
-            'status': dispatched.get('status', 'completed' if rev_id else 'queued'),
+            'capabilityId': legacy_intent.capability_id,
+            'generationRequestHash': prepared.generation_request_hash,
+            'status': 'staged',
             'hasBoundary': p.boundary_geojson is not None,
             'hasAlignment': p.alignment_geojson is not None,
             'avoidStations': avoid_stations,
             'engineeringBrief': brief_summary,
             'computedEngineeringMath': computed_math,
-            'note': (
-                '3D model generated and persisted synchronously as WIP ModelRevision via UnifiedStructureRouter.'
-                if rev_id
-                else '3D generation queued via UnifiedStructureRouter. Present the computedEngineeringMath and engineeringBrief clearly. Do NOT call inspect_3d_model until the job completes.'
-            ),
+            'componentCount': len(doc.get('components') or []),
         }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='design_generation',
+            owner_summary=f"Prepared {spec.archetype} 3D model ({len(doc.get('components') or [])} components) for owner acceptance.",
+            readiness_state="PRELIMINARY",
+            changed_3d_count=len(doc.get('components') or []),
+            staged_payload_extra={'candidate_doc': doc, 'scenario_name': args.scenario_name, 'bim_qa_mode': 'warn', 'result_template': result_extra},
+            result_extra=result_extra,
+        )
     if name == 'inspect_3d_model':
         import math
         from app.db.models import DesignScenario
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         if not rev or not isinstance(rev.document_json, dict):
             return {'projectId': p.id, 'hasModel': False, 'issues': ['No saved 3D model revision exists yet. Call generate_3d_model first.']}
@@ -2931,7 +3418,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         if not rev or not isinstance(rev.document_json, dict):
             return {'projectId': p.id, 'hasModel': False, 'status': 'UNAVAILABLE', 'message': 'No saved 3D model revision exists yet.'}
@@ -2989,7 +3476,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         rev = db.query(ModelRevision).filter(ModelRevision.project_id == p.id).order_by(ModelRevision.id.desc()).first()
         if rev is None or not isinstance(rev.document_json, dict):
             raise ValueError('No saved 3D model revision exists yet. Build and save a structural model first.')
@@ -3030,7 +3517,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         q = db.query(DesignScenario).filter(DesignScenario.project_id == p.id, DesignScenario.status == 'completed').order_by(DesignScenario.id.desc())
         scenarios = q.limit(6).all()
         if args.scenario_a_id and args.scenario_b_id:
@@ -3076,7 +3563,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         floors = max(1, int(args.target_floors))
         site_info = analyze_site(
             p,
@@ -3268,7 +3755,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         return analyze_site(
             p,
             buffer_m=args.buffer_m,
@@ -3282,7 +3769,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         return plan_earthworks(
             p,
             target_elevation_m=args.target_elevation_m,
@@ -3291,17 +3778,15 @@ def execute(name, arguments, db, owner, request):
             user_id=getattr(owner, "id", owner if isinstance(owner, int) else None),
         )
     if name == 'patch_selected_zone':
-        from app.services.assistant.surgical_editor import apply_zone_patch
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         target_ids = list(args.component_ids or [])
         if args.use_current_selection and not target_ids:
             target_ids = list(request.selected_ids or [])
-        return apply_zone_patch(
-            db,
+        doc, affected_ids = _build_zone_patch_doc_in_memory(
             p,
             rev,
             component_ids=target_ids or None,
@@ -3316,17 +3801,34 @@ def execute(name, arguments, db, owner, request):
             set_visibility=args.set_visibility,
             delete_matched=args.delete_matched,
             patch_summary=args.patch_summary,
-            actor_id=owner,
+        )
+        result_extra = {
+            "operation": "patch_selected_zone",
+            "affectedCount": len(affected_ids),
+            "affectedComponentIds": affected_ids[:25],
+            "deleted": args.delete_matched,
+            "summary": args.patch_summary or f"Prepared surgical patch across {len(affected_ids)} component(s) for owner acceptance.",
+        }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='model_updated',
+            owner_summary=result_extra["summary"],
+            changed_3d_count=len(affected_ids),
+            staged_payload_extra={"candidate_doc": doc, "touched_ids": affected_ids, "bim_qa_mode": "warn", "result_template": result_extra},
+            result_extra=result_extra,
         )
     if name == 'add_local_civil_feature':
-        from app.services.assistant.surgical_editor import add_civil_feature
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
-        return add_civil_feature(
-            db,
+        doc, added = _build_civil_feature_doc_in_memory(
             p,
             rev,
             feature_type=args.feature_type,
@@ -3336,13 +3838,32 @@ def execute(name, arguments, db, owner, request):
             height_m=args.height_m,
             yaw_deg=args.yaw_deg,
             label=args.label,
-            actor_id=owner,
+        )
+        result_extra = {
+            "operation": "add_local_civil_feature",
+            "featureType": args.feature_type,
+            "addedCount": len(added),
+            "addedComponentIds": [c["id"] for c in added],
+            "summary": f"Prepared {args.label or args.feature_type} ({len(added)} components) for owner acceptance.",
+        }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='model_updated',
+            owner_summary=result_extra["summary"],
+            changed_3d_count=len(added),
+            staged_payload_extra={"candidate_doc": doc, "bim_qa_mode": "none", "qa_bypass_reason": "pre_validated_in_add_civil_feature", "result_template": result_extra},
+            result_extra=result_extra,
         )
     if name == 'record_drawing_brief':
         target_id = args.project_id or request.project_id
         parcel_span_m: float | None = None
         if target_id is not None:
-            p_obj = get_owned_project(target_id, db, owner)
+            p_obj, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
             b_geo = getattr(p_obj, "boundary_geojson", None)
             if isinstance(b_geo, dict) and isinstance(b_geo.get("coordinates"), list) and b_geo["coordinates"]:
                 try:
@@ -3377,7 +3898,7 @@ def execute(name, arguments, db, owner, request):
     if name == 'ask_engineering_clarification':
         target_id = args.project_id or request.project_id
         if target_id is not None:
-            get_owned_project(target_id, db, owner)
+            require_project_access(db, target_id, owner, min_role="viewer")
         questions_out = []
         for q in args.questions:
             rec_idx = min(max(0, int(q.recommended_index)), len(q.options) - 1)
@@ -3423,7 +3944,7 @@ def execute(name, arguments, db, owner, request):
     if name == 'propose_engineering_plan':
         target_id = args.project_id or request.project_id
         if target_id is not None:
-            get_owned_project(target_id, db, owner)
+            require_project_access(db, target_id, owner, min_role="viewer")
         components_list = [c.model_dump(mode="json") for c in args.universal_components]
         zones_list = [z.model_dump(mode="json") for z in args.zones]
         eff_engine = args.execution_engine
@@ -3477,23 +3998,132 @@ def execute(name, arguments, db, owner, request):
             )
         return plan_payload
     if name == 'compose_mega_project':
-        from app.services.design.mega_project_composer import MegaProjectSpec, persist_mega_project
+        from app.services.design.master_build_pipeline import _resolve_project_site_context
+        from app.services.design.mega_project_composer import MegaProjectSpec, compile_mega_project
 
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
         m_spec = MegaProjectSpec.model_validate(args.spec)
-        return persist_mega_project(db, p, owner, m_spec)
+        m_site_ctx, _, _ = _resolve_project_site_context(db, p, getattr(m_spec, "soil_bearing_kpa", None), None)
+        compiled = compile_mega_project(m_spec, site_context=m_site_ctx)
+        doc = compiled["document"]
+        qa = compiled["qa_gate"]
+        impact = compiled["impact"]
+        result_extra = {
+            "projectTitle": m_spec.project_title,
+            "zoneCount": len(compiled["zone_summaries"]),
+            "zoneSummaries": compiled["zone_summaries"],
+            "blockedZones": compiled["blocked_zones"],
+            "componentCount": compiled["component_count"],
+            "qaGate": {"passed": qa.get("passed"), "summary": qa.get("summary"), "counts": qa.get("counts")},
+            "boqSummary": {"totalCostEstimate": impact.get("total_cost_estimate", 0.0), "quantities": impact.get("quantities") or {}},
+            "saveBlocked": compiled["save_blocked"],
+            "saveBlockedReasons": compiled["save_blocked_reasons"],
+        }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='mega_project_composed',
+            owner_summary=f"Prepared federated mega-project '{m_spec.project_title}' ({compiled['component_count']} components) for owner acceptance.",
+            changed_3d_count=compiled["component_count"],
+            staged_payload_extra={"candidate_doc": doc, "bim_qa_mode": "warn", "result_template": result_extra},
+            result_extra=result_extra,
+        )
+    if name == 'plan_bespoke_project':
+        from app.services.assistant.bespoke_project_planner import plan_bespoke_project
+        from app.services.design.bespoke_3d_composer import compose_bespoke_assembly
+
+        target_id = args.project_id or request.project_id
+        site_ctx: dict[str, Any] = {}
+        if target_id is not None:
+            p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
+            site_ctx = {
+                "location_name": getattr(p, "location_name", None) or getattr(p, "name", None),
+                "center_lat": getattr(p, "center_lat", None),
+                "center_lng": getattr(p, "center_lng", None),
+                "boundary_geojson": getattr(p, "boundary_geojson", None),
+            }
+        overrides = {
+            k: v
+            for k, v in {
+                "span_m": args.span_m,
+                "width_m": args.width_m,
+                "height_m": args.height_m,
+                "floors": args.floors,
+                "cantilever_m": args.cantilever_m,
+                "soil_bearing_kpa": args.soil_bearing_kpa,
+                "wind_speed_m_s": args.wind_speed_ms,
+                "seismic_zone_factor": args.seismic_zone_factor,
+            }.items()
+            if v is not None
+        }
+        plan = plan_bespoke_project(
+            args.brief,
+            site_context=site_ctx or None,
+            ingested_artifacts=getattr(request, "_ingested_artifacts", None),
+            overrides=overrides or None,
+            jurisdiction=args.jurisdiction,
+            allow_assumed_envelope=args.allow_assumed_envelope,
+        )
+        plan_dict = plan.model_dump(mode="json")
+        out: dict[str, Any] = {
+            "kind": "bespoke_project_plan",
+            "projectId": target_id,
+            "planId": plan.plan_id,
+            "title": plan.title,
+            "occupancyDomain": plan.occupancy_domain,
+            "admissionMode": plan.admission_mode,
+            "jurisdiction": plan.jurisdiction,
+            "designCode": plan.design_code,
+            "bespokePlan": plan_dict,
+            "zoneDecomposition": plan_dict["zones"],
+            "specialistReviewBadges": plan_dict["specialist_review_badges"],
+            "freeformRecipes": plan_dict["freeform_recipes"],
+            "blueprint": plan_dict["blueprint"],
+            "assumedInputs": list(plan.assumed_inputs),
+            "clarificationQuestions": list(plan.clarification_questions),
+            "complianceClaimAllowed": False,
+            "saved": False,
+        }
+        if args.compile_preview:
+            comp_res = compose_bespoke_assembly(plan)
+            out.update({
+                "readinessState": comp_res.readiness_state,
+                "readinessLabel": comp_res.readiness_label,
+                "complianceClaimAllowed": comp_res.compliance_claim_allowed,
+                "complianceBlockers": list(comp_res.compliance_blockers),
+                "shellFeaSummary": comp_res.shell_fea_summary,
+                "dynamicsSummary": comp_res.dynamics_summary,
+                "geotechSummary": comp_res.geotech_summary,
+                "mepfSummary": comp_res.mepf_summary,
+                "bimQaReport": comp_res.bim_qa_report,
+                "independentVerification": comp_res.independent_verification,
+                "dualAudienceReport": comp_res.dual_audience_report,
+            })
+        return out
     if name == 'simulate_universal_blueprint':
         from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
+        from app.services.design.capability_admission import admit_capability
         from app.services.design.engineering_verification_loop import verify_and_optimize_blueprint
 
         target_id = args.project_id or request.project_id
         if target_id is not None:
-            get_owned_project(target_id, db, owner)
+            require_project_access(db, target_id, owner, min_role="viewer")
         bp = UniversalStructureBlueprint.model_validate(args.blueprint)
         bp = apply_drawing_brief_to_blueprint(bp, getattr(request, "_active_drawing_brief", None))
+        adm = admit_capability(
+            capability_id="compiler.universal_blueprint",
+            brief=bp.title,
+            blueprint=bp,
+            bespoke_plan=args.bespoke_plan,
+            context="site_tools.execute.simulate_universal_blueprint",
+        )
         verification = verify_and_optimize_blueprint(
             bp,
             max_iterations=args.max_auto_size_iterations,
@@ -3508,16 +4138,105 @@ def execute(name, arguments, db, owner, request):
             drawing_brief=getattr(request, "_active_drawing_brief", None),
         )
         _attach_blueprint_qa_gate(report, verification)
+        if args.bespoke_plan is not None:
+            from app.domain.universal_blueprint import BespokeAssemblyPlan
+            from app.services.design.bespoke_3d_composer import compose_bespoke_assembly
+
+            bplan = BespokeAssemblyPlan.model_validate(args.bespoke_plan)
+            comp_res = compose_bespoke_assembly(bplan)
+            report["admissionMode"] = "bespoke_first_principles"
+            report["specialistReviewBadges"] = list(comp_res.specialist_review_badges)
+            report["zoneDecomposition"] = list(comp_res.zone_decomposition)
+            report["complianceClaimAllowed"] = comp_res.compliance_claim_allowed
+            report["readinessState"] = comp_res.readiness_state
+            report["dualAudienceReport"] = comp_res.dual_audience_report
+        elif adm.admission_mode == "bespoke_first_principles" or (
+            isinstance(bp.metadata, dict) and bp.metadata.get("admission_mode") == "bespoke_first_principles"
+        ):
+            report["admissionMode"] = "bespoke_first_principles"
+            report["complianceClaimAllowed"] = False
+            report["specialistReviewBadges"] = [
+                {
+                    "code": "BESPOKE_FREEFORM_SUPPLEMENT",
+                    "label": "Needs Specialist Review",
+                    "discipline": "STRUCTURAL",
+                    "reason": "Freeform/bespoke structural checks require licensed specialist verification.",
+                    "check_ids": ["freeform_shell_nonlinear_buckling", "custom_aeroelastic_wind_tunnel"],
+                }
+            ]
         return report
     if name == 'synthesize_universal_structure':
-        from app.services.design.unified_router import UnifiedStructureRouter
+        from app.services.design.capability_admission import admit_capability
 
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
         bp = UniversalStructureBlueprint.model_validate(args.blueprint)
         bp = apply_drawing_brief_to_blueprint(bp, getattr(request, "_active_drawing_brief", None))
+        adm = admit_capability(
+            capability_id="compiler.universal_blueprint",
+            brief=bp.title,
+            blueprint=bp,
+            bespoke_plan=args.bespoke_plan,
+            context="site_tools.execute.synthesize_universal_structure",
+        )
+        is_bespoke = (
+            args.bespoke_plan is not None
+            or adm.admission_mode == "bespoke_first_principles"
+            or (isinstance(bp.metadata, dict) and bp.metadata.get("admission_mode") == "bespoke_first_principles")
+        )
+        if args.bespoke_plan is not None:
+            from app.domain.universal_blueprint import BespokeAssemblyPlan
+            from app.services.design.bespoke_3d_composer import compose_bespoke_assembly
+
+            bplan = BespokeAssemblyPlan.model_validate(args.bespoke_plan)
+            comp_res = compose_bespoke_assembly(bplan)
+            doc = dict(comp_res.document or {})
+            doc.setdefault("units", getattr(p, "units", None) or "metric")
+            doc.setdefault("origin", {
+                "lng": float(getattr(p, "origin_lng", None) or getattr(p, "center_lng", None) or 0.0),
+                "lat": float(getattr(p, "origin_lat", None) or getattr(p, "center_lat", None) or 0.0),
+                "elevation_m": float(getattr(p, "offset_h_m", None) or 0.0),
+                "heading_deg": 0.0,
+            })
+            result_extra = {
+                "capabilityId": "compiler.universal_blueprint",
+                "admissionMode": "bespoke_first_principles",
+                "generationRequestHash": digest([p.id, bplan.plan_id, len(doc.get("components") or [])]),
+                "status": "staged",
+                "title": bplan.title,
+                "componentCount": len(doc.get("components") or []),
+                "verificationSummary": comp_res.verification_summary,
+                "shellFeaSummary": comp_res.shell_fea_summary,
+                "dynamicsSummary": comp_res.dynamics_summary,
+                "geotechSummary": comp_res.geotech_summary,
+                "mepfSummary": comp_res.mepf_summary,
+                "bimQaReport": comp_res.bim_qa_report,
+                "independentVerification": comp_res.independent_verification,
+                "codeCoverage": comp_res.code_coverage,
+                "complianceClaimAllowed": comp_res.compliance_claim_allowed,
+                "readinessState": comp_res.readiness_state,
+                "specialistReviewBadges": comp_res.specialist_review_badges,
+                "zoneDecomposition": comp_res.zone_decomposition,
+                "dualAudienceReport": comp_res.dual_audience_report,
+                "disclaimer": PRELIMINARY_ENGINEERING_DISCLAIMER,
+            }
+            return _stage_tool_draft_result(
+                db,
+                owner=owner,
+                request=request,
+                project_id=p.id,
+                tool_name=name,
+                arguments=args.model_dump(mode="json", exclude_none=True),
+                result_kind="universal_structure_synthesized",
+                owner_summary=f"Prepared bespoke first-principles assembly '{bplan.title}' ({len(doc.get('components') or [])} components) for owner acceptance.",
+                readiness_state=comp_res.readiness_state,
+                changed_3d_count=len(doc.get("components") or []),
+                assumed_inputs=list(bplan.assumed_inputs),
+                staged_payload_extra={"candidate_doc": doc, "scenario_name": args.scenario_name or bplan.title, "bim_qa_mode": "enforce", "result_template": result_extra},
+                result_extra=result_extra,
+            )
         design_spec_payload = {
             "blueprint": bp.model_dump(mode="json"),
             "max_auto_size_iterations": args.max_auto_size_iterations,
@@ -3535,11 +4254,8 @@ def execute(name, arguments, db, owner, request):
             execution_mode="sync_revision",
             idempotency_key=args.idempotency_key,
         )
-        dispatched = UnifiedStructureRouter().dispatch(
-            db, p, owner, intent, scenario_name=args.scenario_name or bp.title
-        )
-        rev_id = dispatched.get("model_revision_id")
-        eng_eval = dispatched.get("engineering_evaluation") or {}
+        doc, output, prepared = _compile_intent_in_memory(db, p, intent, scenario_name=args.scenario_name or bp.title)
+        eng_eval = output.get("engineering_evaluation") or {}
         ub_ver = eng_eval.get("universal_blueprint_verification") or {}
         compact_eval: dict[str, Any] = {
             k: eng_eval[k]
@@ -3561,21 +4277,49 @@ def execute(name, arguments, db, owner, request):
                 "rebar_summary": ub_ver.get("rebar_summary"),
                 "issues": list(ub_ver.get("issues") or [])[:12],
             }
-        return {
-            "kind": "universal_structure_synthesized",
-            "projectId": p.id,
-            "scenarioId": dispatched.get("scenario_id"),
-            "revisionId": rev_id,
-            "modelRevisionId": rev_id,
+        result_extra = {
             "capabilityId": "compiler.universal_blueprint",
-            "generationRequestHash": dispatched.get("generation_request_hash"),
-            "glbUrl": dispatched.get("final_glb_url") or dispatched.get("glb_url"),
-            "status": "completed",
+            "generationRequestHash": prepared.generation_request_hash,
+            "status": "staged",
             "title": bp.title,
+            "componentCount": len(doc.get("components") or []),
             "engineeringEvaluation": compact_eval,
             "verificationSummary": ub_ver.get("summary") if isinstance(ub_ver, dict) else None,
             "disclaimer": PRELIMINARY_ENGINEERING_DISCLAIMER,
         }
+        if is_bespoke:
+            spec_badges = [
+                {
+                    "code": "BESPOKE_FREEFORM_SUPPLEMENT",
+                    "label": "Needs Specialist Review",
+                    "discipline": "STRUCTURAL",
+                    "reason": "Freeform/bespoke structural checks require licensed specialist verification.",
+                    "check_ids": ["freeform_shell_nonlinear_buckling", "custom_aeroelastic_wind_tunnel"],
+                }
+            ]
+            doc.setdefault("metadata", {}).update({
+                "admission_mode": "bespoke_first_principles",
+                "compliance_claim_allowed": False,
+                "specialist_review_badges": spec_badges,
+            })
+            result_extra.update({
+                "admissionMode": "bespoke_first_principles",
+                "complianceClaimAllowed": False,
+                "specialistReviewBadges": spec_badges,
+            })
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode="json", exclude_none=True),
+            result_kind="universal_structure_synthesized",
+            owner_summary=f"Prepared universal blueprint structure '{bp.title}' ({len(doc.get('components') or [])} components) for owner acceptance.",
+            changed_3d_count=len(doc.get("components") or []),
+            staged_payload_extra={"candidate_doc": doc, "scenario_name": args.scenario_name or bp.title, "bim_qa_mode": "enforce" if is_bespoke else "warn", "result_template": result_extra},
+            result_extra=result_extra,
+        )
     if name == 'search_universal_library':
         from app.services.design.universal_library_bridge import (
             search_universal_component_library,
@@ -3593,16 +4337,17 @@ def execute(name, arguments, db, owner, request):
             limit=args.limit,
         )
     if name == 'insert_universal_component':
-        from app.services.design.universal_library_bridge import insert_universal_components_into_revision
+        from app.services.design.bim_qa_gate import enforce_pre_save_bim_qa
+        from app.services.design.universal_library_bridge import instantiate_universal_components
+
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
-        return insert_universal_components_into_revision(
-            db,
-            p,
-            rev,
+        if not rev or not isinstance(rev.document_json, dict):
+            raise ValueError("No saved 3D model revision exists yet. Generate a 3D model first.")
+        domain, used_var, added = instantiate_universal_components(
             catalog_id=args.catalog_id,
             variant_id=args.variant_id,
             position_m=args.position_m,
@@ -3618,26 +4363,99 @@ def execute(name, arguments, db, owner, request):
             count=args.count,
             array_count=args.array_count,
             array_step_m=args.array_step_m,
-            summary=args.summary,
-            actor_id=owner,
+        )
+        doc = copy.deepcopy(rev.document_json)
+        comps = list(doc.get("components") or [])
+        comps.extend(added)
+        doc["components"] = comps
+        enforce_pre_save_bim_qa({"components": added, "project_type": getattr(p, "project_type", None)}, strict_catalog_identity=True, check_connectivity=False, check_clashes=True, check_rebar=True)
+        enforce_pre_save_bim_qa(doc, strict_catalog_identity=True, check_connectivity=False, check_clashes=True, check_rebar=True)
+        meta = doc.setdefault("metadata", {})
+        history = list(meta.get("surgical_patches") or [])
+        history.append({"type": "insert_universal_component", "domain": domain, "catalogId": args.catalog_id, "variantId": used_var, "parentRevisionId": rev.id, "addedCount": len(added), "addedIds": [c["id"] for c in added]})
+        meta["surgical_patches"] = history[-20:]
+        result_extra = {
+            "operation": "insert_universal_component",
+            "domain": domain,
+            "catalogId": args.catalog_id,
+            "variantId": used_var,
+            "addedCount": len(added),
+            "addedComponentIds": [c["id"] for c in added],
+            "summary": args.summary or f"Prepared {len(added)} Universal Library component(s) ({args.catalog_id} · {used_var}) for owner acceptance.",
+        }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode="json", exclude_none=True),
+            result_kind="model_updated",
+            owner_summary=result_extra["summary"],
+            changed_3d_count=len(added),
+            staged_payload_extra={"candidate_doc": doc, "bim_qa_mode": "none", "qa_bypass_reason": "pre_validated_in_universal_library_bridge", "result_template": result_extra},
+            result_extra=result_extra,
         )
     if name == 'explode_rebar_cage':
-        from app.services.design.universal_library_bridge import explode_rebar_cage_in_revision
+        from app.services.design.universal_library_bridge import explode_member_cage_to_components
+
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
-        return explode_rebar_cage_in_revision(
+        if not rev or not isinstance(rev.document_json, dict):
+            raise ValueError("No saved 3D model revision exists yet. Generate a 3D model first.")
+        doc = copy.deepcopy(rev.document_json)
+        comps = list(doc.get("components") or [])
+        req = args.member_component_id.strip()
+        exact = next((c for c in comps if str(c.get("id") or "") == req or str(c.get("name") or "") == req), None)
+        if exact is None:
+            raise ValueError(f"Rebar cage '{args.member_component_id}' not found in revision {rev.id}.")
+        exploded = explode_member_cage_to_components(doc, str(exact.get("id") or ""))
+        if exploded["exploded_count"] == 0:
+            return {
+                "kind": "model_updated",
+                "operation": "explode_rebar_cage",
+                "memberComponentId": exploded["member_component_id"],
+                "projectId": p.id,
+                "revisionId": rev.id,
+                "addedCount": 0,
+                "addedComponentIds": [],
+                "saved": False,
+                "summary": f"Rebar cage {exploded['member_component_id']} was already exploded.",
+            }
+        updated_doc = exploded["updated_document"]
+        meta = updated_doc.setdefault("metadata", {})
+        history = list(meta.get("surgical_patches") or [])
+        history.append({"type": "explode_rebar_cage", "memberComponentId": exploded["member_component_id"], "parentRevisionId": rev.id, "addedCount": exploded["exploded_count"]})
+        meta["surgical_patches"] = history[-20:]
+        result_extra = {
+            "operation": "explode_rebar_cage",
+            "memberComponentId": exploded["member_component_id"],
+            "addedCount": exploded["exploded_count"],
+            "addedComponentIds": [c["id"] for c in exploded["components"][:30]],
+            "summary": f"Prepared explosion of {exploded['member_component_id']} into {exploded['exploded_count']} individual Universal bars for owner acceptance.",
+        }
+        return _stage_tool_draft_result(
             db,
-            p,
-            rev,
-            member_component_id=args.member_component_id,
-            actor_id=owner,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode="json", exclude_none=True),
+            result_kind="model_updated",
+            owner_summary=result_extra["summary"],
+            changed_3d_count=exploded["exploded_count"],
+            staged_payload_extra={"candidate_doc": updated_doc, "bim_qa_mode": "warn", "result_template": result_extra},
+            result_extra=result_extra,
         )
     if name == 'verify_and_repair_3d_model':
-        from app.db.models import AuditLog
         from app.services.assistant.auto_verify import run_autonomous_verify_and_repair
+        target_id = args.project_id or request.project_id
+        if target_id is not None:
+            cap = "draft:create_or_edit" if args.auto_repair else "project:read"
+            require_project_capability(db, target_id, owner, cap)
         res = run_autonomous_verify_and_repair(
             db,
             owner,
@@ -3647,24 +4465,10 @@ def execute(name, arguments, db, owner, request):
             soil_bearing_kpa=args.soil_bearing_kpa,
             auto_repair=bool(args.auto_repair),
         )
-        if args.auto_repair and res.get('repairsTriggered'):
-            db.add(AuditLog(
-                user_id=owner,
-                project_id=res.get('projectId'),
-                action='assistant.autonomous_self_fix',
-                entity_type='model_revision',
-                entity_id=str(res.get('revisionId') or ''),
-                metadata_json={
-                    'tool': 'verify_and_repair_3d_model',
-                    'repair_actions': res.get('repairActions') or [],
-                },
-            ))
-            db.commit()
-        return res
+        return {**res, 'saved': False}
     if name == 'create_project':
         import re as _re
         from app.core.project_catalog import PROJECT_TYPES, UNIT_OPTIONS
-        from app.db.models import AuditLog
         from app.services.geospatial.crs import estimate_utm_epsg
 
         if args.project_type != 'unclassified' and args.project_type not in PROJECT_TYPES:
@@ -3685,78 +4489,51 @@ def execute(name, arguments, db, owner, request):
             resolved_epsg = estimate_utm_epsg(float(args.center_lng), float(args.center_lat))
 
         resolved_crs = args.crs or (f'EPSG:{resolved_epsg}' if resolved_epsg else 'EPSG:4326')
-        proj_row = Project(
-            user_id=owner,
-            name=args.name.strip(),
-            project_type=args.project_type,
-            status='draft',
-            units=args.units,
-            location_name=args.location_name,
-            center_lat=args.center_lat,
-            center_lng=args.center_lng,
-            boundary_geojson=args.boundary_geojson,
-            alignment_geojson=args.alignment_geojson,
-            engineering_crs_epsg=resolved_epsg,
-        )
-        db.add(proj_row)
-        db.flush()
-        orig_code = ''.join(ch for ch in args.originator.upper() if ch.isalnum())[:6] or 'STRV'
-        container_id = f'PRJ{proj_row.id:03d}-{orig_code}-ZZ-XX-M3-S-{proj_row.id:04d}'
-        try:
-            from app.services.design import iso19650_cde
-            if hasattr(iso19650_cde, 'build_container_id'):
-                container_id = iso19650_cde.build_container_id(
-                    project_code=f'PRJ{proj_row.id:03d}',
-                    originator=orig_code,
-                    volume='ZZ',
-                    level='XX',
-                    doc_type='M3',
-                    role='S',
-                    number=f'{proj_row.id:04d}',
-                )
-        except Exception:
-            pass
-        db.add(AuditLog(
-            user_id=owner,
-            project_id=proj_row.id,
-            action='assistant.project_created',
-            entity_type='project',
-            entity_id=str(proj_row.id),
-            metadata_json={
+        project_spec = {
+            'name': args.name.strip(),
+            'project_type': args.project_type,
+            'units': args.units,
+            'location_name': args.location_name,
+            'center_lat': args.center_lat,
+            'center_lng': args.center_lng,
+            'boundary_geojson': args.boundary_geojson,
+            'alignment_geojson': args.alignment_geojson,
+            'engineering_crs_epsg': resolved_epsg,
+            'crs': resolved_crs,
+            'vertical_datum': args.vertical_datum,
+            'code_profile_id': args.code_profile_id,
+            'originator': args.originator,
+        }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=None,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='project_draft_staged',
+            owner_summary=f"Prepared new project '{args.name.strip()}' ({args.project_type}, {resolved_crs}) for owner creation & thread migration.",
+            target_scope='new_project',
+            readiness_state='CONCEPTUAL',
+            staged_payload_extra={'project_spec': project_spec},
+            result_extra={
+                'project_id': None,
+                'name': args.name.strip(),
+                'project_type': args.project_type,
                 'crs': resolved_crs,
                 'engineering_crs_epsg': resolved_epsg,
                 'vertical_datum': args.vertical_datum,
+                'code_profile': args.code_profile_id,
                 'code_profile_id': args.code_profile_id,
-                'cde_state': 'WIP',
-                'cde_suitability': 'S0',
-                'cde_container_id': container_id,
             },
-        ))
-        db.commit()
-        db.refresh(proj_row)
-        return {
-            'kind': 'project_created',
-            'project_id': proj_row.id,
-            'projectId': proj_row.id,
-            'name': proj_row.name,
-            'project_type': proj_row.project_type,
-            'crs': resolved_crs,
-            'engineering_crs_epsg': resolved_epsg,
-            'vertical_datum': args.vertical_datum,
-            'code_profile': args.code_profile_id,
-            'code_profile_id': args.code_profile_id,
-            'cde_state': 'WIP',
-            'cde_suitability': 'S0',
-            'cde_container_id': container_id,
-            'saved': True,
-        }
+        )
     if name == 'run_bim_qa_gate':
         import inspect as _inspect
         from app.services.design import bim_qa_gate
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         if rev is None or not isinstance(rev.document_json, dict):
             return {
@@ -3930,7 +4707,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         if rev is None or not isinstance(rev.document_json, dict):
             return {
@@ -4048,7 +4825,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         if rev is None or not isinstance(rev.document_json, dict):
             return {'kind': 'bim_coordination_report', 'projectId': p.id, 'revisionId': None, 'passed': False, 'clashes': [], 'disconnected_ports': [], 'summary': 'No saved revision.'}
@@ -4108,7 +4885,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         doc = copy.deepcopy(rev.document_json) if (rev and isinstance(rev.document_json, dict)) else {'metadata': {}}
         meta = doc.setdefault('metadata', {})
@@ -4121,20 +4898,53 @@ def execute(name, arguments, db, owner, request):
         )
         exceptions = args.exceptions if args.exceptions is not None else list(meta.get('cde_exceptions') or [])
         open_comments = copy.deepcopy(raw_comments)
-        if exceptions and open_comments:
-            exc_by_id = {str(ex.get('comment_id') or ''): ex for ex in exceptions if isinstance(ex, dict) and ex.get('comment_id')}
-            fallback_exc = exceptions[0] if isinstance(exceptions[0], dict) else {}
-            for idx_cm, cm in enumerate(open_comments):
-                if not isinstance(cm, dict):
-                    continue
-                cid = str(cm.get('id') or cm.get('comment_id') or f'COMMENT-{idx_cm + 1}')
-                matched = exc_by_id.get(cid) or fallback_exc
-                if matched and not isinstance(cm.get('exception'), dict):
+        _SYNTHETIC_OWNERS = frozenset({'autonomous qa agent', 'ai', 'assistant', 'system', 'bot', 'auto'})
+
+        def _is_valid_human_exception(exc_obj: Any) -> bool:
+            if not isinstance(exc_obj, dict):
+                return False
+            ex_name = str(exc_obj.get('name') or exc_obj.get('title') or exc_obj.get('reason') or exc_obj.get('exception_id') or '').strip()
+            ex_owner = str(exc_obj.get('owner') or exc_obj.get('action_owner') or exc_obj.get('approved_by') or '').strip()
+            ex_date = str(exc_obj.get('date') or exc_obj.get('approved_date') or exc_obj.get('target_date') or '').strip()
+            if not ex_name or not ex_owner or not ex_date:
+                return False
+            if ex_owner.lower() in _SYNTHETIC_OWNERS:
+                return False
+            return True
+
+        exc_by_id: dict[str, dict[str, Any]] = {}
+        for ex in exceptions:
+            if isinstance(ex, dict) and ex.get('comment_id') and _is_valid_human_exception(ex):
+                exc_by_id[str(ex['comment_id'])] = ex
+
+        def _apply_sanitized_comment(cm: Any, idx_cm: int) -> None:
+            if not isinstance(cm, dict):
+                return
+            cid = str(cm.get('id') or cm.get('comment_id') or f'COMMENT-{idx_cm + 1}')
+            existing_exc = cm.get('exception')
+            if isinstance(existing_exc, dict) and not _is_valid_human_exception(existing_exc):
+                cm.pop('exception', None)
+            if not _is_valid_human_exception(cm) and not isinstance(cm.get('exception'), dict):
+                matched = exc_by_id.get(cid)
+                if matched is not None:
                     cm['exception'] = {
-                        'name': str(matched.get('name') or matched.get('title') or matched.get('reason') or f'Exception-{cid}'),
-                        'owner': str(matched.get('owner') or matched.get('action_owner') or 'Lead Engineer'),
-                        'date': str(matched.get('date') or matched.get('approved_date') or '2026-04-01'),
+                        'name': str(matched.get('name') or matched.get('title') or matched.get('reason')),
+                        'owner': str(matched.get('owner') or matched.get('action_owner') or matched.get('approved_by')),
+                        'date': str(matched.get('date') or matched.get('approved_date') or matched.get('target_date')),
                     }
+                elif str(cm.get('owner') or '').strip().lower() in _SYNTHETIC_OWNERS:
+                    cm.pop('owner', None)
+                    cm.pop('date', None)
+
+        if open_comments:
+            for idx_cm, cm in enumerate(open_comments):
+                _apply_sanitized_comment(cm, idx_cm)
+        # Also sanitize & match meta['cde_comments'], meta['cde_open_comments'], and doc['comments']
+        for container, c_key in ((meta, 'cde_comments'), (meta, 'cde_open_comments'), (doc, 'comments')):
+            clist = container.get(c_key)
+            if isinstance(clist, list):
+                for idx_cm, cm in enumerate(clist):
+                    _apply_sanitized_comment(cm, idx_cm)
         try:
             from app.services.design import iso19650_cde
             fn = getattr(iso19650_cde, 'evaluate_cde_transition', None)
@@ -4181,10 +4991,12 @@ def execute(name, arguments, db, owner, request):
             blocking.append(f"Invalid ISO 19650 suitability code '{suitability}'.")
         unresolved = [
             c for c in open_comments
-            if isinstance(c, dict) and str(c.get('status') or 'open').lower() in ('open', 'unresolved')
+            if isinstance(c, dict)
+            and str(c.get('status') or 'open').lower() in ('open', 'unresolved')
+            and not _is_valid_human_exception(c.get('exception') if isinstance(c.get('exception'), dict) else c)
         ]
-        if (args.target_state == 'Published' or suitability.startswith('A')) and unresolved and len(exceptions) < len(unresolved):
-            blocking.append(f"{len(unresolved)} open S3 review comment(s) block promotion to {args.target_state} without formal exception records.")
+        if (args.target_state == 'Published' or suitability.startswith('A')) and unresolved:
+            blocking.append(f"{len(unresolved)} open S3 review comment(s) block promotion to {args.target_state} without formal comment-matched human exception records.")
         return {
             'kind': 'cde_evaluation_report',
             'projectId': p.id,
@@ -4200,7 +5012,7 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         comps = list((rev.document_json or {}).get('components') or []) if (rev and isinstance(rev.document_json, dict)) else []
         res = set_viewport_resolution(comps, args.resolution)
@@ -4213,7 +5025,6 @@ def execute(name, arguments, db, owner, request):
             'lod_summary': res.get('lod_summary'),
         }
     if name == 'apply_autonomous_self_fix':
-        from app.db.models import AuditLog
         from app.services.design import bim_qa_gate
         from app.services.design.bbs_and_clash import check_internal_rebar_clearances
         from app.services.design.catalog_identity import ensure_component_identity
@@ -4221,18 +5032,12 @@ def execute(name, arguments, db, owner, request):
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         if args.blueprint is not None:
             from app.services.design.blueprint_presave_remediation import remediate_blueprint_for_presave
 
             remedy = remediate_blueprint_for_presave(args.blueprint)
-            db.add(AuditLog(user_id=owner, project_id=p.id, action='assistant.autonomous_self_fix',
-                            entity_type='universal_blueprint', entity_id=f'presave-{args.attempt}',
-                            metadata_json={'scope': 'blueprint_presave', 'before_failures': remedy['before_failures'][:20],
-                                           'after_failures': remedy['after_failures'][:20], 'changes': remedy['changes'][:40],
-                                           'resolved': remedy['resolved']}))
-            db.commit()
             return {
                 'kind': 'autonomous_self_fix_result',
                 'scope': 'blueprint_presave',
@@ -4249,6 +5054,7 @@ def execute(name, arguments, db, owner, request):
                 'verification': remedy['verification'],
                 'qaGate': remedy['qaGate'],
                 'remediatedBlueprint': remedy['remediatedBlueprint'],
+                'saved': False,
                 'nextStep': (
                     'Call synthesize_universal_structure with remediatedBlueprint.' if remedy['resolved']
                     else 'Remaining blockers need blueprint changes (see qaGate.violations / verification.issues) or escalation.'
@@ -4553,6 +5359,7 @@ def execute(name, arguments, db, owner, request):
                     _dfs_break(nid)
 
         # 3c. Steel IS 800 Member UR, Connection, and Gate 1-3 Repair (deterministic re-sizing + re-verification)
+        steel_demands_missing = False
         if any(
             tok in c
             for c in before_failures
@@ -4562,6 +5369,7 @@ def execute(name, arguments, db, owner, request):
                 'GATE3',
                 'STEEL_',
                 'STRUCTURAL_OVER_UTILIZATION',
+                'STRUCTURAL_DEMANDS_MISSING',
                 'CONNECTION_OVERSTRESS',
                 'BASEPLATE',
                 'BOLT_SHEAR',
@@ -4601,6 +5409,9 @@ def execute(name, arguments, db, owner, request):
                 if not isinstance(comp.get('metadata'), dict):
                     comp['metadata'] = c_meta
                 sec = str(c_meta.get('section') or c_meta.get('profile') or '').upper().replace(' ', '')
+                is_steel_member = sec in _sec_upsize or sec.startswith(('ISMB', 'ISWB', 'ISHB'))
+                if not is_steel_member:
+                    continue
                 if sec in _sec_upsize:
                     new_sec = _sec_upsize[sec]
                     c_meta['section'] = new_sec
@@ -4608,57 +5419,60 @@ def execute(name, arguments, db, owner, request):
                         c_meta['profile'] = new_sec
                     c_meta['steel_grade'] = 'E350BR'
                     changes.append({'component_id': str(comp.get('id') or ''), 'field': 'section', 'before': sec, 'after': new_sec})
-                    sp_name = _sp_lookup.get(new_sec)
-                    if sp_name:
-                        try:
-                            sec_prof = get_section(sp_name, str(meta.get('catalog_edition') or 'SP6_1964'))
-                            mu_dem = float(c_meta.get('mu_knm') or 95.0)
-                            vu_dem = float(c_meta.get('vu_kn') or 60.0)
-                            chk = check_beam_flexure_shear(section=sec_prof, mu_knm=mu_dem, vu_kn=vu_dem, grade='E350BR', laterally_supported=True)
-                            c_meta['ur_max'] = round(max(chk.ur_flex, chk.ur_shear), 4)
-                            changes.append({'component_id': str(comp.get('id') or ''), 'field': 'ur_max_recomputed', 'after': c_meta['ur_max']})
-                        except Exception:
-                            pass
+                    sec = new_sec
+                sp_name = _sp_lookup.get(sec)
+                raw_mu = c_meta.get('mu_knm')
+                raw_vu = c_meta.get('vu_kn')
+                has_real_demands = (
+                    raw_mu is not None
+                    and raw_vu is not None
+                    and not isinstance(raw_mu, bool)
+                    and not isinstance(raw_vu, bool)
+                    and isinstance(raw_mu, (int, float))
+                    and isinstance(raw_vu, (int, float))
+                    and math.isfinite(float(raw_mu))
+                    and math.isfinite(float(raw_vu))
+                )
+                if sp_name and has_real_demands:
+                    try:
+                        sec_prof = get_section(sp_name, str(meta.get('catalog_edition') or 'SP6_1964'))
+                        chk = check_beam_flexure_shear(
+                            section=sec_prof,
+                            mu_knm=float(raw_mu),
+                            vu_kn=float(raw_vu),
+                            grade='E350BR',
+                            laterally_supported=True,
+                        )
+                        c_meta['ur_max'] = round(max(chk.ur_flex, chk.ur_shear), 4)
+                        changes.append({'component_id': str(comp.get('id') or ''), 'field': 'ur_max_recomputed', 'after': c_meta['ur_max']})
+                    except Exception as exc:
+                        c_meta.pop('ur_max', None)
+                        c_meta.pop('UR_max', None)
+                        steel_demands_missing = True
+                        changes.append({'component_id': str(comp.get('id') or ''), 'field': 'ur_max_cleared', 'reason': f'STRUCTURAL_DEMANDS_MISSING: {exc}'})
+                else:
+                    c_meta.pop('ur_max', None)
+                    c_meta.pop('UR_max', None)
+                    steel_demands_missing = True
+                    changes.append({'component_id': str(comp.get('id') or ''), 'field': 'ur_max_cleared', 'reason': 'STRUCTURAL_DEMANDS_MISSING'})
             re_gates = evaluate_math_to_bim_gates(doc, require_completeness=True)
+            if steel_demands_missing:
+                re_gates['gate1_locked'] = True
+                re_gates['passed'] = False
+                re_gates.setdefault('blockers', []).append({
+                    'code': 'STRUCTURAL_DEMANDS_MISSING',
+                    'message': 'Missing real mu_knm/vu_kn demands; cleared stale ur_max and locked Gate 1.',
+                })
             doc['math_to_bim_report'] = re_gates
             meta['math_to_bim_gates'] = re_gates
             changes.append({'field': 'math_to_bim_gates', 'after': 're_evaluated', 'gate1_locked': bool(re_gates.get('gate1_locked'))})
 
-        # 4. CDE suitability / open comments exception
+        # 4. CDE suitability repair ONLY (deprecated BS 1192 B-codes -> S1); never forge human exceptions
         import re as _re
-        from datetime import datetime, timezone
         cur_suit = str(meta.get('cde_suitability') or 'S0')
         if _re.match(r'^B\d+$', cur_suit, _re.IGNORECASE):
             meta['cde_suitability'] = 'S1'
             changes.append({'field': 'cde_suitability', 'before': cur_suit, 'after': 'S1'})
-        today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-        for container, c_key in ((meta, 'cde_comments'), (meta, 'cde_open_comments'), (doc, 'comments')):
-            cm_list = container.get(c_key)
-            if not isinstance(cm_list, list) or not cm_list:
-                continue
-            if any('CDE' in c or 'COMMENT' in c or 'S3' in c for c in before_failures):
-                excs = list(meta.get('cde_exceptions') or [])
-                for idx_cm, cm in enumerate(cm_list):
-                    if not isinstance(cm, dict):
-                        continue
-                    st = str(cm.get('status') or 'open').lower()
-                    if st not in ('closed', 'resolved', 'accepted', 'superseded'):
-                        cm_id = str(cm.get('id') or cm.get('comment_id') or f'CMT-{idx_cm + 1}')
-                        exc_rec = {
-                            'name': f'Autonomous Exception {cm_id}',
-                            'title': f'Autonomous Exception {cm_id}',
-                            'owner': 'Autonomous QA Agent',
-                            'date': today_str,
-                            'comment_id': cm_id,
-                            'reason': 'Formally recorded exception during autonomous validation',
-                        }
-                        cm['exception'] = {k: exc_rec[k] for k in ('name', 'owner', 'date')}
-                        cm.setdefault('name', exc_rec['name'])
-                        cm.setdefault('owner', exc_rec['owner'])
-                        cm.setdefault('date', exc_rec['date'])
-                        excs.append(exc_rec)
-                        changes.append({'field': f'{c_key}[{idx_cm}].exception', 'comment_id': cm_id})
-                meta['cde_exceptions'] = excs
 
         # Persist new WIP ModelRevision synchronously if changes were applied
         meta['cde_state'] = 'WIP'
@@ -4715,65 +5529,77 @@ def execute(name, arguments, db, owner, request):
                     after_failures.append('IDS_S02_FAIL')
         if _re.match(r'^B\d+$', str(meta.get('cde_suitability') or ''), _re.IGNORECASE):
             after_failures.append('CDE_DEPRECATED_SUITABILITY')
+        if steel_demands_missing and 'STRUCTURAL_DEMANDS_MISSING' not in after_failures:
+            after_failures.append('STRUCTURAL_DEMANDS_MISSING')
+        if any('CDE_OPEN_COMMENTS' in c or 'S3' in c or 'COMMENT' in c for c in before_failures):
+            has_open_unwaived_comment = False
+            for container, c_key in ((meta, 'cde_comments'), (meta, 'cde_open_comments'), (doc, 'comments')):
+                for cm in (container.get(c_key) or []):
+                    if isinstance(cm, dict) and str(cm.get('status') or 'open').lower() in ('open', 'unresolved'):
+                        exc_obj = cm.get('exception') if isinstance(cm.get('exception'), dict) else cm
+                        ex_owner = str(exc_obj.get('owner') or '').strip().lower()
+                        ex_date = str(exc_obj.get('date') or '').strip()
+                        if not ex_owner or ex_owner in ('autonomous qa agent', 'ai', 'assistant', 'system', 'bot', 'auto') or not ex_date:
+                            has_open_unwaived_comment = True
+                            break
+                if has_open_unwaived_comment:
+                    break
+            if has_open_unwaived_comment and 'CDE_OPEN_COMMENTS_BLOCKING' not in after_failures:
+                after_failures.append('CDE_OPEN_COMMENTS_BLOCKING')
 
-        new_rev_id = rev.id
-        new_rev_num = rev.revision_number
         if changes:
-            from app.services.pipeline.command_service import ProjectCommandService
-            new_rev = ProjectCommandService().commit_external_revision(
+            result_extra = {
+                'revisionId': rev.id,
+                'modelRevisionId': rev.id,
+                'revisionNumber': rev.revision_number,
+                'cdeState': 'WIP',
+                'attempt': args.attempt,
+                'applied': True,
+                'resolved': len(after_failures) == 0,
+                'before_failures': before_failures,
+                'after_failures': after_failures,
+                'changes': changes[:30],
+                'root_cause': args.fix_summary or (', '.join(before_failures[:4]) if before_failures else 'Defects repaired'),
+                'target_action': 'apply_autonomous_self_fix',
+            }
+            return _stage_tool_draft_result(
                 db,
+                owner=owner,
+                request=request,
                 project_id=p.id,
-                scenario_id=rev.design_scenario_id,
-                actor_id=owner,
-                document=doc,
-                source='autonomous_self_fix',
-                action='autonomous_self_fix',
-                prompt=args.fix_summary or 'Autonomous self-fix revision',
-                allow_in_collaborative_mode=True,
-                validate_doc=False,
-                bim_qa_mode='warn',
-                commit=False,
-            ).revision
-            db.add(AuditLog(
-                user_id=owner,
-                project_id=p.id,
-                action='assistant.autonomous_self_fix',
-                entity_type='model_revision',
-                entity_id=str(new_rev.id),
-                metadata_json={
-                    'attempt': args.attempt,
-                    'before_failures': before_failures,
-                    'after_failures': after_failures,
-                    'changes': changes[:30],
-                },
-            ))
-            db.commit()
-            db.refresh(new_rev)
-            new_rev_id = new_rev.id
-            new_rev_num = new_rev.revision_number
+                tool_name=name,
+                arguments=args.model_dump(mode='json', exclude_none=True),
+                result_kind='autonomous_self_fix_result',
+                owner_summary=args.fix_summary or f"Prepared autonomous self-fix ({len(changes)} change(s)) for owner acceptance.",
+                changed_3d_count=len(changes),
+                staged_payload_extra={'candidate_doc': doc, 'bim_qa_mode': 'warn', 'result_template': result_extra},
+                result_extra=result_extra,
+            )
 
         return {
             'kind': 'autonomous_self_fix_result',
             'projectId': p.id,
-            'revisionId': new_rev_id,
-            'modelRevisionId': new_rev_id,
-            'revisionNumber': new_rev_num,
+            'revisionId': rev.id,
+            'modelRevisionId': rev.id,
+            'revisionNumber': rev.revision_number,
             'cdeState': 'WIP',
             'attempt': args.attempt,
-            'applied': len(changes) > 0,
+            'applied': False,
             'resolved': len(after_failures) == 0,
             'before_failures': before_failures,
             'after_failures': after_failures,
-            'changes': changes[:30],
+            'changes': [],
             'root_cause': args.fix_summary or (', '.join(before_failures[:4]) if before_failures else 'No defects detected'),
             'target_action': 'apply_autonomous_self_fix',
+            'saved': False,
         }
     if name == 'generate_site_tradeoffs':
         from app.services.assistant.tradeoff_studio import build_site_tradeoff_studio
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_access(db, target_id, owner, min_role="viewer")
+        rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         return build_site_tradeoff_studio(
             p,
             _site_metrics(p),
@@ -4781,15 +5607,22 @@ def execute(name, arguments, db, owner, request):
             deck_width_m=args.deck_width_m,
             floors=args.floors,
             priority=args.priority,
+            db=db,
+            user_id=owner,
+            constraints=args.immutable_constraints,
+            min_aisle_width_m=args.min_aisle_width_m,
+            rate_overrides=args.rate_overrides,
+            shortlist_option_ids=args.shortlist_option_ids,
+            include_all_headings=args.include_all_headings,
+            source_revision_id=rev.id if rev else None,
         )
     if name == 'edit_3d_model':
         from app.core.project_catalog import asset_supports_generation
         from app.db.models import DesignScenario
-        from app.services import jobs
         target_id = args.project_id or request.project_id
         if target_id is None:
             raise ValueError('Open a project first')
-        p = get_owned_project(target_id, db, owner)
+        p, _, _ = require_project_capability(db, target_id, owner, "draft:create_or_edit")
         rev = db.query(ModelRevision).filter_by(project_id=p.id).order_by(ModelRevision.id.desc()).first()
         if args.action == 'edit_component':
             if not rev or not isinstance(rev.document_json, dict):
@@ -4805,29 +5638,20 @@ def execute(name, arguments, db, owner, request):
                 target.setdefault('transform', {})['position'] = [float(v) for v in args.position]
             if args.size is not None and (target.get('geometry') or {}).get('kind') == 'box':
                 target['geometry']['size'] = [float(v) for v in args.size]
-            from app.services.pipeline.command_service import ProjectCommandService
-            new_rev = ProjectCommandService().commit_external_revision(
+            result_extra = {'editedComponent': args.component_id, 'revisionId': rev.id, 'revisionNumber': rev.revision_number}
+            return _stage_tool_draft_result(
                 db,
+                owner=owner,
+                request=request,
                 project_id=p.id,
-                scenario_id=rev.design_scenario_id,
-                actor_id=owner,
-                document=doc,
-                source='manual_edit',
-                action='edit_3d_model',
-                allow_in_collaborative_mode=True,
-                validate_doc=False,
-                bim_qa_mode='warn',
-                commit=True,
-            ).revision
-            db.refresh(new_rev)
-            return {
-                'kind': 'model_updated',
-                'projectId': p.id,
-                'scenarioId': rev.design_scenario_id,
-                'revisionId': new_rev.id,
-                'revisionNumber': new_rev.revision_number,
-                'editedComponent': args.component_id,
-            }
+                tool_name=name,
+                arguments=args.model_dump(mode='json', exclude_none=True),
+                result_kind='model_updated',
+                owner_summary=f"Prepared edit to component '{args.component_id}' for owner acceptance.",
+                changed_3d_count=1,
+                staged_payload_extra={'candidate_doc': doc, 'touched_ids': [args.component_id], 'bim_qa_mode': 'warn', 'result_template': result_extra},
+                result_extra=result_extra,
+            )
         from app.services.assistant.site_intelligence import synthesize_site_constraints
         from app.services.design.engineering_brief import build_engineering_brief
 
@@ -4908,45 +5732,46 @@ def execute(name, arguments, db, owner, request):
         })
         computed_math = _compute_engineering_math(spec, _site_metrics(p))
         applied_summary = {k: params[k] for k in ('deck_width_m', 'clearance_m', 'pier_spacing_m', 'girder_count', 'floors', 'foundation_type', 'archetype', 'include_lighting') if k in params}
-        exec_mode = 'sync_revision' if getattr(request, 'autonomous_mode', False) else 'async_job'
-        dispatched = _dispatch_legacy_unified_tool(
-            db,
-            p,
-            owner,
-            spec=spec,
-            brief_summary=brief_summary,
-            overrides=overrides,
-            custom_modules=args.custom_modules,
-            structure_type=None,
-            prompt_notes=args.fix_summary or str(params.get('assistant_prompt') or ''),
-            scenario_name='AI 3D Fix & Refinement',
-            execution_mode=exec_mode,
+        from app.services.design.unified_router import intent_from_legacy_parameters
+        legacy_params: dict[str, Any] = {
+            **overrides, 'archetype': spec.archetype, 'foundation_type': spec.foundation_type,
+            'superstructure_system': spec.superstructure_system, 'roof_or_deck_type': spec.roof_or_deck_type,
+            'custom_modules': args.custom_modules, 'semantic_profile': spec.semantic_profile.model_dump(mode='json'),
+            'design_spec': {k: v for k, v in spec.model_dump(mode='json').items() if k != 'dimensions'},
+        }
+        legacy_intent = intent_from_legacy_parameters(
+            p.project_type, legacy_params, generation_mode='high_detail', execution_mode='sync_revision',
+            brief=args.fix_summary or str(params.get('assistant_prompt') or ''),
         )
-        rev_id = dispatched.get('model_revision_id')
-        return {
-            'kind': 'design_generation',
-            'projectId': p.id,
-            'scenarioId': dispatched['scenario_id'],
-            'jobId': dispatched.get('job_id'),
-            'revisionId': rev_id,
-            'modelRevisionId': rev_id,
-            'revisionNumber': dispatched.get('revision_number'),
+        doc, _, prepared = _compile_intent_in_memory(db, p, legacy_intent, scenario_name='AI 3D Fix & Refinement')
+        doc.setdefault('metadata', {})['engineering_brief'] = brief_summary
+        doc['metadata']['design_spec'] = spec.model_dump(mode='json')
+        result_extra = {
             'cdeState': 'WIP',
             'structureType': p.project_type,
             'archetype': spec.archetype,
             'foundationType': spec.foundation_type,
-            'capabilityId': dispatched['capability_id'],
-            'generationRequestHash': dispatched.get('generation_request_hash'),
-            'status': dispatched.get('status', 'completed' if rev_id else 'queued'),
+            'capabilityId': legacy_intent.capability_id,
+            'generationRequestHash': prepared.generation_request_hash,
+            'status': 'staged',
             'appliedParameters': applied_summary,
             'engineeringBrief': brief_summary,
             'computedEngineeringMath': computed_math,
-            'note': (
-                '3D edit persisted synchronously as WIP ModelRevision via UnifiedStructureRouter.'
-                if rev_id
-                else '3D edit queued via UnifiedStructureRouter. Present the computedEngineeringMath and appliedParameters clearly. Do NOT call inspect_3d_model until the job completes.'
-            ),
+            'componentCount': len(doc.get('components') or []),
         }
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=p.id,
+            tool_name=name,
+            arguments=args.model_dump(mode='json', exclude_none=True),
+            result_kind='design_generation',
+            owner_summary=args.fix_summary or f"Prepared 3D model edit ({spec.archetype}) for owner acceptance.",
+            changed_3d_count=len(doc.get('components') or []),
+            staged_payload_extra={'candidate_doc': doc, 'scenario_name': 'AI 3D Fix & Refinement', 'bim_qa_mode': 'warn', 'result_template': result_extra},
+            result_extra=result_extra,
+        )
     if project is None or project['stale'] or request.dirty or request.revision_id != project['revisionId']:
         raise ValueError('A current saved editor revision is required for previews')
     from math import isfinite
@@ -5151,20 +5976,52 @@ def _execute_cad2d_tool(name: str, args: Any, db: Any, owner: int, request: Any)
         if not ver["passed"]:
             raise ValueError("2D geometry check failed: " + "; ".join(ver["errors"]))
 
-        serialized_ops = [op.model_dump(mode="json") for op in expanded_ops]
+        from app.services.governance.dependency_graph import propagate_draft_mutation
 
-        if is_dirty:
-            return {
-                "kind": "cad2d_ghost_proposal",
+        dag_res = propagate_draft_mutation(
+            draft_id=str(getattr(request, "draft_id", None) or "pending"),
+            expected_draft_version=1,
+            state={"cad_doc": dispatch_res.document, "db": db, "user_id": owner},
+        )
+        serialized_ops = [op.model_dump(mode="json") for op in expanded_ops]
+        summary_msg = args.summary or f"Prepared {len(serialized_ops)} 2D drawing update(s) as staged draft for owner acceptance."
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=target_id,
+            tool_name=name,
+            arguments=args.model_dump(mode="json", exclude_none=True),
+            result_kind="cad2d_ghost_proposal",
+            owner_summary=summary_msg,
+            target_scope="project_head",
+            studio_id=eff_studio,
+            changed_2d_count=len(serialized_ops),
+            checks=dag_res["check_records"],
+            staged_payload_extra={
+                "cad2d_ops": serialized_ops,
+                "touched_ids": list(touched_entities or []),
+                "candidate_cad_doc": dispatch_res.document.model_dump(mode="json"),
+                "recalculation_summary": dag_res["recalculation_summary"],
+                "stage_cad2d_artifacts": True,
+                "studio_id": eff_studio,
+            },
+            staged_2d_summary={
+                "changed_count": len(serialized_ops),
+                "created_ids": dispatch_res.created_ids,
+                "modified_ids": dispatch_res.modified_ids,
+                "deleted_ids": dispatch_res.deleted_ids,
+                "recalculation_summary": dag_res["recalculation_summary"],
+            },
+            result_extra={
                 "tool": name,
-                "projectId": target_id,
-                "requiresApproval": True,
-                "saved": False,
-                "dirtyWorkspaceDetected": True,
+                "studio_id": eff_studio,
+                "dirtyWorkspaceDetected": is_dirty,
                 "cad_etag": state["cad_etag"],
                 "journal_seq": state["journal_seq"],
                 "proposedOps": serialized_ops,
                 "opCount": len(serialized_ops),
+                "recalculation_summary": dag_res["recalculation_summary"],
                 "previewDelta": {
                     "created_ids": dispatch_res.created_ids,
                     "modified_ids": dispatch_res.modified_ids,
@@ -5172,38 +6029,9 @@ def _execute_cad2d_tool(name: str, args: Any, db: Any, owner: int, request: Any)
                     "associative_updated_ids": dispatch_res.associative_updated_ids,
                 },
                 "verification_2d": ver,
-                "summary": args.summary or f"Prepared {len(serialized_ops)} 2D drawing update(s) as a preview overlay because the canvas has unsaved changes.",
-            }
-
-        eff_if_match = args.if_match if args.if_match is not None else state["cad_etag"]
-        res = svc.apply_commands(
-            db,
-            target_id,
-            owner,
-            commands=serialized_ops,
-            if_match=eff_if_match,
-            command_id=args.command_id,
-            recompute_associativity=args.recompute_associativity,
-            refresh_topology=args.refresh_topology,
-            studio_id=eff_studio,
+                "summary": summary_msg,
+            },
         )
-        return {
-            "kind": "cad2d_commands_applied",
-            "projectId": target_id,
-            "studio_id": eff_studio,
-            "saved": True,
-            "cad_etag": res["cad_etag"],
-            "journal_seq": res["journal_seq"],
-            "blob_sha256": res["blob_sha256"],
-            "applied_count": res["applied_count"],
-            "created_ids": res["created_ids"],
-            "modified_ids": res["modified_ids"],
-            "deleted_ids": res["deleted_ids"],
-            "associative_updated_ids": res["associative_updated_ids"],
-            "appliedOps": serialized_ops,
-            "verification_2d": ver,
-            "summary": args.summary or f"Applied {res['applied_count']} 2D CAD command(s) cleanly.",
-        }
 
     if name == "cad2d_calibrate_and_trace_underlay":
         _, role, _ = require_cad_access(db, target_id, owner, min_role="editor", studio_id="architecture")
@@ -5426,67 +6254,44 @@ def _execute_cad2d_tool(name: str, args: Any, db: Any, owner: int, request: Any)
             else None
         )
 
-        if is_dirty:
-            return {
-                "kind": "cad2d_ghost_proposal",
+        cal_stage = (
+            {
+                "underlay_id": args.underlay_id,
+                "pts_src": [list(pt) for pt in pts_src],
+                "pts_dst": [list(pt) for pt in pts_dst],
+            }
+            if has_cal and pts_src is not None and pts_dst is not None
+            else None
+        )
+        summary_msg = f"Prepared underlay calibration and {len(traced_ops)} traced 2D element(s) as staged draft for owner acceptance."
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=target_id,
+            tool_name=name,
+            arguments=args.model_dump(mode="json", exclude_none=True),
+            result_kind="cad2d_ghost_proposal",
+            owner_summary=summary_msg,
+            target_scope="project_head",
+            studio_id="architecture",
+            changed_2d_count=len(traced_ops) + (1 if cal_stage else 0),
+            staged_payload_extra={
+                "cad2d_calibration": cal_stage,
+                "cad2d_ops": traced_ops,
+            },
+            result_extra={
                 "tool": name,
-                "projectId": target_id,
-                "requiresApproval": True,
-                "saved": False,
-                "dirtyWorkspaceDetected": True,
+                "dirtyWorkspaceDetected": is_dirty,
                 "cad_etag": state["cad_etag"],
                 "journal_seq": state["journal_seq"],
                 "calibration": cal_payload,
                 "traceSource": trace_source,
                 "proposedOps": traced_ops,
                 "opCount": len(traced_ops),
-                "summary": (
-                    f"Prepared underlay calibration and {len(traced_ops)} traced 2D element(s) "
-                    "as a preview overlay because the canvas has unsaved changes."
-                ),
-            }
-
-        cur_etag = args.if_match if args.if_match is not None else state["cad_etag"]
-        cur_seq = state["journal_seq"]
-        created_ids: list[str] = []
-        if has_cal and pts_src is not None and pts_dst is not None:
-            cal_res = svc.calibrate_underlay(
-                db,
-                target_id,
-                owner,
-                underlay_id=args.underlay_id,
-                pts_src=pts_src,
-                pts_dst=pts_dst,
-                if_match=cur_etag,
-            )
-            cur_etag = cal_res["cad_etag"]
-            cur_seq = cal_res["journal_seq"]
-            cal_payload = cal_res["transform"]
-
-        if traced_ops:
-            cmd_res = svc.apply_commands(
-                db,
-                target_id,
-                owner,
-                commands=traced_ops,
-                if_match=cur_etag,
-            )
-            cur_etag = cmd_res["cad_etag"]
-            cur_seq = cmd_res["journal_seq"]
-            created_ids = list(cmd_res.get("created_ids") or [])
-
-        return {
-            "kind": "cad2d_underlay_calibrated",
-            "projectId": target_id,
-            "saved": True,
-            "cad_etag": cur_etag,
-            "journal_seq": cur_seq,
-            "calibration": cal_payload,
-            "traceSource": trace_source,
-            "traced_op_count": len(traced_ops),
-            "created_ids": created_ids,
-            "summary": f"Calibrated underlay and traced {len(traced_ops)} 2D item(s) onto the drawing.",
-        }
+                "summary": summary_msg,
+            },
+        )
 
     if name == "cad2d_manage_sheet_set":
         assert_publishable_readiness(args.readiness_state)
@@ -5530,6 +6335,11 @@ def _execute_cad2d_tool(name: str, args: Any, db: Any, owner: int, request: Any)
                 y1 = float(args.section_y1 if args.section_y1 is not None else 0.0)
                 x2 = float(args.section_x2 if args.section_x2 is not None else x1 + 6.0)
                 y2 = float(args.section_y2 if args.section_y2 is not None else y1)
+                path_pts = [
+                    (float(pt[0]), float(pt[1]))
+                    for pt in (args.path_points or [])
+                    if isinstance(pt, (list, tuple)) and len(pt) >= 2
+                ]
                 op_obj = AddSectionCutMarkerOp(
                     entity_id=new_entity_id("sec"),
                     sheet_id=args.sheet_id or cur_doc.active_sheet_id,
@@ -5537,42 +6347,39 @@ def _execute_cad2d_tool(name: str, args: Any, db: Any, owner: int, request: Any)
                     end=(x2, y2),
                     section_label=args.section_label,
                     view_direction=args.view_direction,
+                    path_points=path_pts,
+                    is_curved=bool(args.is_curved),
+                    pitch_deg=float(args.pitch_deg),
+                    azimuth_deg=args.azimuth_deg,
+                    flipped=bool(args.flipped),
+                    cut_depth_m=float(args.cut_depth_m),
                 )
             op_dict = op_obj.model_dump(mode="json")
             CadCommandDispatcher().dispatch(cur_doc, [op_obj])
-
-            if is_dirty:
-                return {
-                    "kind": "cad2d_ghost_proposal",
+            summary_msg = f"Prepared {args.action.replace('_', ' ')} as staged draft for owner acceptance."
+            return _stage_tool_draft_result(
+                db,
+                owner=owner,
+                request=request,
+                project_id=target_id,
+                tool_name=name,
+                arguments=args.model_dump(mode="json", exclude_none=True),
+                result_kind="cad2d_ghost_proposal",
+                owner_summary=summary_msg,
+                target_scope="project_head",
+                studio_id="architecture",
+                changed_2d_count=1,
+                staged_payload_extra={"cad2d_ops": [op_dict], "cad2d_sheet_action": {"action": args.action}},
+                result_extra={
                     "tool": name,
-                    "projectId": target_id,
-                    "requiresApproval": True,
-                    "saved": False,
-                    "dirtyWorkspaceDetected": True,
+                    "dirtyWorkspaceDetected": is_dirty,
                     "cad_etag": state["cad_etag"],
                     "journal_seq": state["journal_seq"],
                     "proposedOps": [op_dict],
                     "opCount": 1,
-                    "summary": f"Prepared {args.action.replace('_', ' ')} as a preview overlay for unsaved canvas.",
-                }
-
-            res = svc.apply_commands(
-                db,
-                target_id,
-                owner,
-                commands=[op_dict],
-                if_match=eff_if_match,
+                    "summary": summary_msg,
+                },
             )
-            return {
-                "kind": "cad2d_sheet_set",
-                "projectId": target_id,
-                "action": args.action,
-                "saved": True,
-                "cad_etag": res["cad_etag"],
-                "journal_seq": res["journal_seq"],
-                "created_ids": res["created_ids"],
-                "summary": f"Added {args.action.replace('_', ' ')} to sheet '{args.sheet_id or cur_doc.active_sheet_id}'.",
-            }
 
         target_sheet_id = (args.sheet_id or "").strip() or (
             cur_doc.active_sheet_id if args.action in ("update", "activate", "delete") else f"sheet-{args.view_kind}-{len(cur_doc.sheets)}"
@@ -5584,31 +6391,30 @@ def _execute_cad2d_tool(name: str, args: Any, db: Any, owner: int, request: Any)
                 raise ValueError(f"Sheet '{target_sheet_id}' was not found.")
             if len(cur_doc.sheets) <= 1:
                 raise ValueError("Cannot delete the last remaining sheet in the document.")
-            if is_dirty:
-                return {
-                    "kind": "cad2d_ghost_proposal",
+            summary_msg = f"Prepared deletion of sheet '{target_sheet_id}' for owner acceptance."
+            return _stage_tool_draft_result(
+                db,
+                owner=owner,
+                request=request,
+                project_id=target_id,
+                tool_name=name,
+                arguments=args.model_dump(mode="json", exclude_none=True),
+                result_kind="cad2d_ghost_proposal",
+                owner_summary=summary_msg,
+                target_scope="project_head",
+                studio_id="architecture",
+                changed_2d_count=1,
+                staged_payload_extra={"cad2d_sheet_action": {"action": "delete", "sheet_id": target_sheet_id}},
+                result_extra={
                     "tool": name,
-                    "projectId": target_id,
-                    "requiresApproval": True,
-                    "saved": False,
-                    "dirtyWorkspaceDetected": True,
+                    "dirtyWorkspaceDetected": is_dirty,
                     "cad_etag": state["cad_etag"],
                     "journal_seq": state["journal_seq"],
                     "proposedOps": [],
                     "proposedSheetAction": {"action": "delete", "sheet_id": target_sheet_id},
-                    "summary": f"Prepared deletion of sheet '{target_sheet_id}' pending unsaved canvas review.",
-                }
-            res = svc.delete_sheet(db, target_id, owner, sheet_id=target_sheet_id, if_match=eff_if_match)
-            return {
-                "kind": "cad2d_sheet_set",
-                "projectId": target_id,
-                "action": "delete",
-                "deleted_sheet_id": target_sheet_id,
-                "saved": True,
-                "cad_etag": res["cad_etag"],
-                "journal_seq": res["journal_seq"],
-                "summary": f"Deleted drawing sheet '{target_sheet_id}'.",
-            }
+                    "summary": summary_msg,
+                },
+            )
 
         sheet_payload: dict[str, Any] = {
             "sheet_id": target_sheet_id,
@@ -5627,44 +6433,128 @@ def _execute_cad2d_tool(name: str, args: Any, db: Any, owner: int, request: Any)
         if args.action == "activate" and existing_sh is not None:
             sheet_payload = existing_sh.model_dump(mode="json")
         validated_sheet = CadSheetSpec.model_validate(sheet_payload)
-
-        if is_dirty:
-            return {
-                "kind": "cad2d_ghost_proposal",
+        sheet_dump = validated_sheet.model_dump(mode="json")
+        summary_msg = f"Prepared sheet '{target_sheet_id}' ({validated_sheet.paper_size}, {validated_sheet.scale_label}) for owner acceptance."
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=target_id,
+            tool_name=name,
+            arguments=args.model_dump(mode="json", exclude_none=True),
+            result_kind="cad2d_ghost_proposal",
+            owner_summary=summary_msg,
+            target_scope="project_head",
+            studio_id="architecture",
+            changed_2d_count=1,
+            staged_payload_extra={
+                "cad2d_sheet": sheet_dump,
+                "cad2d_sheet_action": {"action": args.action, "sheet_id": target_sheet_id, "activate": True},
+            },
+            result_extra={
                 "tool": name,
-                "projectId": target_id,
-                "requiresApproval": True,
-                "saved": False,
-                "dirtyWorkspaceDetected": True,
+                "dirtyWorkspaceDetected": is_dirty,
                 "cad_etag": state["cad_etag"],
                 "journal_seq": state["journal_seq"],
                 "proposedOps": [],
-                "proposedSheet": validated_sheet.model_dump(mode="json"),
+                "proposedSheet": sheet_dump,
                 "proposedSheetAction": {"action": args.action, "sheet_id": target_sheet_id, "activate": True},
-                "summary": f"Prepared sheet '{target_sheet_id}' ({validated_sheet.paper_size}, {validated_sheet.scale_label}) as preview for unsaved canvas.",
-            }
-
-        upsert_payload = validated_sheet.model_dump(mode="json")
-        upsert_payload.pop("sheet_id", None)
-        upsert_payload["activate"] = True
-        res = svc.upsert_sheet(
-            db,
-            target_id,
-            owner,
-            sheet_id=target_sheet_id,
-            payload=upsert_payload,
-            if_match=eff_if_match,
+                "summary": summary_msg,
+            },
         )
-        return {
-            "kind": "cad2d_sheet_set",
-            "projectId": target_id,
-            "action": args.action,
-            "sheet": res["sheet"],
-            "saved": True,
-            "cad_etag": res["cad_etag"],
-            "journal_seq": res["journal_seq"],
-            "summary": f"Saved drawing sheet '{target_sheet_id}' ({validated_sheet.paper_size}, {validated_sheet.scale_label}).",
-        }
+
+    if name == "cad2d_slice_section":
+        from app.services.cad_kernel.models import SectionPlaneSpec
+        from app.services.cad_kernel.section_cut_projector import (
+            slice_components_by_section_plane,
+            sync_section_slice_to_document,
+        )
+
+        eff_studio = getattr(args, "studio_id", None) or "architecture"
+        require_cad_access(db, target_id, owner, min_role="editor", studio_id=eff_studio)
+        state = _load_current_cad_state(db, target_id, studio_id=eff_studio)
+        cur_doc = state["document"]
+
+        comps = list(args.components_override or [])
+        if not comps:
+            rev = db.query(ModelRevision).filter_by(project_id=target_id).order_by(ModelRevision.id.desc()).first()
+            if rev and isinstance(rev.document_json, dict):
+                comps = list(rev.document_json.get("components") or [])
+
+        path_xy = [
+            (float(pt[0]), float(pt[1]))
+            for pt in (args.path_points_xy or [])
+            if isinstance(pt, (list, tuple)) and len(pt) >= 2
+        ]
+        plane = SectionPlaneSpec(
+            section_id=args.section_id,
+            section_label=args.section_label,
+            sheet_id=args.sheet_id,
+            origin_xyz_m=(
+                float(args.origin_xyz_m[0]),
+                float(args.origin_xyz_m[1]),
+                float(args.origin_xyz_m[2]),
+            ),
+            azimuth_deg=float(args.azimuth_deg),
+            pitch_deg=float(args.pitch_deg),
+            normal_3d=(
+                (float(args.normal_3d[0]), float(args.normal_3d[1]), float(args.normal_3d[2]))
+                if args.normal_3d is not None
+                else None
+            ),
+            flipped=bool(args.flipped),
+            cut_depth_m=float(args.cut_depth_m),
+            slice_thickness_m=float(args.slice_thickness_m),
+            path_points_xy=path_xy,
+            is_curved=bool(args.is_curved),
+            spline_degree=int(args.spline_degree),
+            scale_label=args.scale_label,
+        )
+        slice_res = slice_components_by_section_plane(
+            comps,
+            plane,
+            target_sheet_id=args.sheet_id,
+            plan_sheet_id=cur_doc.active_sheet_id,
+        )
+        next_doc = sync_section_slice_to_document(
+            cur_doc,
+            slice_res,
+            plan_sheet_id=cur_doc.active_sheet_id,
+        )
+        slice_dump = slice_res.model_dump(mode="json")
+        summary_msg = (
+            f"Prepared section slice '{args.section_label}' "
+            f"({len(slice_res.cut_hatches)} cut loop(s), {len(slice_res.silhouette_lines)} silhouette edge(s)) "
+            "as staged draft for owner acceptance."
+        )
+        return _stage_tool_draft_result(
+            db,
+            owner=owner,
+            request=request,
+            project_id=target_id,
+            tool_name=name,
+            arguments=args.model_dump(mode="json", exclude_none=True),
+            result_kind="cad2d_ghost_proposal",
+            owner_summary=summary_msg,
+            target_scope="project_head",
+            studio_id=eff_studio,
+            changed_2d_count=len(slice_res.cut_hatches) + len(slice_res.cut_polylines) + len(slice_res.silhouette_lines),
+            staged_payload_extra={
+                "candidate_cad_doc": next_doc.model_dump(mode="json"),
+                "stage_cad2d_artifacts": True,
+                "studio_id": eff_studio,
+                "section_slice": slice_dump,
+            },
+            result_extra={
+                "tool": name,
+                "studio_id": eff_studio,
+                "dirtyWorkspaceDetected": is_dirty,
+                "cad_etag": state["cad_etag"],
+                "journal_seq": state["journal_seq"],
+                "slice": slice_dump,
+                "summary": summary_msg,
+            },
+        )
 
     if name == "cad2d_preview_bim_sync":
         # Strictly read-only: NEVER calls commit_bim_sync!
@@ -5698,7 +6588,7 @@ def _execute_cad2d_tool(name: str, args: Any, db: Any, owner: int, request: Any)
                 ext=args.format,
                 sheet_id=args.sheet_id,
                 ctb=args.ctb_name,
-                publish=bool(args.publish_to_cde),
+                publish=False,
             )
         except HTTPException as exc:
             if exc.status_code == 503 and isinstance(exc.detail, dict):
@@ -5725,7 +6615,7 @@ def _execute_cad2d_tool(name: str, args: Any, db: Any, owner: int, request: Any)
         if args.publish_to_cde:
             q_parts.append("publish=true")
         qs = ("?" + "&".join(q_parts)) if q_parts else ""
-        return {
+        base_out = {
             "kind": "cad2d_export_result",
             "projectId": target_id,
             "available": True,
@@ -5737,10 +6627,165 @@ def _execute_cad2d_tool(name: str, args: Any, db: Any, owner: int, request: Any)
             "license": art.license_name,
             "file_sha256": art.file_sha256,
             "byte_size": len(art.content),
-            "published": bool(args.publish_to_cde),
+            "published": False,
             "download_url": f"/api/v2/projects/{target_id}/cad2d/exports/sheet.{args.format}{qs}",
-            "saved": bool(args.publish_to_cde),
+            "saved": False,
             "summary": f"Generated {art.filename} ({len(art.content)} bytes) using {art.engine_id} ({art.license_name}).",
         }
+        if args.publish_to_cde:
+            return _stage_tool_draft_result(
+                db,
+                owner=owner,
+                request=request,
+                project_id=target_id,
+                tool_name=name,
+                arguments=args.model_dump(mode="json", exclude_none=True),
+                result_kind="cad2d_ghost_proposal",
+                owner_summary=f"Prepared CDE publication of {art.filename} for owner acceptance.",
+                target_scope="project_head",
+                studio_id="architecture",
+                changed_2d_count=1,
+                staged_payload_extra={"export_format": args.format, "publish_to_cde": True},
+                result_extra={**base_out, "tool": name},
+            )
+        return base_out
+
+    if name == "cad2d_dxf_three_way_merge":
+        eff_studio = getattr(args, "studio_id", None) or "architecture"
+        require_cad_access(db, target_id, owner, min_role="editor", studio_id=eff_studio)
+        incoming_data: str | bytes
+        if args.incoming_dxf_text is not None:
+            incoming_data = args.incoming_dxf_text
+        elif args.incoming_attachment_id:
+            _, incoming_data = read_attachment_bytes(
+                args.incoming_attachment_id,
+                user_id=owner,
+                project_id=target_id,
+            )
+        else:
+            raise ValueError("Provide incoming_dxf_text or incoming_attachment_id for 3-way DXF merge.")
+
+        base_doc_obj: CadDocumentV1 | None = None
+        if args.base_dxf_text is not None:
+            base_doc_obj = import_from_dxf(args.base_dxf_text)
+
+        return stage_dxf_three_way_merge_draft(
+            db,
+            owner=owner,
+            request=request,
+            project_id=target_id,
+            incoming_dxf_or_doc=incoming_data,
+            base_doc=base_doc_obj,
+            studio_id=eff_studio,
+            summary=args.summary,
+            uncertain_entity_ids=set(args.uncertain_entity_ids),
+            reference_only_entity_ids=set(args.reference_only_entity_ids),
+        )
 
     raise ValueError(f"Unsupported CAD 2D tool: {name}")
+
+
+def stage_dxf_three_way_merge_draft(
+    db: Any,
+    *,
+    owner: int,
+    request: Any,
+    project_id: int,
+    incoming_dxf_or_doc: str | bytes | Any,
+    base_doc: Any | None = None,
+    current_doc: Any | None = None,
+    studio_id: str = "architecture",
+    summary: str | None = None,
+    uncertain_entity_ids: set[str] | None = None,
+    reference_only_entity_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    """Run 3-way DXF merge + 5-node DAG recalculation and stage an AssistantDraftSession."""
+    from app.services.cad_kernel.dxf_3way_merge import merge_dxf_three_way
+    from app.services.cad_kernel.service import _load_current_cad_state
+    from app.services.governance.dependency_graph import propagate_draft_mutation
+
+    state = _load_current_cad_state(db, project_id, studio_id=studio_id)
+    cur = current_doc if current_doc is not None else state["document"]
+    base = base_doc if base_doc is not None else cur
+    draft_hint = str(getattr(request, "draft_id", None) or f"merge-{project_id}-{state['journal_seq']}")
+
+    merge_res = merge_dxf_three_way(
+        base,
+        cur,
+        incoming_dxf_or_doc,
+        draft_id=draft_hint,
+        studio_id=studio_id,
+        uncertain_entity_ids=uncertain_entity_ids,
+        reference_only_entity_ids=reference_only_entity_ids,
+    )
+    dag_res = propagate_draft_mutation(
+        draft_id=draft_hint,
+        expected_draft_version=1,
+        state={"cad_doc": merge_res["merged_doc"], "db": db, "user_id": owner},
+    )
+    staged_summary = dict(merge_res["staged_2d_summary"])
+    staged_summary["recalculation_summary"] = dag_res["recalculation_summary"]
+
+    conflicts_dump = [c.model_dump(mode="json") for c in merge_res["conflicts"]]
+    owner_msg = summary or (
+        f"Prepared 3-way DXF merge ({staged_summary['changed_count']} change(s), "
+        f"{len(conflicts_dump)} conflict(s)) for owner review."
+    )
+    return _stage_tool_draft_result(
+        db,
+        owner=owner,
+        request=request,
+        project_id=project_id,
+        tool_name="cad2d_dxf_three_way_merge",
+        arguments={"project_id": project_id, "studio_id": studio_id},
+        result_kind="cad2d_ghost_proposal",
+        owner_summary=owner_msg,
+        target_scope="project_head",
+        studio_id=studio_id,
+        changed_2d_count=int(staged_summary["changed_count"]),
+        checks=dag_res["check_records"],
+        staged_2d_summary=staged_summary,
+        staged_payload_extra={
+            "studio_id": studio_id,
+            "cad2d_ops": merge_res["ops"],
+            "auto_merged_ops": merge_res["auto_merged_ops"],
+            "base_cad2d_ops": merge_res["auto_merged_ops"],
+            "conflict_resolutions": merge_res["conflict_resolutions"],
+            "precomputed_conflicts": conflicts_dump,
+            "base_current_doc": cur.model_dump(mode="json"),
+            "candidate_cad_doc": merge_res["merged_doc"].model_dump(mode="json"),
+            "merged_doc": merge_res["merged_doc"].model_dump(mode="json"),
+            "recalculation_summary": dag_res["recalculation_summary"],
+            "stage_cad2d_artifacts": True,
+        },
+        result_extra={
+            "tool": "cad2d_dxf_three_way_merge",
+            "studio_id": studio_id,
+            "cad_etag": state["cad_etag"],
+            "journal_seq": state["journal_seq"],
+            "recalculation_summary": dag_res["recalculation_summary"],
+            "summary": owner_msg,
+        },
+    )
+
+
+_ORIGINAL_EXECUTE = execute
+
+
+def stage_review_proposal_as_draft(name: str, arguments: dict[str, Any], db: Any, owner: int, request: Any) -> dict[str, Any]:
+    """Execute a previously proposed tool as a staged draft so /approve-proposal commits via AssistantDraftService."""
+    res = execute(name, arguments, db, owner, request)
+    if isinstance(res, dict) and res.get("draftId"):
+        return res
+    from app.services.assistant.draft_service import AssistantDraftService
+
+    target_id = (arguments or {}).get("project_id") or getattr(request, "project_id", None)
+    return AssistantDraftService().stage_tool_draft(
+        db,
+        user_id=owner,
+        project_id=target_id,
+        pre_conversation_id=getattr(request, "pre_conversation_id", None),
+        tool_name=name,
+        arguments=dict(arguments or {}),
+        owner_summary=f"Prepared {name} for owner acceptance.",
+    )

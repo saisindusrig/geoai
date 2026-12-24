@@ -21,6 +21,8 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.engineering_constants import STEEL_DENSITY_KG_M3
+from app.services.design.editable_model import expand_occurrence_patterns
+from app.services.design.steel_constants import bolt_clearance_hole_mm
 
 STEEL_DENSITY_KG_MM3: float = float(STEEL_DENSITY_KG_M3) * 1e-9  # 7.85e-6 kg/mm3
 
@@ -121,13 +123,54 @@ def _finite_float(val: Any) -> float | None:
     return f if math.isfinite(f) else None
 
 
+def _is_cast_in_anchor_hole(comp: dict[str, Any], cc: dict[str, Any] | None, m: dict[str, Any]) -> bool:
+    if cc and cc.get("hole_category") == "cast_in_anchor":
+        return True
+    if m.get("hole_category") == "cast_in_anchor" or m.get("column_baseplate") or m.get("anchor_bolt") or m.get("anchor_bolt_group"):
+        return True
+    layer = str(comp.get("layer") or comp.get("category") or "").strip().lower()
+    if layer in ("base_plates", "base_plate"):
+        return True
+    univ = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    u_id = univ.get("identity") if isinstance(univ.get("identity"), dict) else {}
+    cat_id = str(comp.get("catalog_id") or u_id.get("catalog_id") or "").lower()
+    u_prof = str((univ.get("geometry") or {}).get("profile") or "").lower()
+    return "anchor" in cat_id or u_prof == "anchor_bolt"
+
+
+def _extract_bolt_diameter_mm(comp: dict[str, Any], m: dict[str, Any], univ: dict[str, Any]) -> float | None:
+    u_geom = univ.get("geometry") if isinstance(univ.get("geometry"), dict) else {}
+    for cand in (
+        m.get("bolt_dia_mm"),
+        m.get("bolt_diameter_mm"),
+        u_geom.get("nominal_dia_mm"),
+        u_geom.get("diameter_mm"),
+    ):
+        v = _finite_float(cand)
+        if v is not None and v > 0.0:
+            return v
+    u_id = univ.get("identity") if isinstance(univ.get("identity"), dict) else {}
+    var_str = str(u_id.get("variant") or m.get("variant_id") or "")
+    import re as _re
+    match = _re.search(r"\bM(\d{2})\b", var_str, _re.IGNORECASE)
+    if match:
+        return float(match.group(1))
+    return None
+
+
 def evaluate_math_to_bim_gates(
     document: dict[str, Any],
     *,
     require_completeness: bool = False,
 ) -> dict[str, Any]:
     """Run Math-to-BIM Gates 1, 2, and 3 on a document or component list."""
-    components = list(document.get("components") or document.get("objects") or [])
+    if isinstance(document, dict) and document.get("occurrence_patterns"):
+        components = expand_occurrence_patterns(document)
+    else:
+        components = list(document.get("components") or document.get("objects") or [])
+    comp_by_id: dict[str, dict[str, Any]] = {
+        str(c.get("id")): c for c in components if isinstance(c, dict) and c.get("id")
+    }
     violations: list[SteelGateViolation] = []
     gate1_ok = True
     gate1_locked = False
@@ -226,11 +269,15 @@ def evaluate_math_to_bim_gates(
                         )
                     )
 
-        # ---- Gate 2: Constructability, Bolt Pitch/Edge, Wrench & Shim Clearance ----
+        # ---- Gate 2: Constructability, Bolt Pitch/Edge, Wrench, Shim & 0.0 mm Bolt-to-Hole Clearance ----
         cc = m.get("connection_clearance") if isinstance(m.get("connection_clearance"), dict) else None
+        u_geom = univ.get("geometry") if isinstance(univ.get("geometry"), dict) else {}
+        is_anchor = _is_cast_in_anchor_hole(comp, cc, m)
         if cc is not None:
             d_mm = _finite_float(cc.get("bolt_diameter_mm") or m.get("bolt_dia_mm"))
-            d0_mm = _finite_float(cc.get("hole_diameter_mm")) or (d_mm + 2.0 if d_mm and d_mm > 0 else None)
+            d0_mm = _finite_float(cc.get("hole_diameter_mm"))
+            u_d0_mm = _finite_float(u_geom.get("hole_dia_mm") or m.get("hole_dia_mm"))
+            eff_d0 = d0_mm if d0_mm is not None else (u_d0_mm if u_d0_mm is not None else (bolt_clearance_hole_mm(d_mm) if d_mm and d_mm > 0 else None))
             pitch_mm = _finite_float(cc.get("pitch_mm"))
             edge_mm = _finite_float(cc.get("edge_distance_mm"))
             wrench_mm = _finite_float(cc.get("wrench_clearance_mm"))
@@ -238,6 +285,36 @@ def evaluate_math_to_bim_gates(
             grip_mm = _finite_float(cc.get("grip_length_mm"))
             bolt_len_mm = _finite_float(cc.get("bolt_length_mm"))
             edge_type = str(cc.get("edge_type") or "rolled").strip().lower()
+
+            if d_mm is not None and d_mm > 0:
+                if is_anchor:
+                    for h_val in (d0_mm, u_d0_mm):
+                        if h_val is not None and h_val < d_mm + 2.0 - 1e-6:
+                            gate2_ok = False
+                            violations.append(
+                                SteelGateViolation(
+                                    gate="math_to_bim_gate2",
+                                    code="GATE2_ANCHOR_HOLE_UNDERSIZED",
+                                    component_id=cid,
+                                    message=f"Baseplate '{cid}' anchor hole {h_val:.1f} mm < anchor_dia+2 ({d_mm + 2.0:.1f} mm).",
+                                )
+                            )
+                else:
+                    expected_d0 = bolt_clearance_hole_mm(d_mm)
+                    for h_label, h_val in (("connection_clearance.hole_diameter_mm", d0_mm), ("hole_dia_mm", u_d0_mm)):
+                        if h_val is not None and abs(h_val - expected_d0) > 1e-6:
+                            gate2_ok = False
+                            violations.append(
+                                SteelGateViolation(
+                                    gate="math_to_bim_gate2",
+                                    code="GATE2_BOLT_HOLE_MISMATCH",
+                                    component_id=cid,
+                                    message=(
+                                        f"Component '{cid}' {h_label}={h_val:.2f} mm != expected {expected_d0:.2f} mm "
+                                        f"for M{int(round(d_mm))} HSFG bolt (0.0 mm tolerance)."
+                                    ),
+                                )
+                            )
 
             if d_mm is not None and d_mm > 0 and pitch_mm is not None and pitch_mm < 2.5 * d_mm - 1e-6:
                 gate2_ok = False
@@ -249,8 +326,8 @@ def evaluate_math_to_bim_gates(
                         message=f"Component '{cid}' bolt pitch {pitch_mm:.1f} mm < 2.5*d ({2.5 * d_mm:.1f} mm).",
                     )
                 )
-            if d0_mm is not None and d0_mm > 0 and edge_mm is not None:
-                min_edge = (1.7 if edge_type in ("sheared", "flame_cut", "flame-cut") else 1.5) * d0_mm
+            if eff_d0 is not None and eff_d0 > 0 and edge_mm is not None:
+                min_edge = (1.7 if edge_type in ("sheared", "flame_cut", "flame-cut") else 1.5) * eff_d0
                 if edge_mm < min_edge - 1e-6:
                     gate2_ok = False
                     violations.append(
@@ -293,6 +370,48 @@ def evaluate_math_to_bim_gates(
                         message=f"Component '{cid}' erection shim clearance {shim_mm:.1f} mm < 5.0 mm minimum.",
                     )
                 )
+
+        # ---- Gate 2B: Cross-part HSFG Bolt-to-Host-Plate Hole 0.0 mm Parity ----
+        u_prof = str(u_geom.get("profile") or "").lower()
+        u_id = univ.get("identity") if isinstance(univ.get("identity"), dict) else {}
+        cat_id = str(comp.get("catalog_id") or u_id.get("catalog_id") or "").lower()
+        is_hsfg_fastener = (not is_anchor) and (
+            bool(m.get("hsfg_bolt_group"))
+            or u_prof in ("hex_bolt", "tc_bolt")
+            or cat_id.startswith("hw.bolt.hsfg")
+            or ("hsfg" in str(comp.get("name") or "").lower() and "bolt" in str(comp.get("name") or "").lower())
+        )
+        if is_hsfg_fastener and str(comp.get("layer") or comp.get("category") or "").lower() in ("bolts_fasteners", "fasteners", "bolts"):
+            u_conn = univ.get("connections") if isinstance(univ.get("connections"), dict) else {}
+            host_id = str(comp.get("host_component_id") or m.get("host_component_id") or u_conn.get("host_component_id") or "")
+            bolt_d = _extract_bolt_diameter_mm(comp, m, univ)
+            if host_id and host_id in comp_by_id and bolt_d is not None and bolt_d > 0:
+                host_comp = comp_by_id[host_id]
+                hm = _meta(host_comp)
+                hu = host_comp.get("universal") if isinstance(host_comp.get("universal"), dict) else {}
+                h_geom = hu.get("geometry") if isinstance(hu.get("geometry"), dict) else {}
+                h_cc = hm.get("connection_clearance") if isinstance(hm.get("connection_clearance"), dict) else {}
+                if not _is_cast_in_anchor_hole(host_comp, h_cc, hm):
+                    expected_d0 = bolt_clearance_hole_mm(bolt_d)
+                    for h_val in (
+                        _finite_float(h_geom.get("hole_dia_mm")),
+                        _finite_float(h_cc.get("hole_diameter_mm")),
+                        _finite_float(hm.get("hole_dia_mm")),
+                    ):
+                        if h_val is not None and abs(h_val - expected_d0) > 1e-6:
+                            gate2_ok = False
+                            violations.append(
+                                SteelGateViolation(
+                                    gate="math_to_bim_gate2",
+                                    code="GATE2_CROSS_PART_BOLT_HOLE_MISMATCH",
+                                    component_id=cid,
+                                    message=(
+                                        f"Fastener '{cid}' (M{int(round(bolt_d))}, expected hole {expected_d0:.2f} mm) "
+                                        f"mismatches host '{host_id}' hole_dia_mm={h_val:.2f} mm."
+                                    ),
+                                )
+                            )
+                            break
 
         # ---- Gate 3: Float64 Volume/Mass & CG Reconciliation ----
         if is_steel:
@@ -350,6 +469,89 @@ def evaluate_math_to_bim_gates(
         cg_out = [round(weighted_cg[k] / total_mass_kg, 4) for k in range(3)]
     else:
         cg_out = [0.0, 0.0, 0.0]
+
+    # ---- Gate 2C: DSTV .nc1 Hole Parity (count, 0.0 mm diameter, BO bounds) ----
+    has_dstv_or_plate_assembly = bool(
+        isinstance(document, dict)
+        and (
+            document.get("dstv_parts")
+            or document.get("nc1")
+            or document.get("nc1_files")
+            or any(
+                isinstance(c, dict)
+                and (
+                    (_meta(c).get("piece_mark") or _meta(c).get("PieceMark"))
+                    and (
+                        _meta(c).get("bolt_holes") is not None
+                        or _meta(c).get("bolt_count") is not None
+                        or _meta(c).get("hole_dia_mm") is not None
+                        or isinstance(_meta(c).get("connection_clearance"), dict)
+                        or str(c.get("layer") or c.get("category") or "").lower() in ("gusset_plates", "base_plates", "gusset_plate", "base_plate")
+                        or str(_meta(c).get("steel_profile") or "").upper() == "PLATE"
+                    )
+                )
+                for c in components
+            )
+        )
+    )
+    if has_dstv_or_plate_assembly:
+        from app.services.exports.dstv_export import verify_dstv_hole_parity
+
+        parity_doc = document if isinstance(document, dict) else {"components": components}
+        parity_res = verify_dstv_hole_parity(parity_doc)
+        if not parity_res.get("passed", True):
+            gate2_ok = False
+            for mm in parity_res.get("mismatches") or []:
+                violations.append(
+                    SteelGateViolation(
+                        gate="math_to_bim_gate2",
+                        code=str(mm.get("code") or "DSTV_HOLE_PARITY_MISMATCH"),
+                        component_id=str(mm.get("piece_mark") or "dstv"),
+                        message=str(mm.get("message") or "DSTV .nc1 hole parity mismatch."),
+                    )
+                )
+
+    # ---- Gate 5 / 4D Construction-Stage Feasibility (when 4D / temporary works present) ----
+    has_4d_items = bool(
+        (isinstance(document, dict) and (document.get("construction_stage") or document.get("erection_sequence") or document.get("construction_sequence")))
+        or any(
+            isinstance(c, dict)
+            and any(
+                src.get(k) is not None
+                for src in (
+                    c,
+                    _meta(c),
+                    ((c.get("universal") or {}).get("construction") if isinstance(c.get("universal"), dict) else {}) or {},
+                )
+                for k in (
+                    "install_day",
+                    "removal_day",
+                    "shore_removal_day",
+                    "is_temporary",
+                    "requires_crane_access",
+                    "access_corridor_box",
+                )
+            )
+            for c in components
+        )
+    )
+    if has_4d_items:
+        from app.services.design.construction_stage_checker import check_construction_stage_feasibility
+
+        stage_doc = document if isinstance(document, dict) else {"components": components}
+        stage_res = check_construction_stage_feasibility(stage_doc)
+        if not stage_res.get("passed", True):
+            gate2_ok = False
+            for sv in stage_res.get("violations") or []:
+                violations.append(
+                    SteelGateViolation(
+                        gate="4d_sequencing",
+                        code=str(sv.get("code") or "CONSTRUCTION_STAGE_FEASIBILITY_ERROR"),
+                        component_id=str(sv.get("component_id") or "stage"),
+                        severity=str(sv.get("severity") or "critical"),
+                        message=str(sv.get("message") or "4D construction-stage feasibility violation."),
+                    )
+                )
 
     passed = len(violations) == 0
     return MathToBimGateReport(

@@ -818,7 +818,7 @@ def evaluate_document_topology(doc: CadDocumentV1, *, max_egress_travel_m: float
         )
         all_rooms.extend(detected)
 
-    rooms_for_checks = all_rooms if all_rooms else list(doc.rooms)
+    rooms_for_checks = all_rooms
     ada_res = check_ada_turning_circles(rooms_for_checks, join_res["walls_union"], doc.walls, doc.openings)
     egress_res = compute_egress_travel_paths(
         rooms_for_checks,
@@ -827,8 +827,7 @@ def evaluate_document_topology(doc: CadDocumentV1, *, max_egress_travel_m: float
         walls_union=join_res["walls_union"],
         max_travel_m=max_egress_travel_m,
     )
-    if all_rooms:
-        doc.rooms = all_rooms
+    doc.rooms = all_rooms
     return {
         "wall_joins": {
             "joined_node_count": join_res["joined_node_count"],

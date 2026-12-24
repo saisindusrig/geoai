@@ -55,10 +55,10 @@ export default function StudioBottomDrawer({
     <section
       data-testid="studio-bottom-drawer"
       aria-label="Schedules, Revision History and Live Activity"
-      className="shrink-0 border-t border-[#E2E8F0] bg-white text-xs text-[#0F172A] dark:bg-[#25272B] dark:border-[#383C44] dark:text-[#F1F2F4]"
+      className="shrink-0 border-t border-border bg-card text-xs text-foreground"
     >
       {/* Collapsed / Toggle Bar */}
-      <div className="flex h-8 items-center justify-between bg-[#F8FAFC] px-3 dark:bg-[#18191C]">
+      <div className="flex h-8 items-center justify-between bg-background-secondary px-3">
         <div className="flex items-center gap-1" role="tablist" aria-label="Bottom drawer tabs">
           <button
             type="button"
@@ -68,8 +68,8 @@ export default function StudioBottomDrawer({
             className={cn(
               "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition",
               bottomDrawerOpen && bottomDrawerTab === "schedules"
-                ? "bg-white text-[#0F766E] shadow-xs ring-1 ring-[#E2E8F0] dark:bg-[#25272B] dark:text-white dark:ring-[#383C44]"
-                : "text-[#475569] hover:text-[#0F172A] dark:text-[#B8C0CC] dark:hover:text-[#F1F2F4]",
+                ? "bg-card text-primary shadow-xs ring-1 ring-border"
+                : "text-muted-foreground hover:text-foreground",
             )}
           >
             <Table2 className="size-3.5" aria-hidden="true" />
@@ -84,8 +84,8 @@ export default function StudioBottomDrawer({
             className={cn(
               "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition",
               bottomDrawerOpen && bottomDrawerTab === "history"
-                ? "bg-white text-[#0F766E] shadow-xs ring-1 ring-[#E2E8F0] dark:bg-[#25272B] dark:text-white dark:ring-[#383C44]"
-                : "text-[#475569] hover:text-[#0F172A] dark:text-[#B8C0CC] dark:hover:text-[#F1F2F4]",
+                ? "bg-card text-primary shadow-xs ring-1 ring-border"
+                : "text-muted-foreground hover:text-foreground",
             )}
           >
             <History className="size-3.5" aria-hidden="true" />
@@ -100,8 +100,8 @@ export default function StudioBottomDrawer({
             className={cn(
               "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition",
               bottomDrawerOpen && bottomDrawerTab === "activity"
-                ? "bg-white text-[#0F766E] shadow-xs ring-1 ring-[#E2E8F0] dark:bg-[#25272B] dark:text-white dark:ring-[#383C44]"
-                : "text-[#475569] hover:text-[#0F172A] dark:text-[#B8C0CC] dark:hover:text-[#F1F2F4]",
+                ? "bg-card text-primary shadow-xs ring-1 ring-border"
+                : "text-muted-foreground hover:text-foreground",
             )}
           >
             <Activity className="size-3.5" aria-hidden="true" />
@@ -114,7 +114,7 @@ export default function StudioBottomDrawer({
           aria-expanded={bottomDrawerOpen}
           aria-label={bottomDrawerOpen ? "Collapse bottom drawer" : "Expand bottom drawer"}
           onClick={() => setBottomDrawerOpen(!bottomDrawerOpen)}
-          className="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[11px] text-[#475569] hover:bg-white hover:text-[#0F172A] dark:hover:bg-[#2E3137] dark:text-[#B8C0CC] dark:hover:text-[#F1F2F4]"
+          className="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-surface-hover hover:text-foreground"
         >
           <span>{bottomDrawerOpen ? "Hide" : "Show"}</span>
           {bottomDrawerOpen ? (
@@ -127,7 +127,7 @@ export default function StudioBottomDrawer({
 
       {/* Expanded Body */}
       {bottomDrawerOpen && (
-        <div className="h-60 overflow-hidden border-t border-[#E2E8F0] bg-white dark:bg-[#25272B] dark:border-[#383C44]">
+        <div className="h-60 overflow-hidden border-t border-border bg-card">
           {bottomDrawerTab === "schedules" && (
             <StudioDockDrawer
               projectId={projectId}
@@ -139,7 +139,7 @@ export default function StudioBottomDrawer({
           {bottomDrawerTab === "history" && (
             <div className="h-full overflow-y-auto p-3">
               {historyItems.length === 0 ? (
-                <p className="py-8 text-center text-xs text-[#475569] dark:text-[#B8C0CC]">
+                <p className="py-8 text-center text-xs text-muted-foreground">
                   No published checkpoints yet for {studioDef.label}. Save a draft or publish to start history.
                 </p>
               ) : (
@@ -147,23 +147,23 @@ export default function StudioBottomDrawer({
                   {historyItems.map((item) => (
                     <li
                       key={item.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[11.5px] dark:border-[#383C44] dark:bg-[#18191C]"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background-secondary px-3 py-2 text-[11.5px]"
                     >
                       <div className="min-w-0">
-                        <span className="font-semibold text-[#0F172A] dark:text-[#F1F2F4]">
+                        <span className="font-semibold text-foreground">
                           {ACTION_LABELS[item.action] ?? item.action}
                         </span>
-                        <span className="ml-2 text-[#475569] dark:text-[#B8C0CC]">
+                        <span className="ml-2 text-muted-foreground">
                           Draft v{item.working_revision_number}
                           {item.federated_revision_id ? ` · Shared v${item.federated_revision_id}` : ""}
                         </span>
                         {item.comment && (
-                          <p className="mt-0.5 truncate text-[11px] text-[#475569] dark:text-[#B8C0CC]">
+                          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                             {item.comment}
                           </p>
                         )}
                       </div>
-                      <span className="shrink-0 text-[10.5px] text-[#64748B] dark:text-[#B8C0CC]">
+                      <span className="shrink-0 text-[10.5px] text-muted-foreground">
                         {new Date(item.created_at).toLocaleString()}
                       </span>
                     </li>
@@ -176,7 +176,7 @@ export default function StudioBottomDrawer({
           {bottomDrawerTab === "activity" && (
             <div className="h-full overflow-y-auto p-3">
               {studioActivityLog.length === 0 ? (
-                <p className="py-8 text-center text-xs text-[#475569] dark:text-[#B8C0CC]">
+                <p className="py-8 text-center text-xs text-muted-foreground">
                   Live updates from collaborators and background checks will appear here.
                 </p>
               ) : (
@@ -184,10 +184,10 @@ export default function StudioBottomDrawer({
                   {studioActivityLog.map((ev) => (
                     <li
                       key={ev.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[11.5px] dark:border-[#383C44] dark:bg-[#18191C]"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background-secondary px-3 py-2 text-[11.5px]"
                     >
-                      <span className="text-[#0F172A] dark:text-[#F1F2F4]">{ev.summary}</span>
-                      <span className="shrink-0 text-[10.5px] text-[#64748B] dark:text-[#B8C0CC]">
+                      <span className="text-foreground">{ev.summary}</span>
+                      <span className="shrink-0 text-[10.5px] text-muted-foreground">
                         {new Date(ev.at).toLocaleTimeString()}
                       </span>
                     </li>

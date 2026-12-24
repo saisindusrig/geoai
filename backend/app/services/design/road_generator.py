@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 
 from app.services.calculations import earthwork
 from app.services.design.alignment_geometry import (
@@ -287,6 +288,19 @@ def generate(
     asphalt_thk = float(params.get("asphalt_thickness_mm", 80)) / 1000
     base_thk = float(params.get("base_thickness_mm", 250)) / 1000
     shoulder_w = float(params.get("shoulder_width_m", 1.5))
+
+    for val, name in (
+        (length, "length_m"),
+        (width, "road_width_m"),
+        (asphalt_thk, "asphalt_thickness_mm"),
+        (base_thk, "base_thickness_mm"),
+    ):
+        if not math.isfinite(val) or val <= 0.0:
+            raise ValueError(f"Road parameter '{name}' must be finite and > 0 (got {val!r}).")
+    if not math.isfinite(shoulder_w) or shoulder_w < 0.0:
+        raise ValueError(f"Road parameter 'shoulder_width_m' must be finite and >= 0 (got {shoulder_w!r}).")
+    if lanes < 1:
+        raise ValueError(f"Road parameter 'lanes' must be >= 1 (got {lanes!r}).")
 
     elev_mode = elevation_profile.mode if elevation_profile else "flat"
 

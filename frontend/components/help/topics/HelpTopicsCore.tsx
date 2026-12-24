@@ -178,7 +178,7 @@ export function WhatYouCanBuildTopic() {
     {
       name: "Architecture",
       plain: "Rooms, layout, windows & look",
-      accent: "text-teal-700 dark:text-white",
+      accent: "text-teal-700 dark:text-[#75D4C5]",
       bestFor: "Homes, offices, shops, schools, apartments, clinics, hotels, lobbies.",
       handles: [
         "Arranging rooms, floor counts, ceiling heights, corridors, stairs, and emergency exits.",
@@ -291,7 +291,7 @@ export function WhatYouCanBuildTopic() {
 const PROMPT_GROUPS = [
   {
     group: "Homes & Small Buildings",
-    accent: "text-teal-700 dark:text-white",
+    accent: "text-teal-700 dark:text-[#75D4C5]",
     prompts: [
       { title: "2-storey house", text: "Design a 2-storey family home on a 12m × 18m plot with 3 bedrooms, ground-floor parking, and a rooftop terrace." },
       { title: "Corner shop & flats", text: "Plan a 3-floor building with open retail shops on the ground floor and 2-bedroom apartments on floors 2 and 3." },
@@ -434,7 +434,7 @@ export function UploadingFilesTopic() {
     {
       title: "BIM & precision 3D CAD files",
       exts: ".ifc · .step · .stp",
-      accent: "text-teal-700 dark:text-white",
+      accent: "text-teal-700 dark:text-[#75D4C5]",
       whatWeRead: "Storey levels, real typed walls/beams/columns/pipes, materials, shapes, and exact 3D placement.",
       note: "Best format to upload when you already have an architect’s or engineer’s real model.",
     },

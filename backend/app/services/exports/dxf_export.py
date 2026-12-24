@@ -197,7 +197,13 @@ def generate_dxf(
     include_ga_sheet: bool = True,
 ) -> bytes:
     """Serialize geometry_spec into an AutoCAD DXF with true 3D BIM extrusions + 2D General Arrangement (GA) views."""
-    objects = geometry_spec.get("objects") or []
+    objects = list(geometry_spec.get("objects") or [])
+    if geometry_spec.get("occurrence_patterns") and not any(
+        isinstance(o, dict) and o.get("occurrence_id") for o in objects
+    ):
+        from app.services.design.editable_model import document_to_geometry_spec
+
+        objects = list(document_to_geometry_spec(geometry_spec).get("objects") or [])
     ga_layers = [
         "GA_SHEET_BORDER",
         "GA_TITLE_BLOCK",

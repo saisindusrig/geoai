@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type MutableRefObject } from "react";
 import * as THREE from "three";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
   Edges,
   GizmoHelper,
@@ -17,18 +17,43 @@ import { AlertTriangle, Box as BoxIcon, Compass, Eye, EyeOff, Grid3X3, Layers, L
 import { useDeviceDarkMode } from "@/hooks/useDeviceDarkMode";
 import type { EditableModelEditor } from "@/hooks/useEditableModelEditor";
 import { loadCadMeshes } from "@/lib/cad-mesh";
-import { clipPlanes, sectionLineToThreePlane } from "@/lib/editor-clipping";
-import { loadNativeGeometry } from "@/lib/native-catalog";
+import {
+  namedSectionToThreePlane,
+  obliqueClipToThreePlanes,
+  obliqueNormalEnu,
+  sectionLineToThreePlane,
+  type AnalysisClip,
+  type NamedSectionPlane,
+} from "@/lib/editor-clipping";
+import {
+  expandOccurrencePatterns,
+  isComponentVisibleInUnifiedLayers,
+} from "@/lib/editable-model";
+import { stageThreeScopeTransform } from "@/lib/cesium-transform";
+import {
+  loadNativeGeometry,
+  releaseNativeGeometry,
+  retainNativeGeometry,
+} from "@/lib/native-catalog";
 import {
   componentRotationOrder,
+  disposeGeometryBvh,
   extractInstanceTransforms,
+  installBvhRaycast,
   isMicroHardwareOrInstanced,
+  partitionComponentsForPooledInstancing,
   resolveComponentBufferGeometry,
+  type PooledInstancedBucket,
 } from "@/lib/sandbox-geometry";
+import type { RenderResolution } from "@/lib/bim-lod-4d";
 import type { StudioId } from "@/lib/site-assistant";
 import { isValidStudioId, STUDIO_REGISTRY } from "@/lib/studio-registry";
 import type { EditableModelComponent, EditableModelDocument } from "@/lib/types";
+import type { Staged3DDiffSummary } from "@/stores/slices/draftWorkspaceSlice";
+import type { CompareWipeMode } from "@/stores/slices/compareAndRepairSlice";
 import { isComponentDisplayVisible, useProjectStore, type ActiveClashFocus } from "@/stores/projectStore";
+import { buildSelectionHierarchyPath } from "@/stores/slices/selectionSlice";
+import { LOD_TIER_LABEL_BY_RESOLUTION } from "@/stores/slices/viewportLodSlice";
 import { readUserPreferences, USER_PREFS_UPDATED_EVENT, type UserPreferences } from "@/lib/user-preferences";
 import { cn } from "@/lib/utils";
 
@@ -65,6 +90,11 @@ export interface PrecisionCadViewportProps {
   activeStudio?: StudioId;
   federatedUnderlayOpacity?: number;
   activeModelDiff?: ModelDiffResponse | null;
+  isDraftPreviewActive?: boolean;
+  staged3dDiff?: Staged3DDiffSummary | null;
+  compareActive?: boolean;
+  compareMode?: CompareWipeMode;
+  compareSplitRatio?: number;
   onTransformSyncTo2D?: (changes: Array<{ id: string; transform: EditableModelComponent["transform"] }>) => void;
   onTransformCommitted?: (changes: Array<{ id: string; transform: EditableModelComponent["transform"] }>) => void;
 }
@@ -163,6 +193,7 @@ function resolveComponentRenderSpec(
   component: EditableModelComponent,
   nativeReadyTick: number,
   cadReadyTick: number,
+  detail: "detailed" | "simplified" = "detailed",
 ): {
   geometry: THREE.BufferGeometry;
   localTransform?: THREE.Matrix4;
@@ -171,7 +202,7 @@ function resolveComponentRenderSpec(
   void nativeReadyTick;
   void cadReadyTick;
   try {
-    const resolved = resolveComponentBufferGeometry(component, "detailed");
+    const resolved = resolveComponentBufferGeometry(component, detail);
     if (resolved) {
       return {
         geometry: resolved.bufferGeometry,
@@ -194,6 +225,33 @@ function resolveComponentRenderSpec(
     geometry: new THREE.BoxGeometry(0.5, 0.5, 0.5),
     geometryIncludesScale: false,
   };
+}
+
+export function resolvePooledInstancePick(
+  occurrenceIds: readonly string[],
+  instanceId: number | undefined,
+): string | null {
+  if (typeof instanceId !== "number" || !Number.isInteger(instanceId)) return null;
+  if (instanceId < 0 || instanceId >= occurrenceIds.length) return null;
+  return occurrenceIds[instanceId] ?? null;
+}
+
+export function createLodGroupForResolution(
+  detailedObject: THREE.Object3D,
+  simplifiedObject: THREE.Object3D,
+  resolution: RenderResolution,
+): THREE.LOD {
+  const lod = new THREE.LOD();
+  if (resolution === "simplified") {
+    lod.addLevel(simplifiedObject, 0);
+  } else if (resolution === "standard") {
+    lod.addLevel(detailedObject, 0);
+    lod.addLevel(simplifiedObject, 45);
+  } else {
+    lod.addLevel(detailedObject, 0);
+    lod.addLevel(simplifiedObject, 140);
+  }
+  return lod;
 }
 
 function isEnvelopeCladdingComponent(component: EditableModelComponent): boolean {
@@ -240,6 +298,7 @@ interface ComponentMeshItemProps {
   selected: boolean;
   nativeReadyTick: number;
   cadReadyTick: number;
+  renderResolution?: RenderResolution;
   color: string;
   wireframe: boolean;
   opacity: number;
@@ -261,6 +320,7 @@ function ComponentMeshItem({
   selected,
   nativeReadyTick,
   cadReadyTick,
+  renderResolution = "detailed",
   color,
   wireframe,
   opacity,
@@ -278,6 +338,7 @@ function ComponentMeshItem({
 }: ComponentMeshItemProps) {
   const groupRef = useRef<THREE.Group | null>(null);
   const instancedRef = useRef<THREE.InstancedMesh | null>(null);
+  const meshRef = useRef<THREE.Mesh | null>(null);
 
   const enuPos = useMemo<[number, number, number]>(() => {
     const [x, y, z] = component.transform.position;
@@ -299,9 +360,10 @@ function ComponentMeshItem({
     ];
   }, [component.transform.rotation_deg, rotationOrder]);
 
+  const detailTier = renderResolution === "simplified" ? "simplified" : "detailed";
   const renderSpec = useMemo(
-    () => resolveComponentRenderSpec(component, nativeReadyTick, cadReadyTick),
-    [component, nativeReadyTick, cadReadyTick],
+    () => resolveComponentRenderSpec(component, nativeReadyTick, cadReadyTick, detailTier),
+    [component, nativeReadyTick, cadReadyTick, detailTier],
   );
 
   const instanceMatrices = useMemo(
@@ -317,11 +379,25 @@ function ComponentMeshItem({
   );
 
   useEffect(() => {
+    const retained = retainNativeGeometry(component, detailTier);
     return () => {
+      if (retained) {
+        releaseNativeGeometry(component, detailTier);
+      }
       if (!renderSpec.geometry.userData?.sharedHardware) {
+        disposeGeometryBvh(renderSpec.geometry);
         renderSpec.geometry.dispose();
       }
     };
+  }, [component, detailTier, renderSpec.geometry]);
+
+  useEffect(() => {
+    if (meshRef.current?.geometry) {
+      installBvhRaycast(meshRef.current);
+    }
+    if (instancedRef.current?.geometry) {
+      installBvhRaycast(instancedRef.current);
+    }
   }, [renderSpec.geometry]);
 
   useEffect(() => {
@@ -394,6 +470,7 @@ function ComponentMeshItem({
         </instancedMesh>
       ) : (
         <mesh
+          ref={meshRef}
           geometry={renderSpec.geometry}
           matrixAutoUpdate={!localMatrixArray}
           matrix={localMatrixArray ? renderSpec.localTransform : undefined}
@@ -417,6 +494,170 @@ function ComponentMeshItem({
       )}
     </group>
   );
+}
+
+function PooledInstancedBucketMesh({
+  bucket,
+  selectedIds,
+  nativeReadyTick,
+  cadReadyTick,
+  renderResolution,
+  deviceDarkMode,
+  clippingPlanes,
+  onSelectOccurrence,
+}: {
+  bucket: PooledInstancedBucket;
+  selectedIds: string[];
+  nativeReadyTick: number;
+  cadReadyTick: number;
+  renderResolution: RenderResolution;
+  deviceDarkMode: boolean;
+  clippingPlanes: THREE.Plane[];
+  onSelectOccurrence: (component: EditableModelComponent, additive: boolean) => void;
+}) {
+  const lodRef = useRef<THREE.LOD | null>(null);
+
+  const { lodObject, cleanup } = useMemo(() => {
+    const detailedSpec = resolveComponentRenderSpec(bucket.prototype, nativeReadyTick, cadReadyTick, "detailed");
+    const simplifiedSpec = resolveComponentRenderSpec(bucket.prototype, nativeReadyTick, cadReadyTick, "simplified");
+    const baseHex = bucket.prototype.material?.color || "#475569";
+    const mat = new THREE.MeshStandardMaterial({
+      color: "#ffffff",
+      roughness: bucket.prototype.material?.roughness ?? 0.45,
+      metalness: bucket.prototype.material?.metalness ?? 0.65,
+      clippingPlanes,
+      side: clippingPlanes.length > 0 ? THREE.DoubleSide : THREE.FrontSide,
+    });
+
+    const buildInst = (spec: ReturnType<typeof resolveComponentRenderSpec>) => {
+      const inst = new THREE.InstancedMesh(spec.geometry, mat, bucket.components.length);
+      const dummy = new THREE.Object3D();
+      const selColor = new THREE.Color(deviceDarkMode ? "#75D4C5" : "#0F766E");
+      const baseColor = new THREE.Color(baseHex);
+      for (let i = 0; i < bucket.components.length; i += 1) {
+        const comp = bucket.components[i];
+        dummy.position.fromArray(comp.transform.position);
+        dummy.rotation.order = componentRotationOrder(comp);
+        dummy.rotation.set(
+          ...(comp.transform.rotation_deg.map(THREE.MathUtils.degToRad) as [number, number, number]),
+        );
+        if (spec.geometryIncludesScale) dummy.scale.setScalar(1);
+        else dummy.scale.fromArray(comp.transform.scale);
+        dummy.updateMatrix();
+        const m = spec.localTransform
+          ? dummy.matrix.clone().multiply(spec.localTransform)
+          : dummy.matrix;
+        inst.setMatrixAt(i, m);
+        const occId = comp.occurrence_id ?? comp.id;
+        inst.setColorAt(i, selectedIds.includes(occId) || selectedIds.includes(comp.id) ? selColor : baseColor);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.computeBoundingBox();
+      inst.computeBoundingSphere();
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      inst.userData.poolKey = bucket.poolKey;
+      inst.userData.occurrenceIds = bucket.occurrenceIds;
+      installBvhRaycast(inst);
+      return inst;
+    };
+
+    const detailedMesh = buildInst(detailedSpec);
+    const simplifiedMesh =
+      simplifiedSpec.geometry === detailedSpec.geometry ? detailedMesh : buildInst(simplifiedSpec);
+    const lod = createLodGroupForResolution(detailedMesh, simplifiedMesh, renderResolution);
+
+    return {
+      lodObject: lod,
+      cleanup: () => {
+        detailedMesh.dispose();
+        if (simplifiedMesh !== detailedMesh) simplifiedMesh.dispose();
+        mat.dispose();
+        if (!detailedSpec.geometry.userData?.sharedHardware) {
+          disposeGeometryBvh(detailedSpec.geometry);
+          detailedSpec.geometry.dispose();
+        }
+        if (
+          simplifiedSpec.geometry !== detailedSpec.geometry &&
+          !simplifiedSpec.geometry.userData?.sharedHardware
+        ) {
+          disposeGeometryBvh(simplifiedSpec.geometry);
+          simplifiedSpec.geometry.dispose();
+        }
+      },
+    };
+  }, [bucket, selectedIds, nativeReadyTick, cadReadyTick, renderResolution, deviceDarkMode, clippingPlanes]);
+
+  useEffect(() => {
+    lodRef.current = lodObject;
+    return () => {
+      cleanup();
+    };
+  }, [lodObject, cleanup]);
+
+  useFrame(({ camera }) => {
+    lodRef.current?.update(camera);
+  });
+
+  return (
+    <primitive
+      object={lodObject}
+      onClick={(e: { stopPropagation: () => void; instanceId?: number; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) => {
+        e.stopPropagation();
+        const occId = resolvePooledInstancePick(bucket.occurrenceIds, e.instanceId);
+        if (!occId) return;
+        const comp = bucket.components.find((c) => (c.occurrence_id ?? c.id) === occId);
+        if (comp) {
+          onSelectOccurrence(comp, Boolean(e.shiftKey || e.ctrlKey || e.metaKey));
+        }
+      }}
+    />
+  );
+}
+
+function LodMetricsReporter({
+  orbitTarget,
+  instancedDrawCalls,
+  instancedElementCount,
+  renderResolution,
+}: {
+  orbitTarget: [number, number, number];
+  instancedDrawCalls: number;
+  instancedElementCount: number;
+  renderResolution: RenderResolution;
+}) {
+  const lastReportedRef = useRef<{ dist: number; draws: number; count: number; res: RenderResolution } | null>(null);
+  const targetVec = useMemo(() => new THREE.Vector3(...orbitTarget), [orbitTarget]);
+
+  useFrame(({ camera }) => {
+    const dist = Math.round(camera.position.distanceTo(targetVec) * 10) / 10;
+    const prev = lastReportedRef.current;
+    if (
+      prev &&
+      Math.abs(prev.dist - dist) < 0.5 &&
+      prev.draws === instancedDrawCalls &&
+      prev.count === instancedElementCount &&
+      prev.res === renderResolution
+    ) {
+      return;
+    }
+    lastReportedRef.current = {
+      dist,
+      draws: instancedDrawCalls,
+      count: instancedElementCount,
+      res: renderResolution,
+    };
+    useProjectStore.getState().setLodMetrics({
+      activeEngine: "three",
+      activeCameraDistanceM: dist,
+      instancedDrawCalls,
+      instancedElementCount,
+      lodTierLabel: LOD_TIER_LABEL_BY_RESOLUTION[renderResolution],
+    });
+  });
+
+  return null;
 }
 
 function ClashFocusMarker({ focus }: { focus: ActiveClashFocus }) {
@@ -585,7 +826,191 @@ function MepfThermalSlice({
   );
 }
 
+export function computeThreeSplitScissorRects(
+  width: number,
+  height: number,
+  splitRatio: number,
+): {
+  splitX: number;
+  before: [number, number, number, number];
+  after: [number, number, number, number];
+} {
+  const safeW = Math.max(0, Math.round(width));
+  const safeH = Math.max(0, Math.round(height));
+  const ratio = Number.isFinite(splitRatio) ? Math.min(1, Math.max(0, splitRatio)) : 0.5;
+  const splitX = Math.max(0, Math.min(safeW, Math.round(ratio * safeW)));
+  return {
+    splitX,
+    before: [0, 0, splitX, safeH],
+    after: [splitX, 0, Math.max(0, safeW - splitX), safeH],
+  };
+}
+
+function SplitWipeScissorRenderer({
+  splitRatio,
+  beforeGroupRef,
+  afterGroupRef,
+}: {
+  splitRatio: number;
+  beforeGroupRef: MutableRefObject<THREE.Group | null>;
+  afterGroupRef: MutableRefObject<THREE.Group | null>;
+}) {
+  const { gl, size } = useThree();
+
+  useEffect(() => {
+    const beforeNode = beforeGroupRef.current;
+    const afterNode = afterGroupRef.current;
+    return () => {
+      gl.setScissorTest(false);
+      gl.setViewport(0, 0, size.width, size.height);
+      if (beforeNode) beforeNode.visible = true;
+      if (afterNode) afterNode.visible = true;
+    };
+  }, [gl, size.width, size.height, beforeGroupRef, afterGroupRef]);
+
+  useFrame(({ gl: renderer, scene, camera, size: frameSize }) => {
+    const rects = computeThreeSplitScissorRects(
+      frameSize.width,
+      frameSize.height,
+      splitRatio,
+    );
+    const beforeGrp = beforeGroupRef.current;
+    const afterGrp = afterGroupRef.current;
+    const prevAutoClear = renderer.autoClear;
+
+    renderer.setScissorTest(true);
+    renderer.setViewport(0, 0, frameSize.width, frameSize.height);
+    renderer.autoClear = true;
+
+    if (beforeGrp) beforeGrp.visible = true;
+    if (afterGrp) afterGrp.visible = false;
+    renderer.setScissor(...rects.before);
+    renderer.render(scene, camera);
+
+    if (beforeGrp) beforeGrp.visible = false;
+    if (afterGrp) afterGrp.visible = true;
+    renderer.setScissor(...rects.after);
+    renderer.render(scene, camera);
+
+    renderer.setScissorTest(false);
+    renderer.autoClear = prevAutoClear;
+    if (beforeGrp) beforeGrp.visible = true;
+    if (afterGrp) afterGrp.visible = true;
+  }, 1);
+
+  return null;
+}
+
+function SectionPlaneHelperOverlay({
+  clip,
+  namedSections,
+  enuBounds,
+  onFlipOblique,
+  onFlipNamed,
+}: {
+  clip: AnalysisClip;
+  namedSections: NamedSectionPlane[];
+  enuBounds: { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number };
+  onFlipOblique: () => void;
+  onFlipNamed: (id: string) => void;
+}) {
+  const span = Math.max(
+    14,
+    enuBounds.maxX - enuBounds.minX,
+    enuBounds.maxY - enuBounds.minY,
+    enuBounds.maxZ - enuBounds.minZ,
+  ) * 1.1;
+  const cx = 0.5 * (enuBounds.minX + enuBounds.maxX);
+  const cy = 0.5 * (enuBounds.minY + enuBounds.maxY);
+  const cz = 0.5 * (enuBounds.minZ + enuBounds.maxZ);
+
+  const items: Array<{
+    key: string;
+    pos: [number, number, number];
+    quat: THREE.Quaternion;
+    color: string;
+    onClick: () => void;
+  }> = [];
+
+  const zAxis = new THREE.Vector3(0, 0, 1);
+
+  if (clip.mode === "oblique" || clip.mode === "horizontal" || clip.mode === "vertical") {
+    const dirEnu =
+      clip.mode === "horizontal"
+        ? new THREE.Vector3(0, 0, 1)
+        : clip.mode === "vertical"
+          ? new THREE.Vector3(1, 0, 0)
+          : obliqueNormalEnu(clip.azimuthDeg ?? 0, clip.pitchDeg ?? 0, false);
+    const ptEnu =
+      clip.mode === "horizontal"
+        ? new THREE.Vector3(cx, cy, clip.value)
+        : clip.mode === "vertical"
+          ? new THREE.Vector3(clip.value, cy, cz)
+          : new THREE.Vector3(cx, cy, cz).addScaledVector(dirEnu, clip.value);
+    const normal = clip.flipped ? dirEnu.clone().negate() : dirEnu;
+    const quat = new THREE.Quaternion().setFromUnitVectors(zAxis, normal.normalize());
+    items.push({
+      key: `clip-${clip.mode}`,
+      pos: [ptEnu.x, ptEnu.y, ptEnu.z],
+      quat,
+      color: "#06b6d4",
+      onClick: onFlipOblique,
+    });
+  }
+
+  for (const sec of namedSections) {
+    if (!sec.active) continue;
+    const sign = sec.flipped ? -1 : 1;
+    const normal = new THREE.Vector3(sec.nxEnu * sign, sec.nyEnu * sign, sec.nzEnu * sign);
+    if (normal.lengthSq() > 1e-12) normal.normalize();
+    else normal.set(1, 0, 0);
+    const quat = new THREE.Quaternion().setFromUnitVectors(zAxis, normal);
+    items.push({
+      key: `named-${sec.id}`,
+      pos: [sec.pxEnu, sec.pyEnu, sec.pzEnu],
+      quat,
+      color: "#14b8a6",
+      onClick: () => onFlipNamed(sec.id),
+    });
+  }
+
+  if (items.length === 0) return null;
+
+  return (
+    <group name="section-plane-gizmos">
+      {items.map((item) => (
+        <group
+          key={item.key}
+          position={item.pos}
+          quaternion={item.quat}
+          onClick={(e) => {
+            e.stopPropagation();
+            item.onClick();
+          }}
+        >
+          <mesh>
+            <planeGeometry args={[span, span]} />
+            <meshBasicMaterial
+              color={item.color}
+              transparent
+              opacity={0.14}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+            <Edges color={item.color} />
+          </mesh>
+          <mesh position={[0, 0, 0.9]} rotation={[Math.PI / 2, 0, 0]}>
+            <coneGeometry args={[0.28, 0.75, 12]} />
+            <meshBasicMaterial color={item.color} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
 export default function PrecisionCadViewport({
+  projectId,
   editableModel,
   editor,
   selectedComponentIds = [],
@@ -594,10 +1019,25 @@ export default function PrecisionCadViewport({
   activeStudio: propActiveStudio,
   federatedUnderlayOpacity = 0.35,
   activeModelDiff = null,
+  isDraftPreviewActive: propDraftPreviewActive,
+  staged3dDiff: propStaged3dDiff,
+  compareActive: propCompareActive,
+  compareMode: propCompareMode,
+  compareSplitRatio: propCompareSplitRatio,
   onTransformSyncTo2D,
   onTransformCommitted,
 }: PrecisionCadViewportProps) {
   const storeActiveStudio = useProjectStore((s) => s.activeStudio);
+  const storeDraftPreviewActive = useProjectStore((s) => s.isDraftPreviewActive);
+  const storeStaged3dDiff = useProjectStore((s) => s.staged3dDiff);
+  const storeCompareActive = useProjectStore((s) => s.compareActive);
+  const storeCompareMode = useProjectStore((s) => s.compareMode);
+  const storeCompareSplitRatio = useProjectStore((s) => s.compareSplitRatio);
+  const isDraftPreviewActive = propDraftPreviewActive ?? storeDraftPreviewActive;
+  const staged3dDiff = propStaged3dDiff !== undefined ? propStaged3dDiff : storeStaged3dDiff;
+  const compareActive = propCompareActive ?? storeCompareActive;
+  const compareMode = propCompareMode ?? storeCompareMode;
+  const compareSplitRatio = propCompareSplitRatio ?? storeCompareSplitRatio;
   const activeStudio = propActiveStudio ?? storeActiveStudio;
   const cadProjection = useProjectStore((s) => s.cadProjection);
   const setCadProjection = useProjectStore((s) => s.setCadProjection);
@@ -648,27 +1088,33 @@ export default function PrecisionCadViewport({
   const utilizationHeatmapEnabled = useProjectStore((s) => s.utilizationHeatmapEnabled);
   const overrides = useProjectStore((s) => s.componentVisibilityOverrides);
   const hiddenIds = useProjectStore((s) => s.hiddenComponentIds);
+  const scene3dLayers = useProjectStore((s) => s.scene3dLayers);
+  const renderResolution = useProjectStore((s) => s.renderResolution);
+  const projectName = useProjectStore((s) => s.project?.name) || "Site";
+  const editScope = useProjectStore((s) => s.editScope);
+  const lockedExceptionIds = useProjectStore((s) => s.lockedExceptionIds);
+  const activeDraftId = useProjectStore((s) => s.activeDraft?.draftId ?? null);
   const federatedComponents = useProjectStore((s) => s.federatedComponents);
   const viewportClip = useProjectStore((s) => s.viewportClip);
+  const setViewportClip = useProjectStore((s) => s.setViewportClip);
   const sectionClipLine = useProjectStore((s) => s.sectionClipLine);
-  const deviceDarkMode = useDeviceDarkMode();
+  const namedSectionPlanes = useProjectStore((s) => s.namedSectionPlanes);
+  const toggleNamedSectionFlip = useProjectStore((s) => s.toggleNamedSectionFlip);
+  const osDarkMode = useDeviceDarkMode();
+  const [printLight, setPrintLight] = useState(false);
+  useEffect(() => {
+    const onBeforePrint = () => setPrintLight(true);
+    const onAfterPrint = () => setPrintLight(false);
+    window.addEventListener("beforeprint", onBeforePrint);
+    window.addEventListener("afterprint", onAfterPrint);
+    return () => {
+      window.removeEventListener("beforeprint", onBeforePrint);
+      window.removeEventListener("afterprint", onAfterPrint);
+    };
+  }, []);
+  const deviceDarkMode = osDarkMode && !printLight;
   const activeClashFocus = useProjectStore((s) => s.activeClashFocus);
   const setActiveClashFocus = useProjectStore((s) => s.setActiveClashFocus);
-
-  const activeClippingPlanes = useMemo(() => {
-    const planes: THREE.Plane[] = [...clipPlanes(viewportClip)];
-    if (sectionClipLine?.active) {
-      planes.push(
-        sectionLineToThreePlane(
-          sectionClipLine.pxEnu,
-          sectionClipLine.pyEnu,
-          sectionClipLine.nxEnu,
-          sectionClipLine.nyEnu,
-        ),
-      );
-    }
-    return planes;
-  }, [viewportClip, sectionClipLine]);
 
   const [nativeReadyTick, setNativeReadyTick] = useState(0);
   const [cadReadyTick, setCadReadyTick] = useState(0);
@@ -680,6 +1126,8 @@ export default function PrecisionCadViewport({
   const orbitRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
   const transformRef = useRef<ComponentRef<typeof TransformControls> | null>(null);
   const draggingElementIdRef = useRef<string | null>(null);
+  const beforeGroupRef = useRef<THREE.Group | null>(null);
+  const afterGroupRef = useRef<THREE.Group | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<THREE.Group | null>(null);
 
   const federatedIdSet = useMemo(
@@ -688,12 +1136,12 @@ export default function PrecisionCadViewport({
   );
 
   const allComponents = useMemo(() => {
-    const base = editableModel?.components ?? [];
+    const base = expandOccurrencePatterns(editableModel);
     if (federatedComponents.length === 0) return base;
     const baseIds = new Set(base.map((c) => c.id));
     const uniqueFederated = federatedComponents.filter((c) => !baseIds.has(c.id));
     return [...base, ...uniqueFederated];
-  }, [editableModel?.components, federatedComponents]);
+  }, [editableModel, federatedComponents]);
 
   const hasEnvelopeCladding = useMemo(
     () => allComponents.some(isEnvelopeCladdingComponent),
@@ -716,6 +1164,7 @@ export default function PrecisionCadViewport({
   const visibleComponents = useMemo(() => {
     return allComponents.filter((comp) => {
       if (!isComponentDisplayVisible(comp, overrides, hiddenIds)) return false;
+      if (!isComponentVisibleInUnifiedLayers(comp, scene3dLayers)) return false;
       const ownership = isComponentReadOnlyForStudio(comp, activeStudio, federatedIdSet.has(comp.id));
       if (ownership.readOnly && !showFederatedReference) return false;
       if (
@@ -745,6 +1194,7 @@ export default function PrecisionCadViewport({
     allComponents,
     overrides,
     hiddenIds,
+    scene3dLayers,
     activeStudio,
     federatedIdSet,
     showFederatedReference,
@@ -789,10 +1239,65 @@ export default function PrecisionCadViewport({
     return { diffStatusByUid: map, removedGhostComponents: ghosts };
   }, [activeModelDiff, editorComparison]);
 
+  const { pooledBuckets, singleComponents, instancedDrawCalls, instancedElementCount } = useMemo(() => {
+    const candidateForPool: EditableModelComponent[] = [];
+    const nonPool: EditableModelComponent[] = [];
+    for (const comp of visibleComponents) {
+      const uid = getComponentElementUid(comp);
+      const diffStatus = diffStatusByUid.get(uid) ?? diffStatusByUid.get(comp.id);
+      const isClash =
+        activeClashFocus?.componentAId === comp.id ||
+        activeClashFocus?.componentAId === uid ||
+        activeClashFocus?.componentBId === comp.id ||
+        activeClashFocus?.componentBId === uid;
+      const isSelectedSingle = selectedComponentIds.includes(comp.id) && !comp.occurrence_id && !comp.type_id;
+      if (diffStatus || isClash || isSelectedSingle || comp.geometry.kind === "asset_instance") {
+        nonPool.push(comp);
+      } else {
+        candidateForPool.push(comp);
+      }
+    }
+    const { pools, singles } = partitionComponentsForPooledInstancing(candidateForPool, 2);
+    const totalElements = pools.reduce((acc, b) => acc + b.components.length, 0);
+    return {
+      pooledBuckets: pools,
+      singleComponents: [...nonPool, ...singles],
+      instancedDrawCalls: pools.length,
+      instancedElementCount: totalElements,
+    };
+  }, [visibleComponents, diffStatusByUid, activeClashFocus, selectedComponentIds]);
+
+  const handleSelectWithHierarchy = (comp: EditableModelComponent, additive: boolean) => {
+    const targetId = comp.occurrence_id ?? comp.id;
+    const store = useProjectStore.getState();
+    const nextIds = additive
+      ? store.selectedIds.includes(targetId)
+        ? store.selectedIds.filter((id) => id !== targetId)
+        : [...store.selectedIds, targetId]
+      : [targetId];
+    store.setSelection({
+      selectedIds: nextIds,
+      activeInstance: {
+        id: comp.id,
+        occurrenceId: comp.occurrence_id ?? comp.id,
+        patternId: comp.pattern_id ?? (typeof comp.metadata?.pattern_id === "string" ? comp.metadata.pattern_id : null),
+        typeId: comp.type_id ?? (typeof comp.metadata?.type_id === "string" ? comp.metadata.type_id : null),
+        zoneId: comp.zone_id ?? (typeof comp.metadata?.zone_id === "string" ? comp.metadata.zone_id : null),
+        assemblyId: comp.assembly_id ?? (typeof comp.metadata?.assembly_id === "string" ? comp.metadata.assembly_id : null),
+        hostComponentId: comp.host_component_id ?? (typeof comp.metadata?.host_component_id === "string" ? comp.metadata.host_component_id : null),
+        locked: Boolean(comp.locked || store.lockedExceptionIds.includes(targetId)),
+      },
+      hierarchyPath: buildSelectionHierarchyPath(comp, projectName),
+      directTargetIds: nextIds,
+    });
+    onSelectComponent?.(targetId, additive);
+  };
+
   useEffect(() => {
     if (!editableModel) return;
     let cancelled = false;
-    void loadNativeGeometry(editableModel.components, "detailed")
+    const detail = renderResolution === "simplified" ? "simplified" : "detailed";
+    void loadNativeGeometry(editableModel.components, detail)
       .then(() => {
         if (!cancelled) setNativeReadyTick((t) => t + 1);
       })
@@ -805,7 +1310,7 @@ export default function PrecisionCadViewport({
     return () => {
       cancelled = true;
     };
-  }, [editableModel]);
+  }, [editableModel, renderResolution]);
 
   const { bounds, enuBounds, orbitTarget, defaultCameraPos } = useMemo(() => {
     if (!visibleComponents.length) {
@@ -843,6 +1348,31 @@ export default function PrecisionCadViewport({
       defaultCameraPos: [cx + dist * 0.85, cyThree + dist * 0.55, czThree + dist * 0.85] as [number, number, number],
     };
   }, [visibleComponents]);
+
+  const activeClippingPlanes = useMemo(() => {
+    const enuCenter: [number, number, number] = [
+      0.5 * (enuBounds.minX + enuBounds.maxX),
+      0.5 * (enuBounds.minY + enuBounds.maxY),
+      0.5 * (enuBounds.minZ + enuBounds.maxZ),
+    ];
+    const planes: THREE.Plane[] = [...obliqueClipToThreePlanes(viewportClip, enuCenter)];
+    if (sectionClipLine?.active) {
+      planes.push(
+        sectionLineToThreePlane(
+          sectionClipLine.pxEnu,
+          sectionClipLine.pyEnu,
+          sectionClipLine.nxEnu,
+          sectionClipLine.nyEnu,
+        ),
+      );
+    }
+    for (const sec of namedSectionPlanes) {
+      if (sec.active) {
+        planes.push(namedSectionToThreePlane(sec));
+      }
+    }
+    return planes;
+  }, [viewportClip, sectionClipLine, namedSectionPlanes, enuBounds]);
 
   const storeyLevels = useMemo(() => {
     const levels = new Set<number>();
@@ -982,8 +1512,26 @@ export default function PrecisionCadViewport({
         },
       },
     ];
-    editor.commitTransforms(changes);
-    onTransformSyncTo2D?.(changes);
+    const shouldStage3Scope =
+      Boolean(projectId ?? editableModel?.project_id) &&
+      (editScope !== "single_occurrence" || singleSelectedId.startsWith("occ::"));
+    if (shouldStage3Scope) {
+      void stageThreeScopeTransform({
+        projectId: projectId ?? editableModel!.project_id,
+        editScope,
+        lockedExceptionIds,
+        draftId: activeDraftId,
+        baseRevisionId: editor.baseRevision?.id ?? null,
+        studioId: activeStudio,
+        patches: changes.map((c) => ({ id: c.id, transform: c.transform })),
+        onSync2D: (patches) => onTransformSyncTo2D?.(patches),
+      }).catch(() => {
+        editor.commitTransforms(changes);
+      });
+    } else {
+      editor.commitTransforms(changes);
+      onTransformSyncTo2D?.(changes);
+    }
     onTransformCommitted?.(changes);
   };
 
@@ -1246,7 +1794,7 @@ export default function PrecisionCadViewport({
       {visibleComponents.length === 0 && (
         <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center">
           <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 px-3 py-1.5 text-xs text-slate-600 shadow-sm dark:border-[#383C44] dark:bg-[#25272B]/90 dark:text-[#B8C0CC]">
-            <BoxIcon className="size-3.5 text-teal-700 dark:text-white" />
+            <BoxIcon className="size-3.5 text-teal-700 dark:text-[#75D4C5]" />
             <span>
               Precision {studioDef.label} CAD Viewport ready · Run solver in Inspector or ask Assistant to synthesize 3D geometry
             </span>
@@ -1257,14 +1805,23 @@ export default function PrecisionCadViewport({
       <Canvas
         shadows
         dpr={[1, 2]}
-        gl={{ localClippingEnabled: true }}
+        gl={{ localClippingEnabled: true, preserveDrawingBuffer: true }}
         onCreated={({ gl }) => {
           gl.localClippingEnabled = true;
         }}
-        onPointerMissed={() => onSelectComponent?.(null)}
+        onPointerMissed={() => {
+          useProjectStore.getState().clearSelection();
+          onSelectComponent?.(null);
+        }}
         className="h-full w-full"
       >
-        <color attach="background" args={[deviceDarkMode ? "#18191C" : archRenderMode === "hidden_line" ? "#ffffff" : "#f1f5f9"]} />
+        <LodMetricsReporter
+          orbitTarget={orbitTarget}
+          instancedDrawCalls={instancedDrawCalls}
+          instancedElementCount={instancedElementCount}
+          renderResolution={renderResolution}
+        />
+        <color attach="background" args={[deviceDarkMode ? "#18191C" : archRenderMode === "hidden_line" ? "#f8fafc" : "#f1f5f9"]} />
         {cadProjection === "perspective" ? (
           <PerspectiveCamera makeDefault position={defaultCameraPos} fov={42} near={0.1} far={2000} />
         ) : (
@@ -1285,6 +1842,14 @@ export default function PrecisionCadViewport({
         />
 
         <ClashFocusCameraController focus={activeClashFocus} orbitRef={orbitRef} />
+
+        {compareActive && compareMode === "split_wipe" && (
+          <SplitWipeScissorRenderer
+            splitRatio={compareSplitRatio}
+            beforeGroupRef={beforeGroupRef}
+            afterGroupRef={afterGroupRef}
+          />
+        )}
 
         {showGridlines && (
           <Grid
@@ -1353,160 +1918,301 @@ export default function PrecisionCadViewport({
           {/* 3D Clash Focus Bounding Sphere */}
           {activeClashFocus && <ClashFocusMarker focus={activeClashFocus} />}
 
-          {/* Staged Pipeline Read-Only Ghost Preview Envelopes */}
-          {pipelineGhostBoxes.length > 0 && (
-            <group name="pipeline-ghost-previews">
-              {pipelineGhostBoxes.map((box, idx) => (
-                <mesh
-                  key={`${box.label}-${idx}`}
-                  position={[box.center_m[0], box.center_m[1], box.center_m[2]]}
-                >
-                  <boxGeometry
-                    args={[
-                      Math.max(0.1, box.size_m[0]),
-                      Math.max(0.1, box.size_m[1]),
-                      Math.max(0.1, box.size_m[2]),
-                    ]}
+          {/* Interactive Oblique & Named Section Plane Helpers (ENU Z-up) */}
+          <SectionPlaneHelperOverlay
+            clip={viewportClip}
+            namedSections={namedSectionPlanes}
+            enuBounds={enuBounds}
+            onFlipOblique={() =>
+              setViewportClip({ ...viewportClip, flipped: !viewportClip.flipped })
+            }
+            onFlipNamed={(id) => toggleNamedSectionFlip(id)}
+          />
+
+          {/* After / Staged Mesh Group for Compare Modes */}
+          <group
+            ref={afterGroupRef}
+            name="compare-after-staged-group"
+            visible={!compareActive || compareMode !== "before"}
+          >
+            {/* Assistant Unified Draft 3D Ghost Preview Overlay (never clobbers manualDirty3d) */}
+            {(isDraftPreviewActive || compareActive) && staged3dDiff && (
+              <group name="assistant-draft-ghost-previews">
+                {(staged3dDiff.ghostBoxes ?? []).map((box, idx) => (
+                  <mesh
+                    key={`draft-box-${box.id ?? box.label}-${idx}`}
+                    position={[box.center_m[0], box.center_m[1], box.center_m[2]]}
+                  >
+                    <boxGeometry
+                      args={[
+                        Math.max(0.1, box.size_m[0]),
+                        Math.max(0.1, box.size_m[1]),
+                        Math.max(0.1, box.size_m[2]),
+                      ]}
+                    />
+                    <meshStandardMaterial
+                      color={box.color || "#0f766e"}
+                      transparent
+                      opacity={compareActive && compareMode !== "overlay" ? 0.85 : 0.28}
+                      depthWrite={compareActive && compareMode !== "overlay"}
+                    />
+                    <Edges color={box.color || "#14b8a6"} />
+                  </mesh>
+                ))}
+                {(staged3dDiff.ghostComponents ?? []).map((ghost) => (
+                  <ComponentMeshItem
+                    key={`draft-comp-${ghost.id}`}
+                    component={ghost}
+                    selected={false}
+                    nativeReadyTick={nativeReadyTick}
+                    cadReadyTick={cadReadyTick}
+                    color="#14b8a6"
+                    wireframe={!compareActive || compareMode === "overlay"}
+                    opacity={compareActive && compareMode !== "overlay" ? 0.92 : 0.36}
+                    showEdges
+                    edgeColor="#0f766e"
+                    roughness={0.7}
+                    metalness={0.1}
+                    modalActive={false}
+                    modalScale={1}
+                    clippingPlanes={activeClippingPlanes}
+                    draggingElementIdRef={draggingElementIdRef}
+                    onSelect={() => {}}
+                    registerRef={() => {}}
                   />
-                  <meshStandardMaterial
-                    color={box.color || "#38bdf8"}
-                    transparent
-                    opacity={0.22}
-                    depthWrite={false}
+                ))}
+              </group>
+            )}
+
+            {/* Staged Pipeline Read-Only Ghost Preview Envelopes */}
+            {pipelineGhostBoxes.length > 0 && (
+              <group name="pipeline-ghost-previews">
+                {pipelineGhostBoxes.map((box, idx) => (
+                  <mesh
+                    key={`${box.label}-${idx}`}
+                    position={[box.center_m[0], box.center_m[1], box.center_m[2]]}
+                  >
+                    <boxGeometry
+                      args={[
+                        Math.max(0.1, box.size_m[0]),
+                        Math.max(0.1, box.size_m[1]),
+                        Math.max(0.1, box.size_m[2]),
+                      ]}
+                    />
+                    <meshStandardMaterial
+                      color={box.color || "#38bdf8"}
+                      transparent
+                      opacity={0.22}
+                      depthWrite={false}
+                    />
+                    <Edges color={box.color || "#0284c7"} />
+                  </mesh>
+                ))}
+              </group>
+            )}
+
+            {/* Staged comparison components when in split-wipe / after mode */}
+            {compareActive &&
+              compareMode !== "before" &&
+              singleComponents.map((component) => {
+                const uid = getComponentElementUid(component);
+                const diffStatus = diffStatusByUid.get(uid) ?? diffStatusByUid.get(component.id);
+                if (diffStatus === "removed") return null;
+                return (
+                  <ComponentMeshItem
+                    key={`after-${component.id}`}
+                    component={component}
+                    selected={selectedComponentIds.includes(component.id)}
+                    nativeReadyTick={nativeReadyTick}
+                    cadReadyTick={cadReadyTick}
+                    renderResolution={renderResolution}
+                    color={diffStatus === "added" ? "#10b981" : diffStatus === "modified" ? "#f59e0b" : component.material?.color || "#94a3b8"}
+                    wireframe={false}
+                    opacity={1}
+                    showEdges
+                    deviceDarkMode={deviceDarkMode}
+                    roughness={component.material?.roughness ?? 0.55}
+                    metalness={component.material?.metalness ?? 0.2}
+                    modalActive={false}
+                    modalScale={1}
+                    clippingPlanes={activeClippingPlanes}
+                    draggingElementIdRef={draggingElementIdRef}
+                    onSelect={(_id, additive) => handleSelectWithHierarchy(component, additive)}
+                    registerRef={() => {}}
                   />
-                  <Edges color={box.color || "#0284c7"} />
-                </mesh>
-              ))}
-            </group>
-          )}
+                );
+              })}
 
-          {/* Removed Diff Ghosts */}
-          {removedGhostComponents.map((ghost) => (
-            <ComponentMeshItem
-              key={`removed-${ghost.id}`}
-              component={ghost}
-              selected={false}
-              nativeReadyTick={nativeReadyTick}
-              cadReadyTick={cadReadyTick}
-              color="#ef4444"
-              wireframe={false}
-              opacity={0.35}
-              showEdges
-              edgeColor="#ef4444"
-              roughness={0.7}
-              metalness={0.1}
-              modalActive={false}
-              modalScale={1}
-              clippingPlanes={activeClippingPlanes}
-              draggingElementIdRef={draggingElementIdRef}
-              onSelect={() => {}}
-              registerRef={() => {}}
-            />
-          ))}
+            {compareActive && compareMode !== "before" && pooledBuckets.map((bucket) => (
+              <PooledInstancedBucketMesh
+                key={`after-pool-${bucket.poolKey}`}
+                bucket={bucket}
+                selectedIds={selectedComponentIds}
+                nativeReadyTick={nativeReadyTick}
+                cadReadyTick={cadReadyTick}
+                renderResolution={renderResolution}
+                deviceDarkMode={deviceDarkMode}
+                clippingPlanes={activeClippingPlanes}
+                onSelectOccurrence={handleSelectWithHierarchy}
+              />
+            ))}
+          </group>
 
-          {/* Editable & Federated Model Components (all authored in ENU Z-up) */}
-          <group>
-            {visibleComponents.map((component) => {
-              const isSelected = selectedComponentIds.includes(component.id);
-              const utilEntry = componentUtilizations[component.id];
-              const ownership = isComponentReadOnlyForStudio(
-                component,
-                activeStudio,
-                federatedIdSet.has(component.id),
-              );
-              const uid = getComponentElementUid(component);
-              const diffStatus = diffStatusByUid.get(uid) ?? diffStatusByUid.get(component.id);
+          {/* Before / Saved Model Group */}
+          <group
+            ref={beforeGroupRef}
+            name="compare-before-saved-group"
+            visible={!compareActive || compareMode !== "after"}
+          >
+            {/* Removed Diff Ghosts */}
+            {removedGhostComponents.map((ghost) => (
+              <ComponentMeshItem
+                key={`removed-${ghost.id}`}
+                component={ghost}
+                selected={false}
+                nativeReadyTick={nativeReadyTick}
+                cadReadyTick={cadReadyTick}
+                color="#ef4444"
+                wireframe={false}
+                opacity={compareActive ? 0.9 : 0.35}
+                showEdges
+                edgeColor="#ef4444"
+                roughness={0.7}
+                metalness={0.1}
+                modalActive={false}
+                modalScale={1}
+                clippingPlanes={activeClippingPlanes}
+                draggingElementIdRef={draggingElementIdRef}
+                onSelect={() => {}}
+                registerRef={() => {}}
+              />
+            ))}
 
-              const isClashA = activeClashFocus?.componentAId === component.id || activeClashFocus?.componentAId === uid;
-              const isClashB = activeClashFocus?.componentBId === component.id || activeClashFocus?.componentBId === uid;
-              const isClashDimmed = Boolean(activeClashFocus && !isClashA && !isClashB);
-
-              const isClay = activeStudio === "architecture" && archRenderMode === "clay";
-              const isHiddenLine = activeStudio === "architecture" && archRenderMode === "hidden_line";
-              const useDcr =
-                (activeStudio === "structural" && structuralOverlayMode === "dcr") ||
-                utilizationHeatmapEnabled;
-
-              const baseColor = isClay
-                ? "#e2e8f0"
-                : isHiddenLine
-                  ? deviceDarkMode
-                    ? "#25272B"
-                    : "#ffffff"
-                  : useDcr && utilEntry
-                    ? dcrColor(utilEntry.utilization)
-                    : activeStudio === "mepf" && mepfOverlayMode === "systems"
-                      ? resolveMepfColor(component)
-                      : component.material?.color || "#94a3b8";
-
-              const color = isClashA
-                ? "#ef4444"
-                : isClashB
-                  ? "#f59e0b"
-                  : diffStatus === "added"
-                    ? "#10b981"
-                    : diffStatus === "removed"
-                      ? "#ef4444"
-                      : diffStatus === "modified"
-                        ? "#f59e0b"
-                        : baseColor;
-
-              const opacity = isClashDimmed
-                ? 0.18
-                : diffStatus === "removed"
-                  ? 0.35
-                  : ownership.readOnly
-                    ? Math.max(0.1, Math.min(1, federatedUnderlayOpacity))
-                    : isHiddenLine
-                      ? 0.96
-                      : 1;
-
-              return (
-                <ComponentMeshItem
-                  key={component.id}
-                  component={component}
-                  selected={isSelected}
+            {/* Scene-wide pooled THREE.InstancedMesh buckets keyed by (type_id, material_key) with MeshBVH & THREE.LOD */}
+            <group name="pooled-instanced-occurrences">
+              {pooledBuckets.map((bucket) => (
+                <PooledInstancedBucketMesh
+                  key={bucket.poolKey}
+                  bucket={bucket}
+                  selectedIds={selectedComponentIds}
                   nativeReadyTick={nativeReadyTick}
                   cadReadyTick={cadReadyTick}
-                  color={color}
-                  wireframe={diffStatus === "modified"}
-                  opacity={opacity}
-                  showEdges={
-                    archRenderMode === "shaded" ||
-                    activeStudio === "structural" ||
-                    isHiddenLine ||
-                    isSelected ||
-                    diffStatus === "modified"
-                  }
+                  renderResolution={renderResolution}
                   deviceDarkMode={deviceDarkMode}
-                  edgeColor={
-                    diffStatus === "modified"
-                      ? "#f59e0b"
-                      : isHiddenLine
-                        ? deviceDarkMode
-                          ? "#B8C0CC"
-                          : "#334155"
-                        : undefined
-                  }
-                  roughness={isClay ? 0.92 : component.material?.roughness ?? 0.55}
-                  metalness={isClay ? 0.05 : component.material?.metalness ?? 0.2}
-                  modalActive={activeStudio === "structural" && structuralOverlayMode === "modal"}
-                  modalScale={modalShapeScale}
                   clippingPlanes={activeClippingPlanes}
-                  draggingElementIdRef={draggingElementIdRef}
-                  onSelect={(id, additive) => onSelectComponent?.(id, additive)}
-                  registerRef={(id, node, geomIncludesScale) => {
-                    if (node) {
-                      refMap.current.set(id, node);
-                      geomIncludesScaleRef.current.set(id, geomIncludesScale);
-                    } else {
-                      refMap.current.delete(id);
-                      geomIncludesScaleRef.current.delete(id);
-                    }
-                  }}
+                  onSelectOccurrence={handleSelectWithHierarchy}
                 />
-              );
-            })}
+              ))}
+            </group>
+
+            {/* Editable & Federated Model Components (all authored in ENU Z-up) */}
+            <group>
+              {singleComponents.map((component) => {
+                const isSelected = selectedComponentIds.includes(component.id);
+                const utilEntry = componentUtilizations[component.id];
+                const ownership = isComponentReadOnlyForStudio(
+                  component,
+                  activeStudio,
+                  federatedIdSet.has(component.id),
+                );
+                const uid = getComponentElementUid(component);
+                const diffStatus = diffStatusByUid.get(uid) ?? diffStatusByUid.get(component.id);
+                if (compareActive && compareMode === "split_wipe" && diffStatus === "added") {
+                  return null;
+                }
+
+                const isClashA = activeClashFocus?.componentAId === component.id || activeClashFocus?.componentAId === uid;
+                const isClashB = activeClashFocus?.componentBId === component.id || activeClashFocus?.componentBId === uid;
+                const isClashDimmed = Boolean(activeClashFocus && !isClashA && !isClashB);
+
+                const isClay = activeStudio === "architecture" && archRenderMode === "clay";
+                const isHiddenLine = activeStudio === "architecture" && archRenderMode === "hidden_line";
+                const useDcr =
+                  (activeStudio === "structural" && structuralOverlayMode === "dcr") ||
+                  utilizationHeatmapEnabled;
+
+                const baseColor = isClay
+                  ? "#e2e8f0"
+                  : isHiddenLine
+                    ? deviceDarkMode
+                      ? "#25272B"
+                      : "#ffffff"
+                    : useDcr && utilEntry
+                      ? dcrColor(utilEntry.utilization)
+                      : activeStudio === "mepf" && mepfOverlayMode === "systems"
+                        ? resolveMepfColor(component)
+                        : component.material?.color || "#94a3b8";
+
+                const color = isClashA
+                  ? "#ef4444"
+                  : isClashB
+                    ? "#f59e0b"
+                    : diffStatus === "added"
+                      ? "#10b981"
+                      : diffStatus === "removed"
+                        ? "#ef4444"
+                        : diffStatus === "modified"
+                          ? "#f59e0b"
+                          : baseColor;
+
+                const opacity = isClashDimmed
+                  ? 0.18
+                  : diffStatus === "removed"
+                    ? 0.35
+                    : ownership.readOnly
+                      ? Math.max(0.1, Math.min(1, federatedUnderlayOpacity))
+                      : isHiddenLine
+                        ? 0.96
+                        : 1;
+
+                return (
+                  <ComponentMeshItem
+                    key={component.id}
+                    component={component}
+                    selected={isSelected}
+                    nativeReadyTick={nativeReadyTick}
+                    cadReadyTick={cadReadyTick}
+                    renderResolution={renderResolution}
+                    color={color}
+                    wireframe={diffStatus === "modified"}
+                    opacity={opacity}
+                    showEdges={
+                      archRenderMode === "shaded" ||
+                      activeStudio === "structural" ||
+                      isHiddenLine ||
+                      isSelected ||
+                      diffStatus === "modified"
+                    }
+                    deviceDarkMode={deviceDarkMode}
+                    edgeColor={
+                      diffStatus === "modified"
+                        ? "#f59e0b"
+                        : isHiddenLine
+                          ? deviceDarkMode
+                            ? "#B8C0CC"
+                            : "#334155"
+                          : undefined
+                    }
+                    roughness={isClay ? 0.92 : component.material?.roughness ?? 0.55}
+                    metalness={isClay ? 0.05 : component.material?.metalness ?? 0.2}
+                    modalActive={activeStudio === "structural" && structuralOverlayMode === "modal"}
+                    modalScale={modalShapeScale}
+                    clippingPlanes={activeClippingPlanes}
+                    draggingElementIdRef={draggingElementIdRef}
+                    onSelect={(_id, additive) => handleSelectWithHierarchy(component, additive)}
+                    registerRef={(id, node, geomIncludesScale) => {
+                      if (node) {
+                        refMap.current.set(id, node);
+                        geomIncludesScaleRef.current.set(id, geomIncludesScale);
+                      } else {
+                        refMap.current.delete(id);
+                        geomIncludesScaleRef.current.delete(id);
+                      }
+                    }}
+                  />
+                );
+              })}
+            </group>
           </group>
         </group>
 

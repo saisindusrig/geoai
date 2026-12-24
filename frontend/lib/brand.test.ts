@@ -7,7 +7,7 @@ describe("public branding and origin isolation", () => {
     expect(BRAND_NAME).toBe("StruvoCivil");
     expect(ASSISTANT_NAME).toBe("StruvoCivil Assistant");
     expect(BRAND_TAGLINE).toBe("Civil & Structural Design");
-    expect(SITE_TITLE).toBe("StruvoCivil — Structural Engineering Software");
+    expect(SITE_TITLE).toBe("StruvoCivil - Structural Engineering Software");
     expect(manifest()).toMatchObject({ name: BRAND_NAME, start_url: "/" });
   });
   it("supports a local metadata origin and rejects unsafe origins", () => {

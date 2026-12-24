@@ -59,7 +59,7 @@ from app.services.design.steel_is800_design import (
     generate_is800_load_combinations,
 )
 from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
-from app.services.design.steel_constants import get_steel_grade_properties
+from app.services.design.steel_constants import bolt_clearance_hole_mm, get_steel_grade_properties
 from app.services.design.steel_math_to_bim_gates import evaluate_math_to_bim_gates
 from app.services.design.steel_sections_catalog import get_section
 from app.services.design.structural_catalog import build_structural_component
@@ -238,19 +238,32 @@ def _finalize_steel_archetype_document(
     if run_ids_check:
         try:
             ifc_bytes = generate_ifc(doc_draft, project_name=project_name)
-            ids_res = validate_ifc_against_ids(ifc_bytes)
+            ids_res = validate_ifc_against_ids(ifc_bytes, ruleset="verified_v2")
         except Exception as exc:
             ids_res = {"passed": False, "error": str(exc)}
     else:
-        ids_res = {"passed": True, "deferred": True}
+        ids_res = {"passed": False, "deferred": True, "status": "PENDING"}
+
+    from app.services.governance.readiness import evaluate_lod_status
 
     so2_info = solver_res.get("secondOrderAnalysis") if isinstance(solver_res.get("secondOrderAnalysis"), dict) else {}
-    solver_converged = bool(so2_info.get("converged", solver_res.get("converged", True))) and bool((solver_res.get("equilibriumProof") or {}).get("verified", True))
+    eq_proof = solver_res.get("equilibriumProof") if isinstance(solver_res.get("equilibriumProof"), dict) else {}
+    solver_converged = (
+        so2_info.get("converged", solver_res.get("converged")) is True
+        and eq_proof.get("verified") is True
+    )
+    lod_info = evaluate_lod_status(components)
+    doc_meta = doc_draft.get("metadata") if isinstance(doc_draft.get("metadata"), dict) else {}
+    has_assumed = bool(
+        verif_basis.get("has_assumed_inputs")
+        or doc_meta.get("has_assumed_inputs")
+        or verif_basis.get("assumed_inputs")
+    )
     max_ur = gate_report.get("max_ur")
     readiness_state, readiness_blockers = DesignReadinessStateMachine.evaluate(
         has_geometry=len(components) > 0,
-        lod_detailed=True,
-        has_assumed_inputs=False,
+        lod_detailed=bool(lod_info.get("lod_detailed")),
+        has_assumed_inputs=has_assumed,
         bim_qa_passed=bool(qa_report.get("passed")),
         critical_clashes=int((qa_report.get("counts") or {}).get("bim_clashes", 0)),
         floating_parts=int((qa_report.get("counts") or {}).get("structural_connectivity", 0)),
@@ -258,13 +271,21 @@ def _finalize_steel_archetype_document(
         solver_converged=solver_converged and bool(gate_report.get("passed")),
         max_utilization=float(max_ur) if max_ur is not None and math.isfinite(float(max_ur)) else None,
         independent_verification=verif_res,
-        compliance_claim_allowed=bool(verif_res.passed and gate_report.get("passed") and qa_report.get("passed")),
+        compliance_claim_allowed=bool(verif_res.passed and gate_report.get("passed") and qa_report.get("passed") and ids_res.get("passed") and not has_assumed),
     )
 
     doc_draft["metadata"]["readiness_state"] = readiness_state
     doc_draft["metadata"]["readiness_blockers"] = readiness_blockers
     doc_draft["metadata"]["independent_verification"] = verif_res.model_dump(mode="json")
-    doc_draft["metadata"]["ids_validation"] = {"passed": bool(ids_res.get("passed"))}
+    doc_draft["metadata"]["ids_validation"] = {
+        "passed": bool(ids_res.get("passed")),
+        "ruleset": "verified_v2" if run_ids_check else "deferred",
+        "status": ids_res.get("status", "PASSED" if ids_res.get("passed") else "FAILED"),
+    }
+    doc_draft["metadata"]["solver_meta"] = {
+        "converged": bool(solver_converged and gate_report.get("passed")),
+        "convergence_code": 0 if (solver_converged and gate_report.get("passed")) else 1,
+    }
     for comp in components:
         cm = comp.get("metadata")
         if isinstance(cm, dict) and "readiness_state" in cm:
@@ -273,9 +294,9 @@ def _finalize_steel_archetype_document(
     doc_draft["solved_physics"] = {
         "system": archetype_key,
         "second_order_solver": {
-            "converged": bool(so2_info.get("converged", solver_res.get("converged", True))),
+            "converged": so2_info.get("converged", solver_res.get("converged")) is True,
             "max_lateral_disp_mm": solver_res.get("maxLateralDispMm", 0.0),
-            "equilibrium_verified": solver_res["equilibriumProof"]["verified"],
+            "equilibrium_verified": eq_proof.get("verified") is True,
         },
         "ur_max": gate_report["max_ur"],
         **extra_solved_physics,
@@ -953,19 +974,26 @@ def build_peb_warehouse(
     xs = [-half_span, half_span]
     ys = [round(-length * 0.5 + j * bay_sp, 4) for j in range(bays + 1)]
 
+    ep_bolt_dia_mm = 20.0 if ep_bolt_size == "M20" else 24.0
+    ep_hole_dia_mm = bolt_clearance_hole_mm(ep_bolt_dia_mm)
+    gus_bolt_dia_mm = 20.0
+    gus_hole_dia_mm = bolt_clearance_hole_mm(gus_bolt_dia_mm)
+
     bolt_cc_ep = {
-        "bolt_diameter_mm": 20.0,
-        "hole_diameter_mm": 22.0,
-        "pitch_mm": 65.0,
-        "edge_distance_mm": 40.0,
+        "bolt_diameter_mm": ep_bolt_dia_mm,
+        "hole_diameter_mm": ep_hole_dia_mm,
+        "hole_category": "structural_hsfg",
+        "pitch_mm": round(max(65.0, 2.75 * ep_bolt_dia_mm), 1),
+        "edge_distance_mm": round(max(40.0, 1.65 * ep_hole_dia_mm), 1),
         "wrench_clearance_mm": 125.0,
         "grip_length_mm": 44.0,
         "shank_grip_ok": True,
         "erection_shim_mm": 6.0,
     }
     bolt_cc_gus = {
-        "bolt_diameter_mm": 20.0,
-        "hole_diameter_mm": 22.0,
+        "bolt_diameter_mm": gus_bolt_dia_mm,
+        "hole_diameter_mm": gus_hole_dia_mm,
+        "hole_category": "structural_hsfg",
         "pitch_mm": 60.0,
         "edge_distance_mm": 38.0,
         "wrench_clearance_mm": 120.0,
@@ -1035,11 +1063,20 @@ def build_peb_warehouse(
                         audit_hash=audit_hash,
                         assembly_id=spec.assembly_id,
                         connection_clearance={
-                            "bolt_diameter_mm": float(fdn_design["anchor_dia_mm"]), "hole_diameter_mm": float(fdn_design["anchor_dia_mm"] + 4), "pitch_mm": 220.0,
+                            "bolt_diameter_mm": float(fdn_design["anchor_dia_mm"]),
+                            "hole_diameter_mm": float(fdn_design["anchor_dia_mm"] + 4),
+                            "hole_category": "cast_in_anchor",
+                            "pitch_mm": 220.0,
                             "edge_distance_mm": 65.0, "wrench_clearance_mm": 135.0, "grip_length_mm": 80.0,
                             "shank_grip_ok": True, "erection_shim_mm": 6.0,
                         },
-                        extra_meta={"column_baseplate": True, "non_structural_accessory": False},
+                        extra_meta={
+                            "column_baseplate": True,
+                            "hole_category": "cast_in_anchor",
+                            "anchor_dia_mm": int(fdn_design["anchor_dia_mm"]),
+                            "hole_dia_mm": float(fdn_design["anchor_dia_mm"] + 4),
+                            "non_structural_accessory": False,
+                        },
                         color_hex="#d97706",
                         roughness=0.38,
                         metalness=0.45,
@@ -1202,7 +1239,7 @@ def build_peb_warehouse(
                     "width_mm": ep_w_mm,
                     "height_mm": ep_h_mm,
                     "thickness_mm": ep_thk_mm,
-                    "hole_dia_mm": 22.0,
+                    "hole_dia_mm": ep_hole_dia_mm,
                     "hole_rows": 4,
                     "hole_cols": 2,
                     "pitch_x_mm": round(max(95.0, peb_fw_mm * 0.56), 1),
@@ -1225,7 +1262,7 @@ def build_peb_warehouse(
                 audit_hash=audit_hash,
                 assembly_id=spec.assembly_id,
                 connection_clearance=bolt_cc_ep,
-                extra_meta={"endplate_moment": True, "hsfg_bolt_group": True, "bolt_count": 8, "bolt_dia_mm": 20, "steel_plate_kg": 24.5},
+                extra_meta={"endplate_moment": True, "hsfg_bolt_group": True, "hole_category": "structural_hsfg", "bolt_count": 8, "bolt_dia_mm": int(ep_bolt_dia_mm), "hole_dia_mm": ep_hole_dia_mm, "steel_plate_kg": 24.5},
                 color_hex="#d97706",
                 roughness=0.38,
                 metalness=0.45,
@@ -1359,7 +1396,7 @@ def build_peb_warehouse(
                 "width_mm": ridge_ep_w_mm,
                 "height_mm": ridge_ep_h_mm,
                 "thickness_mm": 24.0,
-                "hole_dia_mm": 22.0,
+                "hole_dia_mm": ep_hole_dia_mm,
                 "hole_rows": 4,
                 "hole_cols": 2,
                 "pitch_x_mm": round(max(95.0, peb_fw_mm * 0.56), 1),
@@ -1382,7 +1419,7 @@ def build_peb_warehouse(
             audit_hash=audit_hash,
             assembly_id=spec.assembly_id,
             connection_clearance=bolt_cc_ep,
-            extra_meta={"endplate_moment": True, "hsfg_bolt_group": True, "bolt_count": 8, "bolt_dia_mm": 20, "kink_stiffener": True, "steel_plate_kg": 22.8},
+            extra_meta={"endplate_moment": True, "hsfg_bolt_group": True, "hole_category": "structural_hsfg", "bolt_count": 8, "bolt_dia_mm": int(ep_bolt_dia_mm), "hole_dia_mm": ep_hole_dia_mm, "kink_stiffener": True, "steel_plate_kg": 22.8},
             color_hex="#d97706",
             roughness=0.38,
             metalness=0.45,
@@ -1742,7 +1779,7 @@ def build_peb_warehouse(
                         "width_mm": 380.0,
                         "height_mm": 320.0,
                         "thickness_mm": 12.0,
-                        "hole_dia_mm": 22.0,
+                        "hole_dia_mm": gus_hole_dia_mm,
                         "hole_rows": 2,
                         "hole_cols": 2,
                         "pitch_x_mm": 75.0,
@@ -1765,7 +1802,7 @@ def build_peb_warehouse(
                     audit_hash=audit_hash,
                     assembly_id=spec.assembly_id,
                     connection_clearance=bolt_cc_gus,
-                    extra_meta={"hsfg_bolt_group": True, "bolt_count": 4, "bolt_dia_mm": 20, "steel_plate_kg": 11.4},
+                    extra_meta={"hsfg_bolt_group": True, "hole_category": "structural_hsfg", "bolt_count": 4, "bolt_dia_mm": int(gus_bolt_dia_mm), "hole_dia_mm": gus_hole_dia_mm, "steel_plate_kg": 11.4},
                     color_hex="#d97706",
                     roughness=0.38,
                     metalness=0.45,
@@ -2261,9 +2298,20 @@ def build_arched_glazed_hall(
     crown_nodes: list[int] = []
 
     bolt_cc_pin = {
-        "bolt_diameter_mm": 24.0, "hole_diameter_mm": 26.0, "pitch_mm": 75.0,
+        "bolt_diameter_mm": 24.0, "hole_diameter_mm": bolt_clearance_hole_mm(24.0), "hole_category": "structural_hsfg", "pitch_mm": 75.0,
         "edge_distance_mm": 45.0, "wrench_clearance_mm": 130.0, "grip_length_mm": 38.0,
         "shank_grip_ok": True, "erection_shim_mm": 6.0,
+    }
+    arch_anchor_cc_bp = {
+        "bolt_diameter_mm": float(arch_fdn["anchor_dia_mm"]),
+        "hole_diameter_mm": float(arch_fdn["anchor_dia_mm"] + 4),
+        "hole_category": "cast_in_anchor",
+        "pitch_mm": 220.0,
+        "edge_distance_mm": 65.0,
+        "wrench_clearance_mm": 135.0,
+        "grip_length_mm": 80.0,
+        "shank_grip_ok": True,
+        "erection_shim_mm": 6.0,
     }
 
     for j, y_j in enumerate(ys):
@@ -2303,7 +2351,8 @@ def build_arched_glazed_hall(
                         demand=[arch_col_pu, arch_col_mu * 0.4], resistance=[arch_bp_res.nrd_c_kn, arch_bp_res.ts_provided_mm], ur_max=arch_bp_ur,
                         section_label=f"BP {int(arch_fdn['lp_mm'])}x{int(arch_fdn['bp_mm'])}x{int(arch_fdn['ts_mm'])}", steel_grade=spec.steel_grade,
                         catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
-                        connection_clearance=bolt_cc_pin, extra_meta={"column_baseplate": True},
+                        connection_clearance=arch_anchor_cc_bp,
+                        extra_meta={"column_baseplate": True, "hole_category": "cast_in_anchor", "anchor_dia_mm": int(arch_fdn["anchor_dia_mm"]), "hole_dia_mm": float(arch_fdn["anchor_dia_mm"] + 4)},
                     )
                 elif fp.get("layer") == "gusset_plates":
                     _annotate_steel_component(
@@ -2832,10 +2881,42 @@ def build_hybrid_steel_frame(
                 nid += 1
 
     components: list[dict[str, Any]] = []
+    hyb_ep_bolt_dia = 24.0 if ep_bolt_sz == "M24" else 20.0
+    hyb_ep_hole_dia = bolt_clearance_hole_mm(hyb_ep_bolt_dia)
     bolt_cc_ep = {
-        "bolt_diameter_mm": 24.0, "hole_diameter_mm": 26.0, "pitch_mm": 70.0,
-        "edge_distance_mm": 45.0, "wrench_clearance_mm": 125.0, "grip_length_mm": 48.0,
-        "shank_grip_ok": True, "erection_shim_mm": 6.0,
+        "bolt_diameter_mm": hyb_ep_bolt_dia,
+        "hole_diameter_mm": hyb_ep_hole_dia,
+        "hole_category": "structural_hsfg",
+        "pitch_mm": 70.0,
+        "edge_distance_mm": 45.0,
+        "wrench_clearance_mm": 125.0,
+        "grip_length_mm": 48.0,
+        "shank_grip_ok": True,
+        "erection_shim_mm": 6.0,
+    }
+    hyb_anchor_cc_bp = {
+        "bolt_diameter_mm": float(hyb_fdn["anchor_dia_mm"]),
+        "hole_diameter_mm": float(hyb_fdn["anchor_dia_mm"] + 4),
+        "hole_category": "cast_in_anchor",
+        "pitch_mm": 220.0,
+        "edge_distance_mm": 65.0,
+        "wrench_clearance_mm": 135.0,
+        "grip_length_mm": 80.0,
+        "shank_grip_ok": True,
+        "erection_shim_mm": 6.0,
+    }
+    hyb_scbf_bolt_dia = 20.0
+    hyb_scbf_hole_dia = bolt_clearance_hole_mm(hyb_scbf_bolt_dia)
+    bolt_cc_scbf = {
+        "bolt_diameter_mm": hyb_scbf_bolt_dia,
+        "hole_diameter_mm": hyb_scbf_hole_dia,
+        "hole_category": "structural_hsfg",
+        "pitch_mm": 65.0,
+        "edge_distance_mm": 40.0,
+        "wrench_clearance_mm": 120.0,
+        "grip_length_mm": 36.0,
+        "shank_grip_ok": True,
+        "erection_shim_mm": 6.0,
     }
 
     # Columns & Foundations
@@ -2870,7 +2951,7 @@ def build_hybrid_steel_frame(
                         demand=[col_pu_kn, col_mu_knm * 0.5], resistance=[hyb_bp_res.nrd_c_kn, hyb_bp_res.ts_provided_mm], ur_max=hyb_bp_ur,
                         section_label=f"BP {int(hyb_fdn['lp_mm'])}x{int(hyb_fdn['bp_mm'])}x{int(hyb_fdn['ts_mm'])}", steel_grade=spec.steel_grade,
                         catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
-                        connection_clearance=bolt_cc_ep, extra_meta={"column_baseplate": True},
+                        connection_clearance=hyb_anchor_cc_bp, extra_meta={"column_baseplate": True, "hole_category": "cast_in_anchor", "anchor_dia_mm": int(hyb_fdn["anchor_dia_mm"]), "hole_dia_mm": float(hyb_fdn["anchor_dia_mm"] + 4)},
                     )
                 elif fp.get("layer") == "gusset_plates":
                     _annotate_steel_component(
@@ -2956,6 +3037,9 @@ def build_hybrid_steel_frame(
                     layer="gusset_plates",
                     category="gusset_plate",
                     position_m=(round(xs[ix] + 0.21, 4), py, z_bm_cl),
+                    dimension_overrides_mm={
+                        "hole_dia_mm": hyb_ep_hole_dia,
+                    },
                     host_component_id=bm_id,
                     assembly_id=spec.assembly_id,
                     assembly_role="moment_endplate",
@@ -2964,11 +3048,11 @@ def build_hybrid_steel_frame(
                     ep_c, piece_mark="EP-1", governing_limit_state="IS 800 Cl. 10.4.7 & Cl. 8.4.1 Panel-Zone",
                     demand=[165.0, bm_x_vu], resistance=[endplate_res.selected_result.mp_plate_knm, endplate_res.selected_result.vpz_d_kn],
                     ur_max=ep_ur,
-                    section_label="MEP 240x520x22 + Continuity/Doubler", steel_grade=spec.steel_grade,
+                    section_label=f"MEP 240x520x22 + Continuity/Doubler", steel_grade=spec.steel_grade,
                     catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
                     connection_clearance=bolt_cc_ep,
                     extra_meta={
-                        "hsfg_bolt_group": True, "bolt_count": 8, "bolt_dia_mm": 20, "steel_plate_kg": 22.0,
+                        "hsfg_bolt_group": True, "hole_category": "structural_hsfg", "bolt_count": 8, "bolt_dia_mm": int(hyb_ep_bolt_dia), "hole_dia_mm": hyb_ep_hole_dia, "steel_plate_kg": 22.0,
                         "continuity_plate_mm": endplate_res.selected_result.continuity_plate_mm,
                         "doubler_plate_mm": endplate_res.selected_result.doubler_thickness_mm,
                     },
@@ -3107,6 +3191,7 @@ def build_hybrid_steel_frame(
                 layer="gusset_plates",
                 category="gusset_plate",
                 position_m=(mid_x, py_b, z_bm_cl - 0.16),
+                dimension_overrides_mm={"hole_dia_mm": hyb_scbf_hole_dia},
                 host_component_id=f"{spec.assembly_id}-bmX-{fl}-0-{0 if edge_idx == 0 else ny_bays}",
                 assembly_id=spec.assembly_id,
                 assembly_role="scbf_gusset",
@@ -3116,7 +3201,7 @@ def build_hybrid_steel_frame(
                 demand=[scbf_res.delta_v_unbal_kn], resistance=[scbf_gus_rd],
                 ur_max=scbf_gus_ur, section_label="GUSSET 380x320x12 (2t Hinge Zone)", steel_grade=spec.steel_grade,
                 catalog_edition=spec.catalog_edition, audit_hash=audit_hash, assembly_id=spec.assembly_id,
-                connection_clearance=bolt_cc_ep, extra_meta={"hsfg_bolt_group": True, "bolt_count": 6, "bolt_dia_mm": 20, "steel_plate_kg": 15.0},
+                connection_clearance=bolt_cc_scbf, extra_meta={"hsfg_bolt_group": True, "hole_category": "structural_hsfg", "bolt_count": 6, "bolt_dia_mm": int(hyb_scbf_bolt_dia), "hole_dia_mm": hyb_scbf_hole_dia, "steel_plate_kg": 15.0},
             )
             components.append(scbf_gus)
 

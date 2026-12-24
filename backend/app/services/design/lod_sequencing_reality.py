@@ -42,14 +42,71 @@ STAGE_SEQUENCE_DEFAULTS: tuple[tuple[str, tuple[str, ...], int, int, list[str]],
 # =============================================================================
 
 
+_DETAILING_PROFILES: frozenset[str] = frozenset({
+    "hex_bolt",
+    "tc_bolt",
+    "anchor_bolt",
+    "shear_stud",
+    "hex_nut",
+    "lock_nut",
+    "channel_nut",
+    "washer",
+    "flat_washer",
+    "lock_washer",
+    "steel_plate",
+    "gusset_plate",
+    "rebar_bar",
+    "l_bar",
+    "u_bar",
+    "cranked_bar",
+    "stirrup",
+    "spiral",
+    "dowel",
+    "coupler",
+    "pt_tendon",
+    "pt_duct",
+    "pt_anchorage",
+})
+
+
+def _has_real_detailing(comp: dict[str, Any]) -> bool:
+    meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+    univ = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+    bim = univ.get("bim") if isinstance(univ.get("bim"), dict) else {}
+    bim_props = bim.get("properties") if isinstance(bim.get("properties"), dict) else {}
+    if meta.get("placeholder") or bim_props.get("placeholder"):
+        return False
+    geom = univ.get("geometry") if isinstance(univ.get("geometry"), dict) else {}
+    constr = univ.get("construction") if isinstance(univ.get("construction"), dict) else {}
+    prof = str(geom.get("profile") or "").lower()
+    return bool(
+        meta.get("detailing_spec")
+        or meta.get("assembly_id")
+        or constr.get("assembly_id")
+        or geom.get("bolt_count")
+        or geom.get("hole_rows")
+        or geom.get("weld_leg_mm")
+        or geom.get("bar_mark")
+        or geom.get("centerline_m")
+        or geom.get("ports")
+        or univ.get("cad")
+        or prof in _DETAILING_PROFILES
+    )
+
+
 def evaluate_lod_status(components: list[dict[str, Any]]) -> dict[str, Any]:
     """Audit individual element requested/achieved LOD, TBD notes, and render resolution."""
+    from app.services.governance.assembly_completeness import evaluate_assembly_completeness
+
+    completeness = evaluate_assembly_completeness(components)
     by_lod: dict[int, int] = {k: 0 for k in LOD_DEFINITIONS}
     gaps: list[dict[str, Any]] = []
     tbd_records: list[dict[str, Any]] = []
     verified_500_count = 0
     total_volume_m3 = 0.0
     total_mass_kg = 0.0
+    lod_400_claimed = 0
+    lod_400_downgraded_ids: list[str] = []
 
     for comp in components:
         if not isinstance(comp, dict):
@@ -60,7 +117,13 @@ def evaluate_lod_status(components: list[dict[str, Any]]) -> dict[str, Any]:
         qty = univ.get("quantities") if isinstance(univ.get("quantities"), dict) else {}
 
         req_lod = int(bim.get("requested_lod") or 300)
-        ach_lod = int(bim.get("achieved_lod") or 200)
+        raw_ach_lod = int(bim.get("achieved_lod") or 200)
+        ach_lod = raw_ach_lod
+        if 400 <= raw_ach_lod < 500:
+            lod_400_claimed += 1
+            if not completeness.passed or not _has_real_detailing(comp):
+                ach_lod = 350
+                lod_400_downgraded_ids.append(cid)
         render_res = str(bim.get("render_resolution") or "detailed")
 
         nearest_tier = min(LOD_DEFINITIONS.keys(), key=lambda lv: abs(lv - ach_lod))
@@ -89,11 +152,15 @@ def evaluate_lod_status(components: list[dict[str, Any]]) -> dict[str, Any]:
         total_volume_m3 += float(qty.get("volume_m3") or 0.0)
         total_mass_kg += float(qty.get("mass_kg") or 0.0)
 
+    lod_400_complete = bool(completeness.passed and lod_400_claimed > 0 and not lod_400_downgraded_ids)
     return {
         "specification": "BIMForum LOD Specification 2025",
         "component_count": len(components),
         "counts_by_achieved_lod": {str(k): v for k, v in by_lod.items()},
         "verified_lod_500_count": verified_500_count,
+        "lod_400_complete": lod_400_complete,
+        "lod_400_downgraded_ids": lod_400_downgraded_ids,
+        "assembly_completeness": completeness.model_dump(mode="json"),
         "lod_gap_count": len(gaps),
         "lod_gaps": gaps,
         "tbd_count": len(tbd_records),
@@ -354,6 +421,7 @@ def build_4d_construction_schedule(
     stage_buckets: dict[str, list[dict[str, Any]]] = {}
     raw_total_usd = 0.0
     raw_total_local = 0.0
+    unpriced_task_count = 0
     currency = "INR"
 
     for comp in components:
@@ -371,13 +439,23 @@ def build_4d_construction_schedule(
         end_day = removal_day if removal_day is not None else install_day + dur_days
 
         rc = resolve_universal_component_cost(comp, jurisdiction=jurisdiction, apply_regional_multiplier=True)
-        vol_m3 = float(rc["volume_m3"])
-        mass_kg = float(rc["mass_kg"])
-        cost_usd = float(rc["cost_usd"])
-        cost_local = float(rc["cost_local"])
-        currency = str(rc["currency"])
-        raw_total_usd += cost_usd
-        raw_total_local += cost_local
+        vol_m3 = float(rc.get("volume_m3") or 0.0)
+        mass_kg = float(rc.get("mass_kg") or 0.0)
+        raw_usd = rc.get("cost_usd")
+        raw_local = rc.get("cost_local")
+        is_unpriced = raw_usd is None or raw_local is None or rc.get("pricing_status") == "unknown"
+        currency = str(rc.get("currency") or "INR")
+        if is_unpriced:
+            unpriced_task_count += 1
+            cost_usd: float | None = None
+            cost_local: float | None = None
+            pricing_status = "unknown"
+        else:
+            cost_usd = float(raw_usd)
+            cost_local = float(raw_local)
+            raw_total_usd += cost_usd
+            raw_total_local += cost_local
+            pricing_status = str(rc.get("pricing_status") or "priced")
 
         task = {
             "component_id": cid,
@@ -392,8 +470,9 @@ def build_4d_construction_schedule(
             "predecessors": constr.get("predecessor_ids") or def_preds,
             "volume_m3": round(vol_m3, 4),
             "mass_kg": round(mass_kg, 2),
-            "cost_usd": round(cost_usd, 2),
-            "cost_local": round(cost_local, 2),
+            "cost_usd": round(cost_usd, 2) if cost_usd is not None else None,
+            "cost_local": round(cost_local, 2) if cost_local is not None else None,
+            "pricing_status": pricing_status,
             "_raw_cost_usd": cost_usd,
             "_raw_cost_local": cost_local,
         }
@@ -437,8 +516,12 @@ def build_4d_construction_schedule(
             completed_ids.append(t["component_id"])
             completed_vol += t["volume_m3"]
             completed_mass += t["mass_kg"]
-            completed_cost += t.pop("_raw_cost_usd")
-            completed_cost_local += t.pop("_raw_cost_local")
+            c_usd = t.pop("_raw_cost_usd", None)
+            c_local = t.pop("_raw_cost_local", None)
+            if c_usd is not None:
+                completed_cost += c_usd
+            if c_local is not None:
+                completed_cost_local += c_local
         t["state_at_day"] = state
 
     # Critical path (tasks driving max_day completion)
@@ -448,6 +531,7 @@ def build_4d_construction_schedule(
         "simulation_day": eval_day,
         "total_duration_days": max_day,
         "task_count": len(tasks),
+        "unpriced_task_count": unpriced_task_count,
         "critical_path_component_ids": critical_ids,
         "visibility_at_day": {
             "visible_component_ids": visible_ids,
@@ -466,7 +550,9 @@ def build_4d_construction_schedule(
             "completed_cost_usd": round(completed_cost, 2),
             "planned_total_cost_local": round(raw_total_local, 2),
             "completed_cost_local": round(completed_cost_local, 2),
-            "earned_value_pct": round((completed_cost / max(1e-6, total_cost)) * 100.0, 2),
+            "unpriced_task_count": unpriced_task_count,
+            "total_status": "PARTIAL_EXCLUSIONS" if unpriced_task_count > 0 else "COMPLETE",
+            "earned_value_pct": round((completed_cost / total_cost) * 100.0, 2) if total_cost > 0 else 0.0,
         },
         "tasks": tasks,
     }
@@ -780,11 +866,15 @@ def analyze_reality_capture_deviation(req: RealityCaptureRequest) -> dict[str, A
                 bim["achieved_lod"] = 500
                 bim["verified_accuracy_mm"] = req.measurement_accuracy_mm
                 bim["measurement_source"] = req.measurement_source
-                bim["usibd_loa"] = classify_usibd_loa(max_dev)
+                bim_props = bim.setdefault("properties", {})
+                bim_props["usibd_loa"] = classify_usibd_loa(max_dev)
                 if req.gcp_rmse_m is not None:
-                    bim["gcp_rmse_m"] = req.gcp_rmse_m
+                    bim_props["gcp_rmse_m"] = req.gcp_rmse_m
                 if req.crs:
-                    bim["crs"] = req.crs
+                    bim_props["crs"] = req.crs
+                    u_geom = univ.setdefault("geometry", {})
+                    if isinstance(u_geom, dict) and u_geom.get("crs") is None:
+                        u_geom["crs"] = req.crs
                 verified_lod500_ids.append(cid)
 
     rms_mm = math.sqrt(sum(sq_devs) / len(sq_devs)) if sq_devs else 0.0

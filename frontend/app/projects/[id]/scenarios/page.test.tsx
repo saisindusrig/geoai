@@ -5,7 +5,7 @@ import ScenarioPage from './page';
 const m=vi.hoisted(()=>({project:31,push:vi.fn(),select:vi.fn(),post:vi.fn()}));
 vi.mock('next/navigation',()=>({useParams:()=>({id:String(m.project)}),useRouter:()=>({push:m.push})}));
 vi.mock('@/hooks/useProjectData',()=>({useProjectData:()=>({project:{id:m.project},scenarioSummaries:[{scenario_id:1,name:'SYNTHETIC Draft',status:'draft'},{scenario_id:2,name:'SYNTHETIC A',status:'completed'},{scenario_id:3,name:'SYNTHETIC B',status:'completed'}],selectScenario:m.select,summaryStats:{},loading:false,load:vi.fn()})}));
-vi.mock('@/lib/api',()=>({api:{post:m.post}}));
+vi.mock('@/lib/api',()=>({api:{post:m.post},authRequired:()=>true,getAuthToken:()=>null}));
 vi.mock('@/components/project-results/ProjectResultShell',()=>({default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
 vi.mock('@/components/workspace/ScenarioComparePanel',()=>({default:()=> <div>SYNTHETIC comparison result</div>}));
 beforeEach(()=>{vi.clearAllMocks();localStorage.clear();m.project=31;m.select.mockResolvedValue(true);m.post.mockResolvedValue({})});afterEach(cleanup);

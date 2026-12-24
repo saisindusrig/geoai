@@ -52,7 +52,7 @@ function StatusChip({
       className={cn(
         "shrink-0 cursor-pointer whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors",
         active
-          ? "bg-teal-700 text-white dark:bg-white/12 dark:text-white"
+          ? "bg-teal-700 text-white dark:bg-[#1D4140] dark:text-[#75D4C5]"
           : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-[#18191C] dark:text-[#B8C0CC] dark:hover:bg-[#2E3137]",
       )}
     >
@@ -121,10 +121,10 @@ export default function Arch2DStatusBar(props: Arch2DStatusBarProps) {
           className={cn(
             "inline-flex shrink-0 cursor-pointer whitespace-nowrap items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold transition-colors",
             props.whiteSheetPreview
-              ? "border-white bg-white/12 text-white"
+              ? "border-[#75D4C5] bg-[#1D4140] text-[#75D4C5]"
               : props.darkMode
-                ? "border-[#4A505A] bg-[#18191C] text-[#F1F2F4] hover:border-white hover:text-white"
-                : "border-slate-200 bg-slate-50 text-slate-800 hover:bg-teal-50 hover:text-teal-800 dark:border-[#4A505A] dark:bg-[#18191C] dark:text-[#F1F2F4] dark:hover:bg-white/10 dark:hover:text-white",
+                ? "border-[#4A505A] bg-[#18191C] text-[#F1F2F4] hover:border-[#75D4C5] hover:text-[#75D4C5]"
+                : "border-slate-200 bg-slate-50 text-slate-800 hover:bg-teal-50 hover:text-teal-800 dark:border-[#4A505A] dark:bg-[#18191C] dark:text-[#F1F2F4] dark:hover:bg-[#1D4140] dark:hover:text-[#75D4C5]",
           )}
         >
           {props.whiteSheetPreview ? (

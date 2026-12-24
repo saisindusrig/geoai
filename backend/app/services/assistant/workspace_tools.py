@@ -4,7 +4,7 @@ from .cad_evidence import Inspection, inspect_revision
 from pydantic import Field,BaseModel,ConfigDict
 class Strict(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
-from app.api.routes.projects import get_owned_project
+from app.core.project_access import require_project_access
 from app.db.models import ModelRevision,EngineeringAnalysis
 from app.services.design.opensees_benchmark import digest
 
@@ -70,7 +70,8 @@ TOOLS={
 
 def execute(name,arguments,db,owner,request,*,revision=None):
     args=TOOLS[name][0].model_validate(arguments)
-    project=get_owned_project(args.project_id,db,owner)
+    min_role='editor' if name in ('prepare_primitive_preview','prepare_beam_preview') else 'viewer'
+    project,_,_=require_project_access(db,args.project_id,owner,min_role=min_role)
     if revision is None:
         revision=db.query(ModelRevision).filter_by(project_id=project.id).order_by(ModelRevision.id.desc()).first()
     elif revision.project_id != project.id:

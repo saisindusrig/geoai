@@ -220,14 +220,25 @@ describe("ProjectPipelineBar", () => {
     expect(screen.getByRole("button", { name: "Z1 Hangar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Z2 Office" })).toBeInTheDocument();
 
-    // Z1 Hangar is structural -> structural editor can execute/approve/undo
+    // Z1 Hangar is structural -> structural editor can execute, while approve/reject require reviewer/owner
     expect(screen.getByRole("button", { name: /Execute/i })).not.toBeDisabled();
-    expect(screen.getByRole("button", { name: /Approve/i })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: /Approve/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Reject/i })).toBeDisabled();
 
     // Switch client-local zone filter to Z2 Office (architecture-owned) -> disabled for structural-only editor
     fireEvent.click(screen.getByRole("button", { name: "Z2 Office" }));
     expect(useProjectStore.getState().activePipelineZoneId).toBe("z2_office");
     expect(screen.getByRole("button", { name: /Execute/i })).toBeDisabled();
+
+    // Switch to structural reviewer -> Z1 Hangar approve/reject enabled, Z2 Office stays disabled
+    act(() => {
+      useProjectStore.getState().setPipelineSnapshot({ ...sampleSnapshot, actor_role: "reviewer" });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Z1 Hangar" }));
+    expect(screen.getByRole("button", { name: /Approve/i })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: /Reject/i })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Z2 Office" }));
+    expect(screen.getByRole("button", { name: /Approve/i })).toBeDisabled();
   });
 
   it("shows Pending Verified Exports until all required export files are verified", () => {

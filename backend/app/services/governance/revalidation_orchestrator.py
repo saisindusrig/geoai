@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import logging
+import math
 import threading
 from typing import Any, Callable
 
@@ -23,6 +24,7 @@ from app.core.config import settings
 from app.core.project_access import ALL_STUDIOS
 from app.db.models import (
     BimCoordinationIssue,
+    DesignScenario,
     ModelRevision,
     Project,
     ProjectEvent,
@@ -60,12 +62,132 @@ _STUDIO_DOWNSTREAM_MAP: dict[StudioLiteral, tuple[StudioLiteral, ...]] = {
     "mepf": ("structural", "architecture"),
 }
 
-_STUDIO_DEFAULT_PROMPT: dict[StudioLiteral, str] = {
-    "architecture": "3-storey architectural building shell, openings, and envelope program.",
-    "structural": "3-storey RCC building frame, beams, columns, and foundations.",
-    "mepf": "Office HVAC cooling, duct plenum clearances, electrical, and plumbing.",
-    "civil": "600m highway corridor, grading, drainage, and geotechnical strata.",
+_STUDIO_ROLE_PHRASE: dict[StudioLiteral, str] = {
+    "architecture": "architectural spatial layout, openings, and envelope",
+    "structural": "structural framing, member sizing, and foundations",
+    "mepf": "MEPF HVAC cooling, duct plenum clearances, electrical, and plumbing",
+    "civil": "civil corridor, grading, drainage, and geotechnical strata",
 }
+
+
+def _derive_revalidation_prompt(
+    db: Session,
+    project_id: int,
+    target_studio: StudioLiteral,
+    *,
+    project: Project | None = None,
+    fed_doc: dict[str, Any] | None = None,
+    wm_doc: dict[str, Any] | None = None,
+    params: dict[str, Any] | None = None,
+    upstream_context: dict[str, Any] | None = None,
+) -> str:
+    """Derive studio revalidation prompt from persisted Project brief, PipelineState, and ACCEPTED Memory."""
+    parts: list[str] = []
+
+    proj = project if project is not None else db.get(Project, project_id)
+    if proj is not None:
+        p_name = str(getattr(proj, "name", "") or "").strip()
+        p_type = str(getattr(proj, "project_type", "") or "").strip()
+        loc = str(getattr(proj, "location_name", "") or "").strip()
+        header = f"{p_name} ({p_type})" if (p_name and p_type) else (p_name or p_type)
+        if loc:
+            header = f"{header} at {loc}" if header else f"Site at {loc}"
+        if header:
+            parts.append(header)
+
+    # Latest DesignScenario brief/prompt if present
+    scen = (
+        db.query(DesignScenario)
+        .filter(DesignScenario.project_id == project_id)
+        .order_by(DesignScenario.id.desc())
+        .first()
+    )
+    if scen is not None:
+        scen_in = scen.input_parameters_json if isinstance(scen.input_parameters_json, dict) else {}
+        scen_brief = str(
+            scen_in.get("brief")
+            or scen_in.get("prompt")
+            or getattr(scen, "name", "")
+            or ""
+        ).strip()
+        if scen_brief:
+            parts.append(scen_brief)
+
+    # Persisted ProjectPipelineState concept & zones
+    pipeline_raw = ((fed_doc or {}).get("metadata") or {}).get("pipeline")
+    if isinstance(pipeline_raw, dict):
+        try:
+            from app.domain.project_pipeline import ProjectPipelineState
+
+            p_state = ProjectPipelineState.model_validate(pipeline_raw)
+            if p_state.concept.title:
+                parts.append(p_state.concept.title)
+            if p_state.concept.summary:
+                parts.append(p_state.concept.summary)
+            zone_desc = [
+                f"{z.title} ({z.typology}, {z.width_m:.1f}m x {z.depth_m:.1f}m, {z.floors} floor(s))"
+                for z in p_state.concept.zones[:4]
+            ]
+            if zone_desc:
+                parts.append("Zones: " + "; ".join(zone_desc))
+        except Exception:
+            concept_raw = pipeline_raw.get("concept")
+            if isinstance(concept_raw, dict) and concept_raw.get("summary"):
+                parts.append(str(concept_raw["summary"]))
+
+    # Working model stored prompt if available
+    if isinstance(wm_doc, dict) and str(wm_doc.get("prompt") or "").strip():
+        parts.append(str(wm_doc["prompt"]).strip())
+
+    # ACCEPTED Project Memory items
+    try:
+        from app.services.assistant.memory import MemoryService
+
+        accepted_items = MemoryService().list(db, project_id, status="ACCEPTED")
+        mem_bits: list[str] = []
+        for item in accepted_items[:8]:
+            content = item.get("content") if isinstance(item.get("content"), dict) else {}
+            kind = str(content.get("kind") or item.get("kind") or "")
+            if kind == "REQUIREMENT":
+                key = str(content.get("key") or "").strip()
+                con = content.get("constraint") if isinstance(content.get("constraint"), dict) else {}
+                val = con.get("value")
+                unit = str(con.get("unit") or "").strip()
+                if key and val is not None:
+                    mem_bits.append(f"{key}={val}{(' ' + unit) if unit else ''}")
+            elif content.get("statement") or content.get("summary"):
+                mem_bits.append(str(content.get("statement") or content.get("summary")).strip())
+        if mem_bits:
+            parts.append("Confirmed requirements: " + ", ".join(mem_bits))
+    except Exception:
+        pass
+
+    # Quantitative parameters summary
+    merged_p: dict[str, Any] = {}
+    if isinstance(upstream_context, dict):
+        for st_dict in upstream_context.values():
+            if isinstance(st_dict, dict):
+                merged_p.update(st_dict)
+    if isinstance(params, dict):
+        merged_p.update(params)
+
+    param_bits: list[str] = []
+    if merged_p.get("num_storeys"):
+        param_bits.append(f"{merged_p['num_storeys']} storeys")
+    if merged_p.get("footprint_width_m") and merged_p.get("footprint_depth_m"):
+        param_bits.append(f"{merged_p['footprint_width_m']}m x {merged_p['footprint_depth_m']}m footprint")
+    if merged_p.get("soil_sbc_kpa"):
+        param_bits.append(f"SBC {merged_p['soil_sbc_kpa']} kPa")
+    if merged_p.get("target_wwr"):
+        param_bits.append(f"WWR {merged_p['target_wwr']}")
+    if merged_p.get("cooling_load_kw"):
+        param_bits.append(f"cooling {merged_p['cooling_load_kw']} kW")
+    if param_bits:
+        parts.append("Parameters: " + ", ".join(param_bits))
+
+    role_phrase = _STUDIO_ROLE_PHRASE.get(target_studio, f"{target_studio} engineering model")
+    parts.append(f"Scope: {role_phrase}.")
+    return " | ".join(p for p in parts if p)
 
 _REDIS_EVENT_CHANNEL_PREFIX = "struvo:project_events:"
 
@@ -229,9 +351,9 @@ def _extract_ur_max(result: dict[str, Any], wm_components: list[dict[str, Any]] 
 def _extract_verifier_passed(result: dict[str, Any]) -> bool:
     gov = result.get("governance")
     if gov is None:
-        return True
+        return False
     iv = getattr(gov, "independent_verification", None)
-    if iv is not None and getattr(iv, "passed", True) is False:
+    if iv is None or getattr(iv, "passed", False) is not True:
         return False
     for entry in getattr(gov, "audit_entries", None) or []:
         if str(getattr(entry, "status", "")).upper() == "BLOCKED":
@@ -292,7 +414,7 @@ def _build_enriched_upstream_context(
                 ctx["architecture"] = arch
         elif sid == "structural":
             st = dict(ctx.get("structural") or {})
-            for key in ("beam_soffit_z", "storey_height_m", "footprint_width_m", "footprint_depth_m", "num_storeys", "foundation_recommendation"):
+            for key in ("beam_soffit_z", "beam_depth_m", "storey_height_m", "floor_to_floor_m", "footprint_width_m", "footprint_depth_m", "num_storeys", "foundation_recommendation"):
                 val = snap.get(key)
                 if val is None:
                     val = metrics.get(key)
@@ -304,7 +426,7 @@ def _build_enriched_upstream_context(
                 ctx["structural"] = st
         elif sid == "mepf":
             mep = dict(ctx.get("mepf") or {})
-            for key in ("cooling_load_kw", "equipment_load_kn", "duct_clearance_z_m", "plenum_height_m"):
+            for key in ("cooling_load_kw", "equipment_load_kn", "duct_clearance_z_m", "plenum_height_m", "mepf_plenum_height_m", "plenum_m"):
                 val = snap.get(key)
                 if val is None:
                     val = metrics.get(key)
@@ -316,6 +438,297 @@ def _build_enriched_upstream_context(
                 ctx["mepf"] = mep
 
     return ctx
+
+
+def _finite_pos(val: Any, *, allow_zero: bool = False) -> float | None:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    if allow_zero:
+        return f if f >= 0.0 else None
+    return f if f > 0.0 else None
+
+
+def _compute_updating_by_studio(
+    db: Session,
+    project_id: int,
+    *,
+    override_studio: StudioLiteral | None = None,
+    override_updating: bool | None = None,
+) -> dict[str, bool]:
+    updating: dict[str, bool] = {s: False for s in ALL_STUDIOS}
+    active_runs = (
+        db.query(StudioRevalidationRun.target_studio)
+        .filter(
+            StudioRevalidationRun.project_id == project_id,
+            StudioRevalidationRun.status.in_(("queued", "running")),
+        )
+        .all()
+    )
+    for (ts,) in active_runs:
+        if ts in updating:
+            updating[ts] = True
+    if override_studio is not None and override_updating is not None:
+        updating[override_studio] = bool(override_updating)
+    return updating
+
+
+def _extract_required_clear_height(
+    db: Session | None,
+    project_id: int | None,
+    *,
+    immutable_constraints: ImmutableUserConstraints | dict[str, Any] | None = None,
+    extra_dicts: tuple[dict[str, Any] | None, ...] = (),
+) -> tuple[float | None, list[str]]:
+    required_m: float | None = None
+    sources: list[str] = []
+
+    def _consider(val: Any, unit: str, source_label: str) -> None:
+        nonlocal required_m
+        num = _finite_pos(val)
+        if num is None:
+            return
+        u = (unit or "m").strip().lower()
+        if u == "mm":
+            num /= 1000.0
+        elif u == "cm":
+            num /= 100.0
+        if required_m is None or num > required_m:
+            required_m = round(num, 4)
+        sources.append(source_label)
+
+    if db is not None and project_id is not None:
+        try:
+            from app.services.assistant.memory import MemoryService
+
+            accepted = MemoryService().list(db, project_id, status="ACCEPTED")
+            for item in accepted:
+                content = item.get("content") if isinstance(item.get("content"), dict) else {}
+                if str(content.get("kind") or "").upper() != "REQUIREMENT":
+                    continue
+                key = str(content.get("key") or "").strip().lower()
+                if (
+                    key in (
+                        "ceiling_clear_height_m",
+                        "clear_eave_height_m",
+                        "clear_headroom_m",
+                        "min_clear_height_m",
+                        "clear_height_m",
+                    )
+                    or "clear_height" in key
+                    or "clear_headroom" in key
+                    or "clear_eave_height" in key
+                ):
+                    con = content.get("constraint") if isinstance(content.get("constraint"), dict) else {}
+                    op = str(con.get("operator") or "MIN").upper()
+                    if op in ("MIN", "EQ"):
+                        _consider(con.get("value"), str(con.get("unit") or "m"), f"memory:{key}")
+        except Exception:
+            pass
+
+    imm_candidates: list[Any] = [immutable_constraints]
+    for d in extra_dicts:
+        if isinstance(d, dict) and d.get("immutable_constraints") is not None:
+            imm_candidates.append(d["immutable_constraints"])
+
+    for raw_imm in imm_candidates:
+        if raw_imm is None:
+            continue
+        if isinstance(raw_imm, ImmutableUserConstraints):
+            imm_dict = raw_imm.model_dump()
+        elif isinstance(raw_imm, dict):
+            imm_dict = raw_imm
+        else:
+            continue
+        if imm_dict.get("clear_eave_height_m") is not None:
+            _consider(imm_dict.get("clear_eave_height_m"), "m", "immutable:clear_eave_height_m")
+        locked = imm_dict.get("custom_locked_fields") if isinstance(imm_dict.get("custom_locked_fields"), dict) else {}
+        for k in ("ceiling_clear_height_m", "clear_headroom_m", "min_clear_height_m", "clear_eave_height_m", "clear_height_m"):
+            if imm_dict.get(k) is not None:
+                _consider(imm_dict.get(k), "m", f"immutable:{k}")
+            if locked.get(k) is not None:
+                _consider(locked.get(k), "m", f"immutable:{k}")
+
+    return required_m, sources
+
+
+def evaluate_clear_headroom_constraint(
+    db: Session | None,
+    project_id: int | None,
+    *,
+    storey_height_m: float | None = None,
+    beam_depth_m: float | None = None,
+    plenum_m: float | None = None,
+    beam_soffit_z: float | None = None,
+    components: list[dict[str, Any]] | None = None,
+    studio_parameters: dict[str, Any] | None = None,
+    upstream_context: dict[str, Any] | None = None,
+    immutable_constraints: ImmutableUserConstraints | dict[str, Any] | None = None,
+    doc_metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute clear_headroom_m = storey_height_m - beam_depth_m - plenum_m and check confirmed constraints."""
+    sp = studio_parameters if isinstance(studio_parameters, dict) else {}
+    up = upstream_context if isinstance(upstream_context, dict) else {}
+    up_arch = up.get("architecture") if isinstance(up.get("architecture"), dict) else {}
+    up_str = up.get("structural") if isinstance(up.get("structural"), dict) else {}
+    up_mep = up.get("mepf") if isinstance(up.get("mepf"), dict) else {}
+    meta = doc_metadata if isinstance(doc_metadata, dict) else {}
+
+    required_m, sources = _extract_required_clear_height(
+        db,
+        project_id,
+        immutable_constraints=immutable_constraints,
+        extra_dicts=(sp, meta),
+    )
+
+    eff_storey_h = (
+        _finite_pos(storey_height_m)
+        or _finite_pos(sp.get("storey_height_m"))
+        or _finite_pos(sp.get("floor_to_floor_m"))
+        or _finite_pos(sp.get("floor_height_m"))
+        or _finite_pos(up_str.get("storey_height_m"))
+        or _finite_pos(up_str.get("floor_to_floor_m"))
+        or _finite_pos(up_arch.get("floor_to_floor_m"))
+        or _finite_pos(up_arch.get("storey_height_m"))
+        or _finite_pos(meta.get("storey_height_m"))
+        or _finite_pos(meta.get("floor_to_floor_m"))
+    )
+    eff_beam_d = (
+        _finite_pos(beam_depth_m)
+        or _finite_pos(sp.get("beam_depth_m"))
+        or _finite_pos(up_str.get("beam_depth_m"))
+        or _finite_pos(meta.get("beam_depth_m"))
+    )
+    eff_plenum = (
+        _finite_pos(plenum_m, allow_zero=True)
+        or _finite_pos(sp.get("plenum_m"), allow_zero=True)
+        or _finite_pos(sp.get("plenum_height_m"), allow_zero=True)
+        or _finite_pos(sp.get("mepf_plenum_height_m"), allow_zero=True)
+        or _finite_pos(up_mep.get("plenum_m"), allow_zero=True)
+        or _finite_pos(up_mep.get("plenum_height_m"), allow_zero=True)
+        or _finite_pos(up_mep.get("mepf_plenum_height_m"), allow_zero=True)
+        or _finite_pos(meta.get("plenum_m"), allow_zero=True)
+        or _finite_pos(meta.get("plenum_height_m"), allow_zero=True)
+    )
+    eff_soffit = (
+        _finite_pos(beam_soffit_z)
+        or _finite_pos(sp.get("beam_soffit_z"))
+        or _finite_pos(up_str.get("beam_soffit_z"))
+        or _finite_pos(meta.get("beam_soffit_z"))
+    )
+
+    if components:
+        max_beam_d: float | None = None
+        min_col_h: float | None = None
+        max_duct_h: float | None = None
+        for comp in components:
+            if not isinstance(comp, dict):
+                continue
+            cat = str(comp.get("category") or comp.get("layer_group") or "").strip().lower()
+            geom = comp.get("geometry") if isinstance(comp.get("geometry"), dict) else {}
+            size = geom.get("size") if isinstance(geom.get("size"), list) and len(geom.get("size")) >= 3 else None
+            univ_geom = ((comp.get("universal") or {}).get("geometry") or {}) if isinstance(comp.get("universal"), dict) else {}
+            cmeta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+            if "beam" in cat or "girder" in cat:
+                d_cand = _finite_pos(cmeta.get("beam_depth_m")) or (
+                    _finite_pos(size[2]) if size else None
+                ) or (
+                    (_finite_pos(univ_geom.get("height_mm")) / 1000.0) if _finite_pos(univ_geom.get("height_mm")) else None
+                )
+                if d_cand is not None:
+                    max_beam_d = d_cand if max_beam_d is None else max(max_beam_d, d_cand)
+            elif "column" in cat:
+                h_cand = _finite_pos(size[2]) if size else None
+                if h_cand is not None:
+                    min_col_h = h_cand if min_col_h is None else min(min_col_h, h_cand)
+            elif any(tok in cat for tok in ("mep", "duct", "hvac")):
+                dh_cand = _finite_pos(size[2]) if size else None
+                if dh_cand is not None:
+                    max_duct_h = dh_cand if max_duct_h is None else max(max_duct_h, dh_cand)
+        if eff_beam_d is None and max_beam_d is not None:
+            eff_beam_d = max_beam_d
+        if eff_storey_h is None and min_col_h is not None:
+            eff_storey_h = min_col_h
+        if eff_plenum is None and max_duct_h is not None:
+            eff_plenum = max_duct_h
+
+    if eff_plenum is None and (eff_beam_d is not None or eff_soffit is not None):
+        eff_plenum = 0.45
+
+    clear_headroom_m: float | None = None
+    if eff_storey_h is not None and eff_beam_d is not None and eff_plenum is not None:
+        clear_headroom_m = round(eff_storey_h - eff_beam_d - eff_plenum, 4)
+    elif eff_soffit is not None and eff_plenum is not None:
+        clear_headroom_m = round(eff_soffit - eff_plenum, 4)
+
+    violated = bool(
+        required_m is not None
+        and clear_headroom_m is not None
+        and clear_headroom_m < required_m - 1e-6
+    )
+    if not violated:
+        return {
+            "violated": False,
+            "clear_headroom_m": clear_headroom_m,
+            "required_clear_height_m": required_m,
+            "storey_height_m": eff_storey_h,
+            "beam_depth_m": eff_beam_d,
+            "plenum_m": eff_plenum,
+            "constraint_sources": sources,
+        }
+
+    assert required_m is not None and clear_headroom_m is not None
+    shortfall_mm = max(1, int(round((required_m - clear_headroom_m) * 1000.0)))
+    needed_storey_h = round(required_m + (eff_beam_d or 0.0) + (eff_plenum or 0.0), 2)
+    digest = hashlib.sha256(
+        f"{project_id}:{clear_headroom_m}:{required_m}:{eff_storey_h}:{eff_beam_d}:{eff_plenum}".encode("utf-8")
+    ).hexdigest()[:12]
+    clarification_id = f"clar-headroom-{digest}"
+    plain_summary = _plain_english_text(
+        f"Deeper structural framing leaves {clear_headroom_m:.2f} m clear ceiling height, "
+        f"which is {shortfall_mm} mm below your confirmed {required_m:.2f} m clear height requirement. "
+        "Please pick an option below so your confirmed ceiling height stays protected."
+    )
+    questions = [
+        {
+            "id": "headroom_resolution",
+            "prompt": f"How should we keep your {required_m:.2f} m clear ceiling height?",
+            "recommended": "increase_storey_height",
+            "options": [
+                {
+                    "id": "increase_storey_height",
+                    "label": f"Increase floor-to-floor height to {needed_storey_h:.2f} m (keeps {required_m:.2f} m clear height)",
+                },
+                {
+                    "id": "shallower_beam",
+                    "label": "Use a shallower wide-flange or twin-beam section to recover ceiling space",
+                },
+                {
+                    "id": "reroute_ducts",
+                    "label": "Re-route air ducts outside the deepest beam zone",
+                },
+            ],
+        }
+    ]
+    return {
+        "violated": True,
+        "clarification_id": clarification_id,
+        "clear_headroom_m": clear_headroom_m,
+        "required_clear_height_m": required_m,
+        "storey_height_m": eff_storey_h,
+        "beam_depth_m": eff_beam_d,
+        "plenum_m": eff_plenum,
+        "constraint_sources": sources,
+        "title": "Ceiling Clear Height Decision Needed",
+        "context_summary": plain_summary,
+        "questions": questions,
+        "paused": True,
+    }
 
 
 def _build_target_components_for_clash(
@@ -606,9 +1019,19 @@ class RevalidationOrchestrator:
                         if isinstance(v, (str, int, float, bool)) and not k.endswith("_summary"):
                             params[k] = v
 
+                    derived_prompt = _derive_revalidation_prompt(
+                        db,
+                        project_id,
+                        target_studio,
+                        project=project,
+                        fed_doc=fed_doc,
+                        wm_doc=wm_doc,
+                        params=params,
+                        upstream_context=merged_upstream,
+                    )
                     res = run_studio_pipeline(
                         studio_id=target_studio,
-                        prompt=_STUDIO_DEFAULT_PROMPT[target_studio],
+                        prompt=derived_prompt,
                         jurisdiction=jurisdiction,
                         site_context=site_context,
                         parameters=params,
@@ -797,6 +1220,12 @@ class RevalidationOrchestrator:
         now = _utcnow()
         run.status = "running"
         run.started_at = now
+        updating_start = _compute_updating_by_studio(
+            db,
+            project_id,
+            override_studio=target_studio,
+            override_updating=True,
+        )
         _emit_revalidation_event(
             db,
             project_id=project_id,
@@ -809,6 +1238,7 @@ class RevalidationOrchestrator:
                 "trigger_studio": trigger_studio,
                 "target_studio": target_studio,
                 "source_federated_revision_id": run.source_federated_revision_id,
+                "updatingByStudio": updating_start,
             },
         )
         db.flush()
@@ -869,9 +1299,19 @@ class RevalidationOrchestrator:
                 if (upstream_context.get("structural") or {}).get("beam_soffit_z") is not None:
                     params.pop("beam_soffit_z", None)
 
+            derived_prompt = _derive_revalidation_prompt(
+                db,
+                project_id,
+                target_studio,
+                project=project,
+                fed_doc=fed_doc,
+                wm_doc=wm_doc,
+                params=params,
+                upstream_context=upstream_context,
+            )
             result = run_studio_pipeline(
                 studio_id=target_studio,
-                prompt=_STUDIO_DEFAULT_PROMPT[target_studio],
+                prompt=derived_prompt,
                 jurisdiction=jurisdiction,
                 site_context=site_context,
                 parameters=params,
@@ -956,12 +1396,41 @@ class RevalidationOrchestrator:
                 ):
                     foundation_mismatch = True
 
+            headroom_eval = evaluate_clear_headroom_constraint(
+                db,
+                project_id,
+                storey_height_m=(
+                    _finite_pos(params.get("storey_height_m"))
+                    or _finite_pos(params.get("floor_to_floor_m"))
+                    or _finite_pos(studio_meta.get("storey_height_m"))
+                ),
+                beam_depth_m=(
+                    _finite_pos(params.get("beam_depth_m"))
+                    or _finite_pos(studio_meta.get("beam_depth_m"))
+                ),
+                plenum_m=(
+                    _finite_pos(params.get("plenum_m"), allow_zero=True)
+                    or _finite_pos(params.get("plenum_height_m"), allow_zero=True)
+                    or _finite_pos(studio_meta.get("plenum_height_m"), allow_zero=True)
+                ),
+                beam_soffit_z=_finite_pos(studio_meta.get("beam_soffit_z")),
+                components=merged_comps,
+                studio_parameters=params,
+                upstream_context=upstream_context,
+                doc_metadata=fed_doc.get("metadata") if isinstance(fed_doc.get("metadata"), dict) else None,
+            )
+            headroom_violated = bool(headroom_eval.get("violated"))
+            pending_clarification_id = (
+                str(headroom_eval["clarification_id"]) if headroom_violated else None
+            )
+
             needs_attention = bool(
                 ur_max > 1.0
                 or not verifier_passed
                 or not qa_passed
                 or len(relevant_clashes) > 0
                 or foundation_mismatch
+                or headroom_violated
             )
 
             metrics_dict = merged_metrics
@@ -983,6 +1452,9 @@ class RevalidationOrchestrator:
                     or studio_meta.get("foundation_system")
                 ),
                 "beam_soffit_z": studio_meta.get("beam_soffit_z"),
+                "clear_headroom_m": headroom_eval.get("clear_headroom_m"),
+                "pending_clarification_id": pending_clarification_id,
+                "engineering_clarification": headroom_eval if headroom_violated else None,
                 "soil_sbc_kpa": studio_meta.get("soil_sbc_kpa") or civ_sbc,
                 "cooling_load_kw": cooling_load_kw,
                 "cooling_capacity_tr": metrics_dict.get("cooling_capacity_tr"),
@@ -991,6 +1463,10 @@ class RevalidationOrchestrator:
             })
 
             if target_wm is not None:
+                prev_snap = target_wm.analysis_snapshot_json if isinstance(target_wm.analysis_snapshot_json, dict) else {}
+                for pin_key in ("review_branch_parent_revision_id", "input_fingerprint"):
+                    if pin_key in prev_snap and prev_snap[pin_key] is not None and pin_key not in snapshot:
+                        snapshot[pin_key] = prev_snap[pin_key]
                 target_wm.analysis_snapshot_json = snapshot
                 if not needs_attention and target_wm.status == "needs_pull":
                     target_wm.status = "published"
@@ -1037,10 +1513,18 @@ class RevalidationOrchestrator:
                 "cooling_load_kw": snapshot.get("cooling_load_kw"),
                 "soil_sbc_kpa": snapshot.get("soil_sbc_kpa"),
                 "proposal_count": len(proposals),
+                "clear_headroom_m": headroom_eval.get("clear_headroom_m"),
+                "pending_clarification_id": pending_clarification_id,
             })
             if proposals:
                 run.ai_proposal_json = _to_json_safe({"proposals": [p.model_dump(mode="json") for p in proposals]})
 
+            updating_done = _compute_updating_by_studio(
+                db,
+                project_id,
+                override_studio=target_studio,
+                override_updating=False,
+            )
             event_type = "revalidation.attention_required" if needs_attention else "revalidation.completed"
             _emit_revalidation_event(
                 db,
@@ -1056,8 +1540,37 @@ class RevalidationOrchestrator:
                     "status": run.status,
                     "blocking_clash_count": len(relevant_clashes),
                     "ur_max": ur_max,
+                    "updatingByStudio": updating_done,
+                    "pending_clarification_id": pending_clarification_id,
+                    "clear_headroom_m": headroom_eval.get("clear_headroom_m"),
                 },
             )
+            if headroom_violated and pending_clarification_id:
+                _emit_revalidation_event(
+                    db,
+                    project_id=project_id,
+                    event_type="engineering_clarification",
+                    actor_id=actor_id,
+                    studio_id=target_studio,
+                    revision_id=run.source_federated_revision_id,
+                    payload=_to_json_safe({
+                        "kind": "engineering_clarification",
+                        "clarificationId": pending_clarification_id,
+                        "pending_clarification_id": pending_clarification_id,
+                        "projectId": project_id,
+                        "studioId": target_studio,
+                        "triggerStudio": trigger_studio,
+                        "clear_headroom_m": headroom_eval.get("clear_headroom_m"),
+                        "required_clear_height_m": headroom_eval.get("required_clear_height_m"),
+                        "storey_height_m": headroom_eval.get("storey_height_m"),
+                        "beam_depth_m": headroom_eval.get("beam_depth_m"),
+                        "plenum_m": headroom_eval.get("plenum_m"),
+                        "title": headroom_eval.get("title"),
+                        "contextSummary": headroom_eval.get("context_summary"),
+                        "questions": headroom_eval.get("questions"),
+                        "paused": True,
+                    }),
+                )
             if proposals:
                 _emit_revalidation_event(
                     db,
@@ -1080,6 +1593,12 @@ class RevalidationOrchestrator:
             run.status = "failed"
             run.completed_at = _utcnow()
             run.summary_json = {"error": str(exc)[:500]}
+            updating_err = _compute_updating_by_studio(
+                db,
+                project_id,
+                override_studio=target_studio,
+                override_updating=False,
+            )
             _emit_revalidation_event(
                 db,
                 project_id=project_id,
@@ -1087,7 +1606,13 @@ class RevalidationOrchestrator:
                 actor_id=actor_id,
                 studio_id=target_studio,
                 revision_id=run.source_federated_revision_id,
-                payload={"run_id": run.id, "target_studio": target_studio, "status": "failed", "error": str(exc)[:200]},
+                payload={
+                    "run_id": run.id,
+                    "target_studio": target_studio,
+                    "status": "failed",
+                    "error": str(exc)[:200],
+                    "updatingByStudio": updating_err,
+                },
             )
             db.flush()
             return run

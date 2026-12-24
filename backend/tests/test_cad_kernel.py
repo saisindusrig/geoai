@@ -797,3 +797,390 @@ def test_spatial_index_from_document_and_f1_envelope_union_free() -> None:
     idx_no_rooms = SpatialIndex.from_document(doc, include_rooms=False)
     assert "rm_doc" not in idx_no_rooms.query_point(2.5, 2.0, tolerance_m=0.2)
     assert "c_doc" in idx_no_rooms.query_point(2.5, 2.0, tolerance_m=0.2)
+
+
+# ---------------------------------------------------------------------------
+# Wave 3: Split Trim, StretchEntitiesOp, Open-Cycle Room Clear, Precision OSNAP,
+# Live DXF XDATA Reconciliation, & 3-Way DXF Merge
+# ---------------------------------------------------------------------------
+
+
+def test_wave3_split_middle_trim_and_undo_retains_both_halves() -> None:
+    from app.services.cad_kernel.models import TrimEntityOp
+
+    doc = CadDocumentV1(
+        entities=[
+            Line2D(entity_id="l_target", start=(0.0, 2.0), end=(10.0, 2.0)),
+            Line2D(entity_id="cut_a", start=(3.0, 0.0), end=(3.0, 5.0)),
+            Line2D(entity_id="cut_b", start=(7.0, 0.0), end=(7.0, 5.0)),
+        ]
+    )
+    dispatcher = CadCommandDispatcher()
+    res = dispatcher.dispatch(
+        doc,
+        [
+            TrimEntityOp(
+                target_id="l_target",
+                cutting_ids=["cut_a", "cut_b"],
+                pick_point=(5.0, 2.0),
+            )
+        ],
+    )
+    remaining_lines = [
+        e for e in res.document.entities
+        if isinstance(e, Line2D) and e.entity_id not in ("cut_a", "cut_b")
+    ]
+    assert len(remaining_lines) == 2
+    segs = sorted(((min(l.start[0], l.end[0]), max(l.start[0], l.end[0])) for l in remaining_lines))
+    assert segs[0] == pytest.approx((0.0, 3.0), abs=1e-6)
+    assert segs[1] == pytest.approx((7.0, 10.0), abs=1e-6)
+
+    undone = dispatcher.apply_patch(res.document, res.inverse_patch)
+    restored = [e for e in undone.entities if e.entity_id == "l_target"]
+    assert len(restored) == 1
+    assert restored[0].start == pytest.approx((0.0, 2.0), abs=1e-6)  # type: ignore[union-attr]
+    assert restored[0].end == pytest.approx((10.0, 2.0), abs=1e-6)  # type: ignore[union-attr]
+
+
+def test_wave3_stretch_entities_op_and_open_wall_clears_rooms() -> None:
+    from app.services.cad_kernel.command_parser import parse_command_lines
+    from app.services.cad_kernel.models import DeleteEntitiesOp, StretchEntitiesOp
+    from app.services.cad_kernel.topology import evaluate_document_topology
+
+    # Verify StretchEntitiesOp in schema and command parser
+    enum_ops = CadToolOpEnvelope.model_json_schema()["properties"]["op"]["enum"]
+    assert "stretch_entities" in enum_ops
+    parsed = parse_command_lines(["S w_north 1.5,0"])
+    assert len(parsed) == 1 and parsed[0].op == "stretch_entities"
+
+    # Build a closed 4-wall room -> topology detects 1 room -> delete south wall -> rooms cleared
+    doc = CadDocumentV1(
+        walls=[
+            Wall2D(entity_id="w_s", start=(0.0, 0.0), end=(6.0, 0.0), thickness_m=0.2),
+            Wall2D(entity_id="w_e", start=(6.0, 0.0), end=(6.0, 4.0), thickness_m=0.2),
+            Wall2D(entity_id="w_n", start=(6.0, 4.0), end=(0.0, 4.0), thickness_m=0.2),
+            Wall2D(entity_id="w_w", start=(0.0, 4.0), end=(0.0, 0.0), thickness_m=0.2),
+        ]
+    )
+    evaluate_document_topology(doc)
+    assert len(doc.rooms) == 1
+
+    dispatcher = CadCommandDispatcher()
+    stretched = dispatcher.dispatch(
+        doc,
+        [
+            StretchEntitiesOp(
+                entity_ids=["w_e", "w_n"],
+                dx=2.0,
+                dy=0.0,
+                window_min=(5.5, -0.5),
+                window_max=(6.5, 4.5),
+                endpoint_mode="inside_window",
+            )
+        ],
+        refresh_topology=True,
+    )
+    w_e_after = next(w for w in stretched.document.walls if w.entity_id == "w_e")
+    w_n_after = next(w for w in stretched.document.walls if w.entity_id == "w_n")
+    assert w_e_after.start == pytest.approx((8.0, 0.0), abs=1e-6)
+    assert w_n_after.start == pytest.approx((8.0, 4.0), abs=1e-6)
+    assert w_n_after.end == pytest.approx((0.0, 4.0), abs=1e-6)
+
+    # Open the cycle -> stale rooms MUST be cleared (empty)
+    opened = dispatcher.dispatch(
+        stretched.document,
+        [DeleteEntitiesOp(entity_ids=["w_s"])],
+        refresh_topology=True,
+    )
+    assert opened.document.rooms == []
+
+
+def test_wave3_osnap_precision_arc_spline_and_401_cache() -> None:
+    from app.services.cad_kernel.models import Arc2D, BSpline2D
+
+    # Exact 1.037 m endpoint + arc/spline intersection
+    ents = [
+        Line2D(entity_id="l_prec", start=(0.0, 0.0), end=(1.037, 2.0)),
+        Arc2D(entity_id="arc_1", center=(1.037, 2.0), radius_m=1.0, start_deg=0.0, end_deg=180.0),
+        BSpline2D(entity_id="spl_1", control_points=[(0.0, 1.0), (1.037, 3.0), (2.0, 1.0)], degree=2),
+    ]
+    hit = solve_osnap((1.038, 2.001), ents, tolerance_m=0.25)
+    assert hit is not None
+    assert hit.mode == "endpoint"
+    assert hit.point == pytest.approx((1.037, 2.0), abs=1e-6)
+
+    # Populate >400 entities (401) to exercise cached OsnapSpatialIndex path
+    bulk = [
+        Line2D(entity_id=f"b_{i}", start=(float(i) * 2.0, 0.0), end=(float(i) * 2.0 + 1.037, 1.0))
+        for i in range(401)
+    ]
+    hit1 = solve_osnap((20.0 + 1.037, 1.0), bulk, tolerance_m=0.3, doc_hash="test_401")
+    hit2 = solve_osnap((20.0 + 1.037, 1.0), bulk, tolerance_m=0.3, doc_hash="test_401")
+    assert hit1 is not None and hit2 is not None
+    assert hit1.point == pytest.approx((21.037, 1.0), abs=1e-6)
+    assert hit2.point == pytest.approx(hit1.point, abs=1e-9)
+
+
+def test_wave3_dxf_live_coord_reconciliation_crlf_cp1252_and_assoc_dims() -> None:
+    import io
+    import ezdxf
+    from app.services.cad_kernel.models import Dimension2D
+
+    doc = CadDocumentV1(
+        walls=[Wall2D(entity_id="w1", start=(0.0, 1.0), end=(5.0, 1.0), thickness_m=0.2)],
+        entities=[
+            Line2D(entity_id="ln1", start=(0.0, 1.0), end=(5.0, 1.0)),
+            Dimension2D(
+                entity_id="dim1",
+                p1=(0.0, 1.0),
+                p2=(5.0, 1.0),
+                offset_m=0.8,
+                associated_entity_ids=["ln1"],
+            ),
+        ],
+    )
+    dxf_bytes = export_to_dxf(doc, as_bytes=True)
+    # Simulate external editor moving ln1 y=1 -> y=3 in DXF geometry (without updating STRUVO_CAD2D XDATA),
+    # converting line endings to CRLF and encoding in cp1252
+    ez = ezdxf.read(io.StringIO(dxf_bytes.decode("utf-8")))
+    for ent in ez.modelspace():
+        if ent.dxftype() == "LINE" and abs(float(ent.dxf.start.y) - 1.0) < 1e-3:
+            # Check XDATA tag for ln1
+            if ent.has_xdata("STRUVO_CAD2D"):
+                raw = "".join(t.value for t in ent.get_xdata("STRUVO_CAD2D") if t.code == 1000)
+                if '"ln1"' in raw:
+                    ent.dxf.start = (0.0, 3.0, 0.0)
+                    ent.dxf.end = (5.0, 3.0, 0.0)
+    buf = io.StringIO()
+    ez.write(buf)
+    crlf_cp1252 = buf.getvalue().replace("\r\n", "\n").replace("\n", "\r\n").encode("cp1252", errors="replace")
+
+    restored = import_from_dxf(crlf_cp1252)
+    ln1_after = next(e for e in restored.entities if e.entity_id == "ln1")
+    dim1_after = next(e for e in restored.entities if e.entity_id == "dim1")
+    assert isinstance(ln1_after, Line2D)
+    assert ln1_after.start == pytest.approx((0.0, 3.0), abs=1e-4)
+    assert ln1_after.end == pytest.approx((5.0, 3.0), abs=1e-4)
+    assert isinstance(dim1_after, Dimension2D)
+    assert "ln1" in dim1_after.associated_entity_ids
+
+
+def test_wave3_three_way_dxf_merge_rules_and_strict_contracts() -> None:
+    from app.services.cad_kernel.dxf_3way_merge import REFERENCE_IMPORT_LAYER, merge_dxf_three_way
+    from app.services.cad_kernel.models import BlockInsert, Opening2D
+
+    base = CadDocumentV1(
+        walls=[
+            Wall2D(entity_id="w_shared", start=(0.0, 0.0), end=(8.0, 0.0), thickness_m=0.23),
+            Wall2D(entity_id="w_win", start=(0.0, 0.0), end=(0.0, 6.0), thickness_m=0.23),
+        ],
+        openings=[
+            Opening2D(entity_id="win_1", host_wall_id="w_win", opening_kind="window", offset_m=2.0, width_m=1.2),
+        ],
+        entities=[
+            BlockInsert(entity_id="stair_core", layer="A-STAIR", block_name="STAIR_CORE", insert=(2.0, 2.0)),
+            Line2D(entity_id="uncertain_ln", layer="0", start=(1.0, 1.0), end=(3.0, 1.0)),
+        ],
+    )
+    # Mine moved window on w_win (2.0 -> 3.0), kept stair, and modified w_shared
+    mine = CadDocumentV1(
+        walls=[
+            Wall2D(entity_id="w_shared", start=(0.0, 0.0), end=(9.0, 0.0), thickness_m=0.23),
+            Wall2D(entity_id="w_win", start=(0.0, 0.0), end=(0.0, 6.0), thickness_m=0.23),
+        ],
+        openings=[
+            Opening2D(entity_id="win_1", host_wall_id="w_win", opening_kind="window", offset_m=3.0, width_m=1.2),
+        ],
+        entities=[
+            BlockInsert(entity_id="stair_core", layer="A-STAIR", block_name="STAIR_CORE", insert=(2.0, 2.0)),
+            Line2D(entity_id="uncertain_ln", layer="0", start=(1.0, 1.0), end=(3.0, 1.0)),
+        ],
+    )
+    # AI: concurrently edited w_shared, added w_ai_new, omitted stair_core, kept win_1 at base,
+    # edited uncertain_ln, and added ambiguous reference linework
+    ai = CadDocumentV1(
+        walls=[
+            Wall2D(entity_id="w_shared", start=(0.0, 0.0), end=(10.5, 0.0), thickness_m=0.23),
+            Wall2D(entity_id="w_win", start=(0.0, 0.0), end=(0.0, 6.0), thickness_m=0.23),
+            Wall2D(entity_id="w_ai_new", start=(8.0, 0.0), end=(8.0, 6.0), thickness_m=0.20),
+        ],
+        openings=[
+            Opening2D(entity_id="win_1", host_wall_id="w_win", opening_kind="window", offset_m=2.0, width_m=1.2),
+        ],
+        entities=[
+            Line2D(entity_id="uncertain_ln", layer="0", start=(1.0, 1.5), end=(3.5, 1.5)),
+            Line2D(entity_id="ambig_sketch_1", layer="0", start=(4.0, 4.0), end=(5.0, 5.0)),
+        ],
+    )
+
+    res = merge_dxf_three_way(
+        base,
+        mine,
+        ai,
+        draft_id="drft_wave3_test",
+        uncertain_entity_ids={"uncertain_ln"},
+        reference_only_entity_ids={"ambig_sketch_1"},
+    )
+    merged: CadDocumentV1 = res["merged_doc"]
+    summary = res["staged_2d_summary"]
+
+    # 1. Unrelated moved window preserved (3.0) AND AI new wall auto-merged
+    win_merged = next(o for o in merged.openings if o.entity_id == "win_1")
+    assert win_merged.offset_m == pytest.approx(3.0, abs=1e-6)
+    assert any(w.entity_id == "w_ai_new" for w in merged.walls)
+
+    # 2. Omitted stair preserved
+    assert "stair_core" in summary["preserved_omitted_ids"]
+    assert any(e.entity_id == "stair_core" for e in merged.entities)
+
+    # 3. Uncertain item kept dual
+    assert "uncertain_ln" in summary["uncertain_dual_kept_ids"]
+    assert any(e.entity_id == "uncertain_ln" for e in merged.entities)
+    assert any(e.entity_id == "uncertain_ln__ai_uncertain" for e in merged.entities)
+
+    # 4. Ambiguous linework isolated onto A-REF-IMPORT
+    assert "ambig_sketch_1" in summary["reference_only_ids"]
+    ambig_ent = next(e for e in merged.entities if e.entity_id == "ambig_sketch_1")
+    assert ambig_ent.layer == REFERENCE_IMPORT_LAYER
+
+    # 5. Concurrent edit on w_shared emits strict DraftConflictContract + visual diff metadata
+    assert len(res["conflicts"]) == 1
+    cnf = res["conflicts"][0]
+    assert cnf.entity_or_component_id == "w_shared"
+    assert tuple(cnf.resolution_options) == ("keep_mine", "use_ai", "keep_both", "manual_merge")
+    detail = summary["conflict_details_by_id"][cnf.conflict_id]
+    assert detail["element_kind"] == "wall"
+    assert len(detail["bbox_world"]) == 4
+    assert summary["overlay_diff"]["both_modified"]
+    assert set(res["conflict_resolutions"][cnf.conflict_id].keys()) == {"keep_mine", "use_ai", "keep_both", "manual_merge"}
+
+
+def test_wave3_three_way_merge_preserves_hosted_openings_on_wall_updates() -> None:
+    from app.services.cad_kernel.dxf_3way_merge import merge_dxf_three_way
+    from app.services.cad_kernel.models import Opening2D
+    from app.services.cad_kernel.topology import evaluate_document_topology
+
+    base = CadDocumentV1(
+        walls=[
+            Wall2D(entity_id="wall_s1", start=(0.0, 0.0), end=(6.0, 0.0), thickness_m=0.23, height_m=3.2),
+            Wall2D(entity_id="wall_e1", start=(6.0, 0.0), end=(6.0, 4.0), thickness_m=0.23, height_m=3.2),
+            Wall2D(entity_id="wall_n1", start=(6.0, 4.0), end=(0.0, 4.0), thickness_m=0.23, height_m=3.2),
+            Wall2D(entity_id="wall_w1", start=(0.0, 4.0), end=(0.0, 0.0), thickness_m=0.23, height_m=3.2),
+        ],
+        openings=[
+            Opening2D(entity_id="door_d01_b", host_wall_id="wall_e1", opening_kind="door", offset_m=0.0, width_m=0.9, height_m=2.1, tag="D01"),
+            Opening2D(entity_id="door_d02_a", host_wall_id="wall_w1", opening_kind="door", offset_m=0.0, width_m=1.0, height_m=2.1, tag="D02"),
+        ],
+    )
+    dispatcher = CadCommandDispatcher()
+    # Mine stretches north wall y: 4.0 -> 4.5 (modifies wall_e1, wall_n1, wall_w1)
+    mine = dispatcher.dispatch(
+        base,
+        [{
+            "op": "stretch_entities",
+            "entity_ids": ["wall_e1", "wall_n1", "wall_w1"],
+            "dx": 0.0,
+            "dy": 0.5,
+            "window_min": [-0.5, 3.8],
+            "window_max": [6.5, 4.2],
+            "endpoint_mode": "inside_window",
+        }],
+        refresh_topology=True,
+    ).document
+    # AI stretches north wall y: 4.0 -> 4.2 AND also moves wall_s1 thickness (auto-merge) while keeping doors
+    ai = dispatcher.dispatch(
+        base,
+        [{
+            "op": "stretch_entities",
+            "entity_ids": ["wall_e1", "wall_n1", "wall_w1"],
+            "dx": 0.0,
+            "dy": 0.2,
+            "window_min": [-0.5, 3.8],
+            "window_max": [6.5, 4.2],
+            "endpoint_mode": "inside_window",
+        }],
+        refresh_topology=True,
+    ).document
+    ai.walls[0].height_m = 3.4  # AI-only edit on wall_s1 (auto-merged)
+
+    res = merge_dxf_three_way(base, mine, ai, draft_id="drft_wall_openings")
+    rebuilt_use_ai = list(res["auto_merged_ops"])
+    for c in res["conflicts"]:
+        rebuilt_use_ai.extend(res["conflict_resolutions"][c.conflict_id]["use_ai"])
+
+    applied_ai = dispatcher.dispatch(mine, rebuilt_use_ai, refresh_topology=True).document
+    assert {o.entity_id for o in applied_ai.openings} == {"door_d01_b", "door_d02_a"}
+    evaluate_document_topology(ai)
+    assert sum(r.area_m2 for r in applied_ai.rooms) == pytest.approx(sum(r.area_m2 for r in ai.rooms), abs=1e-4)
+
+    # Also check manual_merge preserves hosted openings
+    rebuilt_manual = list(res["auto_merged_ops"])
+    for c in res["conflicts"]:
+        rebuilt_manual.extend(res["conflict_resolutions"][c.conflict_id]["manual_merge"])
+    applied_manual = dispatcher.dispatch(mine, rebuilt_manual, refresh_topology=True).document
+    assert {o.entity_id for o in applied_manual.openings} == {"door_d01_b", "door_d02_a"}
+
+    # Verify staged_2d_summary emits numeric counts + *_ids lists
+    s2d = res["staged_2d_summary"]
+    assert isinstance(s2d["added"], int)
+    assert isinstance(s2d["modified"], int)
+    assert isinstance(s2d["removed"], int)
+    assert s2d["modified"] == 1
+    assert s2d["modified_ids"] == ["wall_s1"]
+    assert s2d["added_ids"] == []
+    assert s2d["removed_ids"] == []
+
+
+def test_wave3_dag_topology_reports_ada_egress_failures_and_preserves_adjacent_same_name_rooms() -> None:
+    from app.services.cad_kernel.models import Opening2D
+    from app.services.governance.dependency_graph import propagate_draft_mutation
+
+    # Two distinct adjacent 6x4 m rooms on storey 0 with identical name "Room" + failing ADA door (0.60m) + missing exit
+    doc = CadDocumentV1(
+        walls=[
+            Wall2D(entity_id="w_s1", start=(0.0, 0.0), end=(6.0, 0.0), thickness_m=0.2, is_exterior=True),
+            Wall2D(entity_id="w_s2", start=(6.0, 0.0), end=(12.0, 0.0), thickness_m=0.2, is_exterior=True),
+            Wall2D(entity_id="w_e", start=(12.0, 0.0), end=(12.0, 4.0), thickness_m=0.2, is_exterior=True),
+            Wall2D(entity_id="w_n2", start=(12.0, 4.0), end=(6.0, 4.0), thickness_m=0.2, is_exterior=True),
+            Wall2D(entity_id="w_n1", start=(6.0, 4.0), end=(0.0, 4.0), thickness_m=0.2, is_exterior=True),
+            Wall2D(entity_id="w_w", start=(0.0, 4.0), end=(0.0, 0.0), thickness_m=0.2, is_exterior=True),
+            Wall2D(entity_id="w_mid", start=(6.0, 0.0), end=(6.0, 4.0), thickness_m=0.2, is_exterior=False),
+        ],
+        openings=[
+            # Narrow 0.60 m interior door (fails ADA >= 0.85 m) and zero exterior exits (fails egress)
+            Opening2D(entity_id="d_narrow", host_wall_id="w_mid", opening_kind="door", offset_m=0.0, width_m=0.60, height_m=2.1),
+        ],
+        rooms=[
+            RoomZone2D(
+                entity_id="rm_left",
+                room_id="rm_left",
+                name="Room",
+                storey_index=0,
+                polygon_xy=[(0.1, 0.1), (5.9, 0.1), (5.9, 3.9), (0.1, 3.9)],
+                area_m2=22.04,
+                perimeter_m=19.2,
+            ),
+            RoomZone2D(
+                entity_id="rm_right",
+                room_id="rm_right",
+                name="Room",
+                storey_index=0,
+                polygon_xy=[(6.1, 0.1), (11.9, 0.1), (11.9, 3.9), (6.1, 3.9)],
+                area_m2=22.04,
+                perimeter_m=19.2,
+            ),
+        ],
+    )
+
+    res = propagate_draft_mutation("drft_topo_check", expected_draft_version=1, state={"cad_doc": doc})
+    topo_rep = res["recalculation_summary"]["topology_report"]
+    # Two distinct adjacent same-name rooms are NOT collapsed!
+    assert topo_rep["room_count"] == 2
+    assert topo_rep["total_room_area_m2"] > 40.0
+    assert topo_rep["ada_passed"] is False
+    assert topo_rep["egress_passed"] is False
+    assert len(topo_rep["ada_issues"]) >= 1
+    assert len(topo_rep["egress_issues"]) >= 1
+
+    topo_chk = next(c for c in res["check_records"] if c["check_id"] == "chk_arch_room_topology")
+    assert topo_chk["status"] == "FAILED"

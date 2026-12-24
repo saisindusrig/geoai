@@ -75,16 +75,30 @@ def simplify_geometry_spec(spec: dict, *, max_piers: int = 4) -> dict:
     return {**spec, "objects": objects}
 
 
+import math
+
 def approximate_boq_from_inputs(boq_inputs: list[dict]) -> dict:
     """Lightweight BOQ summary without DB rate lookups."""
     line_items = []
     total = 0.0
-    for row in boq_inputs:
+    unpriced_codes: list[str] = []
+    for idx, row in enumerate(boq_inputs):
         qty = float(row.get("quantity") or 0)
-        rate = float(row.get("rate") or 1.0)
+        raw_rate = row.get("rate")
+        if (
+            raw_rate is None
+            or isinstance(raw_rate, bool)
+            or not isinstance(raw_rate, (int, float))
+            or not math.isfinite(float(raw_rate))
+        ):
+            unpriced_codes.append(str(row.get("item_code") or row.get("item_name") or f"item_{idx}"))
+            line_items.append({**row, "rate": None, "amount": None, "pricing_status": "unknown", "currency": "INR"})
+            continue
+        rate = float(raw_rate)
         amount = round(qty * rate, 2)
         total += amount
-        line_items.append({**row, "rate": rate, "amount": amount, "currency": "INR"})
+        line_items.append({**row, "rate": rate, "amount": amount, "pricing_status": "priced", "currency": "INR"})
+    unpriced_count = len(unpriced_codes)
     return {
         "line_items": line_items,
         "cost_summary": {
@@ -96,5 +110,8 @@ def approximate_boq_from_inputs(boq_inputs: list[dict]) -> dict:
             "total_medium": round(total * 1.08, 2),
             "total_high": round(total * 1.18, 2),
             "currency": "INR",
+            "unpriced_item_count": unpriced_count,
+            "unpriced_item_codes": unpriced_codes,
+            "total_status": "PARTIAL_EXCLUSIONS" if unpriced_count > 0 else "COMPLETE",
         },
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Cpu,
@@ -79,6 +79,51 @@ export default function StudioAdvancedDrawer({
   const [tab, setTab] = useState<AdvancedTabId>("solver");
   const [registryQuery, setRegistryQuery] = useState("");
   const [registrySource, setRegistrySource] = useState("");
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!advancedDrawerOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusTimer = window.setTimeout(() => {
+      drawerRef.current
+        ?.querySelector<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )
+        ?.focus();
+    }, 0);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setAdvancedDrawerOpen(false);
+        return;
+      }
+      if (e.key === "Tab" && drawerRef.current) {
+        const focusables = drawerRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown);
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
+    };
+  }, [advancedDrawerOpen, setAdvancedDrawerOpen]);
 
   const studioDef = STUDIO_REGISTRY[activeStudio];
 
@@ -131,11 +176,12 @@ export default function StudioAdvancedDrawer({
 
   return (
     <div
+      ref={drawerRef}
       role="dialog"
       aria-modal="true"
       aria-label="Advanced Engineering & Solver Drawer"
       data-testid="studio-advanced-drawer"
-      className="fixed inset-y-0 right-0 z-[190] flex w-full max-w-[680px] flex-col border-l border-[#E2E8F0] bg-white text-xs text-[#0F172A] shadow-2xl dark:bg-[#25272B] dark:border-[#383C44] dark:text-[#F1F2F4]"
+      className="fixed inset-y-0 right-0 z-[190] flex w-full max-w-[680px] flex-col border-l border-border bg-card text-xs text-foreground shadow-2xl"
     >
       {/* Header */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 dark:border-[#383C44] dark:bg-[#18191C]">

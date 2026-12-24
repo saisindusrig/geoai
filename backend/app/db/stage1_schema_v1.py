@@ -107,7 +107,7 @@ def register(metadata):
           ref("supersedes_id", "project_memory_versions", True), immutable=True, unique=(("item_id", "version"),))
     table("project_memory_states", ref("memory_version_id", "project_memory_versions"), col("status", sa.String(24)),
           sa.Column("actor_id", sa.Integer, sa.ForeignKey("users.id")),
-          unique=(("memory_version_id",),), checks=("status IN ('PROPOSED','ACCEPTED','REJECTED','SUPERSEDED')",))
+          unique=(("memory_version_id",),), checks=("status IN ('PROPOSED','ACCEPTED','REJECTED','SUPERSEDED','RETRACTED')",))
     table("design_proposals", col("name", sa.String(255)))
     table("design_proposal_versions", ref("proposal_id", "design_proposals"), version(),
           ref("site_profile_version_id", "site_profile_versions"), ref("dependency_manifest_id", "dependency_manifests"),

@@ -46,8 +46,14 @@ def test_steel_warehouse_briefs_resolve_to_steel_peb_shed_without_ambiguity(brie
 
 
 def test_reference_and_dimension_failures_are_explicit():
-    with pytest.raises(UnsupportedStructureTypeError):
-        UnifiedStructureRouter().resolve_intent(StructureGenerationIntent(master_registry_id="STRUC-14-004"))
+    resolved_nuc, cap_nuc = UnifiedStructureRouter().resolve_intent(
+        StructureGenerationIntent(master_registry_id="STRUC-14-004")
+    )
+    assert resolved_nuc.master_registry_id == "STRUC-14-004"
+    assert cap_nuc.capability_id == "nuclear_power_plant"
+    for blocked in ("COMP-C01-001", "COMP-C08-004", "ASSET-lamp_post", "STRUC-99-999"):
+        with pytest.raises(UnsupportedStructureTypeError):
+            UnifiedStructureRouter().resolve_intent(StructureGenerationIntent(master_registry_id=blocked))
     with pytest.raises(ValidationError):
         DimensionSpecification(values={"width_m": "12.0"})
     with pytest.raises(DimensionOutOfEnvelopeError) as error:
@@ -154,10 +160,9 @@ def test_all_master_structures_and_aliases_resolve_cleanly():
             with pytest.raises(UnsupportedStructureTypeError):
                 router.resolve_intent(StructureGenerationIntent(master_registry_id=rid))
     assert alias_count == 20
-    assert gen_count == 453
+    assert gen_count == 476
     assert comp_only_count == 0
-    assert len(gated_ids) == 23
-    assert {"STRUC-14-004", "STRUC-17-003", "STRUC-17-015", "STRUC-10-016", "STRUC-05-014"}.issubset(set(gated_ids))
+    assert len(gated_ids) == 0
     assert gen_count + comp_only_count + len(gated_ids) == 476
     for c08_id in ("COMP-C08-001", "COMP-C08-002", "COMP-C08-003", "COMP-C08-004", "COMP-C08-005", "COMP-C08-006"):
         assert REGISTRY_GENERATION_CONTRACTS[c08_id].disposition == "composition_only"
@@ -266,4 +271,58 @@ def test_legacy_api_and_site_tools_route_through_unified_router(generation_store
         assert gen_out["kind"] == "design_generation"
         assert gen_out.get("generationRequestHash")
         assert db.get(Project, bridge_id).project_type == "bridge"
-        assert db.get(StructureGeneration, gen_out["scenarioId"]) is not None
+        from app.db.models import AssistantDraftSession
+
+        assert gen_out.get("draftId") is not None
+        assert db.get(AssistantDraftSession, gen_out["draftId"]) is not None
+
+
+def test_capability_admission_and_timber_glulam_routing():
+    router = UnifiedStructureRouter()
+    resolved, capability = router.resolve_intent(
+        StructureGenerationIntent(brief="mass timber glulam office building"),
+        "building",
+    )
+    assert capability.capability_id == "glulam_clt_hall"
+    assert resolved.structure_form == "glulam_clt_hall"
+
+    # Disambiguation: underground research lab / particle accelerator tunnel -> STRUC-09-023 vs synchrotron -> STRUC-17-015
+    res_tunnel, cap_tunnel = router.resolve_intent(
+        StructureGenerationIntent(brief="particle accelerator tunnel")
+    )
+    assert res_tunnel.master_registry_id == "STRUC-09-023"
+    assert cap_tunnel.capability_id == "underground_research_lab"
+
+    res_lab, _ = router.resolve_intent(StructureGenerationIntent(brief="underground research lab"))
+    assert res_lab.master_registry_id == "STRUC-09-023"
+
+    res_syn, cap_syn = router.resolve_intent(StructureGenerationIntent(brief="synchrotron facility"))
+    assert res_syn.master_registry_id == "STRUC-17-015"
+    assert cap_syn.capability_id == "particle_accelerator_synchrotron"
+
+    # Ampersand normalization in _words(): "Offshore oil & gas platform" -> STRUC-13-032
+    for offshore_brief in ("Offshore oil & gas platform", "Design an Offshore oil & gas platform"):
+        res_off, cap_off = router.resolve_intent(StructureGenerationIntent(brief=offshore_brief))
+        assert res_off.master_registry_id == "STRUC-13-032"
+        assert cap_off.capability_id == "offshore_oil_gas_platform"
+
+    # Invalid blueprint topology & non-generatable entries fail closed
+    with pytest.raises(UnsupportedStructureTypeError):
+        router.resolve_intent(
+            StructureGenerationIntent(
+                capability_id="compiler.universal_blueprint",
+                brief="Invalid single-node shell",
+                design_spec={
+                    "blueprint": {
+                        "title": "Invalid Single-Node Topology",
+                        "concept_summary": "No members",
+                        "nodes": [{"id": "n1", "xyz_m": [0, 0, 0], "restraint": "fixed"}],
+                        "members": [],
+                    }
+                },
+            )
+        )
+    with pytest.raises(UnsupportedStructureTypeError):
+        router.resolve_intent(StructureGenerationIntent(master_registry_id="COMP-C01-001"))
+    with pytest.raises(UnsupportedStructureTypeError):
+        router.resolve_intent(StructureGenerationIntent(master_registry_id="ASSET-lamp_post"))

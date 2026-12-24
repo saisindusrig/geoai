@@ -495,35 +495,51 @@ def _assert_valid_dstv_nc1_text(nc1_text: str, expected_piece_mark: str | None =
 
 
 def _build_dstv_ready_steel_doc(*, ur_max: float = 0.846, include_gate1: bool = True, gate1_locked: bool = False) -> dict[str, Any]:
-    col = _component_from_catalog_variant("ISMB-350", component_id="col-c1", position_m=(0.0, 0.0, 3.0))
-    col["category"] = "columns"
-    col["layer"] = "columns"
-    col["name"] = "Column C-1"
-
-    beam = _component_from_catalog_variant("ISMB-350", component_id="beam-b1", position_m=(3.0, 0.0, 6.0))
-    beam["category"] = "beams"
-    beam["layer"] = "beams"
-    beam["name"] = "Rafter B-1"
-
-    plate = _component_from_catalog_variant("BP-650X450X40-4M24", component_id="bp-1", position_m=(0.0, 0.0, 0.0))
+    plate = _component_from_catalog_variant("BP-650X450X40-4M24", component_id="bp-1", position_m=(0.0, 0.0, 0.02))
     plate["category"] = "base_plates"
     plate["layer"] = "base_plates"
     plate["name"] = "Base Plate BP-1"
+    plate["geometry"] = {"kind": "box", "size": [0.45, 0.65, 0.04]}
+    plate["catalog_id"] = plate["universal"]["identity"]["catalog_id"]
+    plate["identity"] = dict(plate["universal"]["identity"])
+
+    col = _component_from_catalog_variant("ISMB-350", component_id="col-c1", position_m=(0.0, 0.0, 3.04))
+    col["category"] = "columns"
+    col["layer"] = "columns"
+    col["name"] = "Column C-1"
+    col["geometry"] = {"kind": "box", "size": [0.35, 0.14, 6.0]}
+    col["catalog_id"] = col["universal"]["identity"]["catalog_id"]
+    col["identity"] = dict(col["universal"]["identity"])
+
+    beam = _component_from_catalog_variant("ISMB-350", component_id="beam-b1", position_m=(3.0, 0.0, 6.215))
+    beam["category"] = "beams"
+    beam["layer"] = "beams"
+    beam["name"] = "Rafter B-1"
+    beam["geometry"] = {"kind": "box", "size": [6.0, 0.14, 0.35]}
+    beam["catalog_id"] = beam["universal"]["identity"]["catalog_id"]
+    beam["identity"] = dict(beam["universal"]["identity"])
 
     for comp, mark, cope_r, has_cutout in (
         (col, "C-1", 15.0, False),
         (beam, "B-1", 15.0, True),
         (plate, "BP-1", 0.0, True),
     ):
+        length_mm = 6000.0 if mark != "BP-1" else 650.0
+        width_mm = 140.0 if mark != "BP-1" else 450.0
+        depth_mm = 350.0 if mark != "BP-1" else 40.0
+        net_vol_mm3 = (6671.0 * length_mm) if mark != "BP-1" else (length_mm * width_mm * depth_mm)
+        mass_kg = round(net_vol_mm3 * 7.85e-6, 4)
         meta: dict[str, Any] = {
             "piece_mark": mark,
             "steel_grade": "E250BR",
             "section_label": "ISMB 350" if mark != "BP-1" else "PL 650x450x40",
-            "length_mm": 6000.0 if mark != "BP-1" else 650.0,
-            "width_mm": 140.0 if mark != "BP-1" else 450.0,
-            "depth_mm": 350.0 if mark != "BP-1" else 40.0,
+            "length_mm": length_mm,
+            "width_mm": width_mm,
+            "depth_mm": depth_mm,
             "web_thickness_mm": 8.1,
             "flange_thickness_mm": 14.2,
+            "net_volume_mm3": net_vol_mm3,
+            "mass_kg": mass_kg,
             "copes": (
                 [{"end": "right", "flange": "top", "length_mm": 120.0, "depth_mm": 40.0, "radius_mm": cope_r}]
                 if cope_r > 0
@@ -540,15 +556,15 @@ def _build_dstv_ready_steel_doc(*, ur_max: float = 0.846, include_gate1: bool = 
             ),
         }
         if include_gate1:
-            meta.update(
-                {
-                    "governing_limit_state": "IS800_CL_8_2_2_LTB",
-                    "demand": [320.0, 114.0, 171.0, 0.0],
-                    "resistance": [1131.0, 372.03, 202.18, 50.0],
-                    "UR_max": ur_max,
-                    "gate1_locked": gate1_locked,
-                }
-            )
+            g1 = {
+                "governing_limit_state": "IS800_CL_8_2_2_LTB",
+                "demand": [320.0, 114.0, 171.0, 0.0],
+                "resistance": [1131.0, 372.03, 202.18, 50.0],
+                "UR_max": ur_max,
+                "gate1_locked": gate1_locked,
+            }
+            meta.update(g1)
+            meta["math_to_bim"] = dict(g1)
         comp["metadata"] = meta
 
     return {

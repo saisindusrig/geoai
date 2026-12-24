@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Literal
 import xml.etree.ElementTree as ET
 
 import ifcopenshell
@@ -14,6 +14,21 @@ IDS_NS = "http://standards.buildingsmart.org/IDS"
 XS_NS = "http://www.w3.org/2001/XMLSchema"
 
 DEFAULT_IDS_PATH = Path(__file__).resolve().parents[2] / "core" / "ids" / "struvocivil_preliminary_v1.ids"
+VERIFIED_V2_IDS_PATH = Path(__file__).resolve().parents[2] / "core" / "ids" / "struvocivil_verified_v2.ids"
+
+RulesetLiteral = Literal["preliminary_v1", "verified_v2"]
+
+
+def resolve_ids_path(
+    ids_path: str | Path | None = None,
+    *,
+    ruleset: RulesetLiteral = "preliminary_v1",
+) -> Path:
+    if ids_path is not None:
+        return Path(ids_path)
+    if ruleset == "verified_v2":
+        return VERIFIED_V2_IDS_PATH
+    return DEFAULT_IDS_PATH
 
 
 def _local_tag(tag: str) -> str:
@@ -190,9 +205,13 @@ def _parse_facet(node: ET.Element) -> dict[str, Any]:
     return facet
 
 
-def audit_ids_template(ids_path: str | Path | None = None) -> dict[str, Any]:
+def audit_ids_template(
+    ids_path: str | Path | None = None,
+    *,
+    ruleset: RulesetLiteral = "preliminary_v1",
+) -> dict[str, Any]:
     """Audit an IDS 1.0 XML file against StruvoCivil's 5 IDS authoring invariants."""
-    path = Path(ids_path) if ids_path else DEFAULT_IDS_PATH
+    path = resolve_ids_path(ids_path, ruleset=ruleset)
     tree = ET.parse(path)
     root = tree.getroot()
     prohibited_count = 0
@@ -373,9 +392,11 @@ def _entity_matches_facet(
 def validate_ifc_against_ids(
     ifc_path_or_bytes: str | bytes | Path,
     ids_path: str | Path | None = None,
+    *,
+    ruleset: RulesetLiteral = "preliminary_v1",
 ) -> dict[str, Any]:
     """Validate an IFC4 / IFC4X3 STEP model against a buildingSMART IDS 1.0 XML specification."""
-    eff_ids_path = Path(ids_path) if ids_path else DEFAULT_IDS_PATH
+    eff_ids_path = resolve_ids_path(ids_path, ruleset=ruleset)
     if not eff_ids_path.exists():
         raise FileNotFoundError(f"IDS specification file not found: {eff_ids_path}")
 

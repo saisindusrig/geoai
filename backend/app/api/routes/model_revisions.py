@@ -19,6 +19,8 @@ from app.services.design.editable_model import (
     build_ai_edit_preview,
     calculate_revision_impact,
     document_to_geometry_spec,
+    offload_zone_blobs,
+    rehydrate_zone_blobs,
     validate_document,
 )
 from app.services.exports.gltf_export import generate_glb
@@ -60,7 +62,7 @@ def _latest(db: Session, scenario_id: int) -> ModelRevision | None:
     )
 
 
-def revision_out(revision: ModelRevision, *, include_document: bool = True) -> dict[str, Any]:
+def revision_out(revision: ModelRevision, *, include_document: bool = True, db: Session | None = None) -> dict[str, Any]:
     result = {
         "id": revision.id,
         "project_id": revision.project_id,
@@ -73,6 +75,8 @@ def revision_out(revision: ModelRevision, *, include_document: bool = True) -> d
     }
     if include_document:
         doc = revision.document_json
+        if isinstance(doc, dict) and db is not None and doc.get("zone_blobs"):
+            doc = rehydrate_zone_blobs(db, revision.project_id, revision.id, doc)
         if isinstance(doc, dict) and (doc.get("project_id") is None or doc.get("scenario_id") is None or doc.get("schema_version") is None):
             doc = dict(doc)
             if doc.get("schema_version") is None:
@@ -117,7 +121,7 @@ def latest_revision(
     revision = _latest(db, scenario_id)
     if revision is None:
         raise HTTPException(404, "No editable model revision exists for this scenario")
-    return revision_out(revision)
+    return revision_out(revision, db=db)
 
 
 @router.post("")
@@ -176,6 +180,8 @@ def persist_revision(
             if publication is not None:raise HTTPException(503,'Outer publication coordinator cannot be used with implicit commit')
             from app.api.routes.files import private_store as make_store
             private_store=make_store()
+    if isinstance(payload.document, dict) and payload.document.get("zone_blobs") and latest is not None:
+        payload.document = rehydrate_zone_blobs(db, project_id, latest.id, payload.document)
     verified_specialist = None
     if payload.specialist_preview is not None:
         from app.services.assistant.draft_preview import verify_candidate_save
@@ -201,6 +207,43 @@ def persist_revision(
         payload.source == "manual_edit"
         and bool((payload.document.get("generator_parameters") or {}).get("platform_attachments"))
     )
+    has_supervised_primitive = (
+        payload.source in ("manual_edit", "ai_edit")
+        and any(
+            isinstance(c, dict)
+            and isinstance(c.get("metadata"), dict)
+            and c["metadata"].get("source") == "assistant_supervised_primitive"
+            and c["metadata"].get("engineering") == "UNVERIFIED_GEOMETRY_ONLY"
+            and (c.get("quantity") or {}).get("included") is False
+            for c in payload.document.get("components", [])
+        )
+    )
+    exempt_legacy_component_ids: set[str] = set()
+    if (
+        (payload.source == "manual_edit" or (payload.source == "ai_edit" and has_supervised_primitive))
+        and latest is not None
+        and isinstance(latest.document_json, dict)
+    ):
+        import json as _json
+
+        prev_by_id: dict[str, str] = {}
+        for prev_comp in latest.document_json.get("components", []) or []:
+            if isinstance(prev_comp, dict) and prev_comp.get("id"):
+                prev_by_id[str(prev_comp["id"])] = _json.dumps(
+                    prev_comp, sort_keys=True, separators=(",", ":"), default=str
+                )
+        for cand_comp in payload.document.get("components", []) or []:
+            if (
+                isinstance(cand_comp, dict)
+                and cand_comp.get("id")
+                and "identity" not in cand_comp
+                and "catalog_id" not in cand_comp
+            ):
+                cid = str(cand_comp["id"])
+                cand_canon = _json.dumps(cand_comp, sort_keys=True, separators=(",", ":"), default=str)
+                if prev_by_id.get(cid) == cand_canon:
+                    exempt_legacy_component_ids.add(cid)
+
     doc_meta = payload.document.get("metadata") if isinstance(payload.document.get("metadata"), dict) else {}
     is_stage1_conceptual = any(
         doc_meta.get(k)
@@ -214,11 +257,13 @@ def persist_revision(
             and not has_cad
             and not has_conceptual_platform
             and not is_stage1_conceptual
+            and not has_supervised_primitive
         ),
         check_clashes=(not has_conceptual_platform and not is_stage1_conceptual),
         check_rebar=True,
         exempt_cad_mesh=has_cad,
-        exempt_conceptual_platform=has_conceptual_platform,
+        exempt_conceptual_platform=(has_conceptual_platform or has_supervised_primitive),
+        exempt_legacy_component_ids=exempt_legacy_component_ids,
     )
     if not bim_qa["passed"]:
         raise HTTPException(
@@ -391,7 +436,7 @@ def persist_revision(
     file_url = state_holder["file_url"]
     impact = state_holder["impact"]
     deferred = bool(state_holder.get("deferred"))
-    result = {**revision_out(revision), "impact": impact, "model_url": file_url, "layout_validation": layout_validation}
+    result = {**revision_out(revision, db=db), "impact": impact, "model_url": file_url, "layout_validation": layout_validation}
     if deferred:
         result['publication_state'] = 'UNCOMMITTED'
         publication.stage(revision, result)
@@ -407,7 +452,7 @@ def get_revision(project_id: int, scenario_id: int, revision_id: int,
     revision = db.query(ModelRevision).filter_by(id=revision_id, project_id=project_id, design_scenario_id=scenario_id).one_or_none()
     if revision is None:
         raise HTTPException(404, "Revision not found")
-    return revision_out(revision)
+    return revision_out(revision, db=db)
 
 
 @router.post("/{revision_id}/ai-edit")
@@ -425,9 +470,14 @@ def preview_ai_edit(
     revision = db.get(ModelRevision, revision_id)
     if revision is None or revision.design_scenario_id != scenario_id:
         raise HTTPException(404, "Model revision not found")
-    preview = build_ai_edit_preview(revision.document_json, payload.prompt)
+    base_doc = (
+        rehydrate_zone_blobs(db, project_id, revision.id, revision.document_json)
+        if isinstance(revision.document_json, dict) and revision.document_json.get("zone_blobs")
+        else revision.document_json
+    )
+    preview = build_ai_edit_preview(base_doc, payload.prompt)
     try:
-        candidate = apply_component_patch(revision.document_json, preview["patch"])
+        candidate = apply_component_patch(base_doc, preview["patch"])
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     errors = validate_document(

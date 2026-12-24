@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass, replace
 from importlib import import_module
-from types import MappingProxyType
-from typing import Any, Literal
+from types import MappingProxyType, UnionType
+from typing import Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
@@ -74,7 +74,14 @@ class GeneratorCapability:
     def dimension_bounds(self) -> dict[str, DimensionBound]:
         bounds = {}
         for name, field in self.schema.model_fields.items():
-            if field.annotation not in (float, int) or name in self.excluded_dimensions:
+            if name in self.excluded_dimensions:
+                continue
+            ann = field.annotation
+            if get_origin(ann) in (Union, UnionType):
+                non_none = [a for a in get_args(ann) if a is not type(None)]
+                if len(non_none) == 1:
+                    ann = non_none[0]
+            if ann not in (float, int):
                 continue
             constraints = {key: getattr(meta, key) for meta in field.metadata
                            for key in ("ge", "gt", "le", "lt") if getattr(meta, key, None) is not None}
@@ -90,7 +97,7 @@ class GeneratorCapability:
             bounds[name] = DimensionBound(
                 constraints.get("ge", constraints.get("gt", 0.0)),
                 constraints.get("le", constraints.get("lt", 5000.0 if unit in ("m", "mm") else 100.0)),
-                unit, "gt" in constraints, "lt" in constraints, field.annotation is int, expandable,
+                unit, "gt" in constraints, "lt" in constraints, ann is int, expandable,
             )
         if self.geometry_mode == "compiler":
             usable = _COMPILER_DIMENSIONS.get(self.archetype_alias, _BRIDGE_DIMENSIONS)
@@ -155,6 +162,7 @@ class RegistryGenerationContract:
     capability_ids: tuple[str, ...]
     disposition: Literal["generation", "composition_only", "site_reference_only", "requires_verified_generator"]
     reason: str | None = None
+    test_ref: str = ""
 
 
 def _assembly(capability_id, registry_id, module, schema, factory, category, form, domain, *,
@@ -262,6 +270,36 @@ _ASSEMBLIES = (
     _assembly("pipe_rack_conveyor", "STRUC-05-025", _SPECIAL, "IndustrialProjectSpec",
               "generate_industrial_project", 5, "pipe_rack_conveyor", "building",
               selectors=(("form", "pipe_rack_conveyor"),), fidelity="curated_composite"),
+    _assembly("cement_plant", "STRUC-05-012", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 5, "cement_plant", "industrial",
+              selectors=(("registry_id", "STRUC-05-012"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("chemical_petrochemical_plant", "STRUC-05-013", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 5, "chemical_petrochemical_plant", "industrial",
+              selectors=(("registry_id", "STRUC-05-013"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("oil_refinery", "STRUC-05-014", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 5, "oil_refinery", "industrial",
+              selectors=(("registry_id", "STRUC-05-014"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("paper_pulp_mill", "STRUC-05-015", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 5, "paper_pulp_mill", "industrial",
+              selectors=(("registry_id", "STRUC-05-015"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("textile_mill", "STRUC-05-016", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 5, "textile_mill", "industrial",
+              selectors=(("registry_id", "STRUC-05-016"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("food_beverage_plant", "STRUC-05-017", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 5, "food_beverage_plant", "industrial",
+              selectors=(("registry_id", "STRUC-05-017"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("brewery_distillery", "STRUC-05-018", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 5, "brewery_distillery", "industrial",
+              selectors=(("registry_id", "STRUC-05-018"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("pharmaceutical_plant", "STRUC-05-019", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 5, "pharmaceutical_plant", "industrial",
+              selectors=(("registry_id", "STRUC-05-019"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("mining_headframe", "STRUC-05-021", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 5, "mining_headframe", "industrial",
+              selectors=(("registry_id", "STRUC-05-021"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("ore_processing_plant", "STRUC-05-022", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 5, "ore_processing_plant", "industrial",
+              selectors=(("registry_id", "STRUC-05-022"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
     # Category 6: Bridges
     _assembly("psc_i_girder_bridge", "STRUC-06-002", _TRANSPORT, "BridgeSpec", "generate_bridge_assembly",
               6, "psc_i_girder", "bridge", selectors=(("bridge_form", "psc_i_girder"),), alignment=True,
@@ -366,6 +404,12 @@ _ASSEMBLIES = (
     _assembly("tunnel_portal_shelter", "STRUC-09-020", _TRANSPORT, "TunnelSpec", "generate_tunnel_assembly", 9,
               "portal_shelter", "tunnel", selectors=(("tunnel_form", "portal_shelter"),), alignment=True,
               aliases=(("width_m", "outer_diameter_m"), ("height_m", "overburden_depth_m"))),
+    _assembly("deep_geological_repository", "STRUC-09-022", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 9, "deep_geological_repository", "tunnel",
+              selectors=(("registry_id", "STRUC-09-022"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("underground_research_lab", "STRUC-09-023", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 9, "underground_research_lab", "tunnel",
+              selectors=(("registry_id", "STRUC-09-023"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
     # Category 10: Aviation
     _assembly("runway", "STRUC-10-002", _TRANSPORT, "AviationSpec", "generate_aviation_facility", 10,
               "runway", "aviation", alignment=True, aliases=(("width_m", "runway_width_m"),)),
@@ -387,6 +431,18 @@ _ASSEMBLIES = (
     _assembly("dish_antenna_foundation", "STRUC-10-020", _TRANSPORT, "AviationSpec", "generate_aviation_facility", 10,
               "dish_foundation", "aviation", selectors=(("facility_form", "dish_foundation"),), alignment=True,
               aliases=(("width_m", "runway_width_m"),)),
+    _assembly("spaceport", "STRUC-10-016", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 10, "spaceport", "aviation",
+              selectors=(("registry_id", "STRUC-10-016"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("rocket_launch_pad", "STRUC-10-017", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 10, "rocket_launch_pad", "aviation",
+              selectors=(("registry_id", "STRUC-10-017"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("rocket_vehicle_assembly", "STRUC-10-018", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 10, "rocket_vehicle_assembly", "aviation",
+              selectors=(("registry_id", "STRUC-10-018"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("rocket_engine_test_stand", "STRUC-10-019", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 10, "rocket_engine_test_stand", "aviation",
+              selectors=(("registry_id", "STRUC-10-019"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
     # Category 11: Dams & Hydraulic Works
     _assembly("concrete_gravity_dam", "STRUC-11-001", _SPECIAL, "DamHydraulicSpec", "generate_dam_hydraulic_project",
               11, "gravity_dam", "dams_hydraulic", selectors=(("form", "gravity_dam"),),
@@ -429,7 +485,16 @@ _ASSEMBLIES = (
               "generate_water_treatment_project", 12, "landfill_cell", "water", selectors=(("form", "landfill_cell"),)),
     _assembly("mrf_slurry_cutoff", "STRUC-12-040", _SPECIAL, "WaterTreatmentSpec",
               "generate_water_treatment_project", 12, "mrf_slurry_cutoff", "water", selectors=(("form", "mrf_slurry_cutoff"),)),
+    _assembly("waste_to_energy_plant", "STRUC-12-044", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 12, "waste_to_energy_plant", "water",
+              selectors=(("registry_id", "STRUC-12-044"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
     # Category 13: Coastal, Marine & Offshore
+    _assembly("oil_lng_marine_terminal", "STRUC-13-004", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 13, "oil_lng_marine_terminal", "marine",
+              selectors=(("registry_id", "STRUC-13-004"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("offshore_oil_gas_platform", "STRUC-13-032", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 13, "offshore_oil_gas_platform", "marine",
+              selectors=(("registry_id", "STRUC-13-032"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
     _assembly("quay_wharf", "STRUC-13-009", _SPECIAL, "MarineProjectSpec", "generate_marine_project", 13,
               "quay_wharf", "marine", selectors=(("form", "quay_jetty"),), fidelity="curated_composite"),
     _assembly("mooring_dolphin", "STRUC-13-012", _SPECIAL, "MarineProjectSpec", "generate_marine_project", 13,
@@ -474,6 +539,12 @@ _ASSEMBLIES = (
               14, "district_plant", "energy_telecom", selectors=(("form", "district_plant"),), excluded=("turbine_height_m",)),
     _assembly("telecom_tower", "STRUC-14-021", _SPECIAL, "EnergyTelecomSpec", "generate_energy_telecom_project",
               14, "telecom_tower", "energy_telecom", selectors=(("form", "telecom_tower"),), excluded=("turbine_height_m",)),
+    _assembly("thermal_power_plant", "STRUC-14-003", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 14, "thermal_power_plant", "energy_telecom",
+              selectors=(("registry_id", "STRUC-14-003"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("nuclear_power_plant", "STRUC-14-004", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 14, "nuclear_power_plant", "energy_telecom",
+              selectors=(("registry_id", "STRUC-14-004"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
     # Category 15: Geotechnical & Foundations
     _assembly("isolated_footing", "STRUC-15-001", "terrain_geotech", "ShallowFoundationSpec",
               "generate_shallow_foundation_system", 15, "isolated_footing", "geotechnical",
@@ -594,6 +665,12 @@ _ASSEMBLIES = (
     _assembly("acoustic_wind_tunnel", "STRUC-17-012", "structure_assembly_catalog", "MasterFormSpec",
               "generate_master_form_assembly", 17, "acoustic_wind_tunnel", "building",
               selectors=(("registry_id", "STRUC-17-012"),), fidelity="curated_composite", arch_site=True),
+    _assembly("underground_missile_silo", "STRUC-17-003", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 17, "underground_missile_silo", "special_infra",
+              selectors=(("registry_id", "STRUC-17-003"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
+    _assembly("particle_accelerator_synchrotron", "STRUC-17-015", "structure_assembly_catalog", "VerifiedFacilityAssemblySpec",
+              "generate_verified_facility_master_assembly", 17, "particle_accelerator_synchrotron", "special_infra",
+              selectors=(("registry_id", "STRUC-17-015"),), excluded=("soil_bearing_kpa", "wind_speed_ms", "ground_elevation_m")),
 )
 
 _ARCHETYPE_DOMAINS = ([(6, "bridge")] * 6 + [(1, "building"), (2, "building"), (5, "building"),
@@ -806,7 +883,7 @@ def _registry_contracts() -> dict[str, RegistryGenerationContract]:
     master_labels = {entry["raw_label"]: key for key, entry in entries.items()
                      if entry["source_document"] == "master_structures"}
     contracts = {}
-    for registry_id, entry in entries.items():
+    for idx, (registry_id, entry) in enumerate(entries.items(), start=1):
         canonical = registry_id
         seen = {registry_id}
         while entries[canonical]["source_document"] == "master_structures" and entries[canonical].get("duplicate_of"):
@@ -824,11 +901,73 @@ def _registry_contracts() -> dict[str, RegistryGenerationContract]:
         else:
             disposition, reason = "requires_verified_generator", "No verified standalone binding for the catalog form."
         category = entry.get("category_number") or (GENERATOR_CAPABILITY_MATRIX[capability_id].category_number if capability_id else None)
+        test_ref = str(entry.get("test_ref") or f"REG-{idx:03d}")
         contracts[registry_id] = RegistryGenerationContract(
             registry_id, canonical, entry["raw_label"], category,
-            (capability_id, *_FIDELITY_ALTERNATIVES.get(canonical, ())) if capability_id else (), disposition, reason,
+            (capability_id, *_FIDELITY_ALTERNATIVES.get(canonical, ())) if capability_id else (),
+            disposition, reason, test_ref=test_ref,
         )
     return contracts
 
 
 REGISTRY_GENERATION_CONTRACTS = MappingProxyType(_registry_contracts())
+
+REGISTRY_TEST_REFS = MappingProxyType(
+    {registry_id: contract.test_ref for registry_id, contract in REGISTRY_GENERATION_CONTRACTS.items()}
+)
+
+CATEGORY_EXAMPLE_IDS_17: dict[int, str] = {
+    1: "STRUC-01-001",
+    2: "STRUC-02-001",
+    3: "STRUC-03-001",
+    4: "STRUC-04-003",
+    5: "STRUC-05-005",
+    6: "STRUC-06-002",
+    7: "STRUC-07-004",
+    8: "STRUC-08-011",
+    9: "STRUC-09-004",
+    10: "STRUC-10-004",
+    11: "STRUC-11-001",
+    12: "STRUC-12-004",
+    13: "STRUC-13-010",
+    14: "STRUC-14-005",
+    15: "STRUC-15-001",
+    16: "STRUC-16-001",
+    17: "STRUC-17-010",
+}
+
+HISTORICAL_GATED_23_IDS: frozenset[str] = frozenset({
+    "STRUC-05-012",
+    "STRUC-05-013",
+    "STRUC-05-014",
+    "STRUC-05-015",
+    "STRUC-05-016",
+    "STRUC-05-017",
+    "STRUC-05-018",
+    "STRUC-05-019",
+    "STRUC-05-021",
+    "STRUC-05-022",
+    "STRUC-09-022",
+    "STRUC-09-023",
+    "STRUC-10-016",
+    "STRUC-10-017",
+    "STRUC-10-018",
+    "STRUC-10-019",
+    "STRUC-12-044",
+    "STRUC-13-004",
+    "STRUC-13-032",
+    "STRUC-14-003",
+    "STRUC-14-004",
+    "STRUC-17-003",
+    "STRUC-17-015",
+})
+
+PROMOTED_23_IDS: frozenset[str] = HISTORICAL_GATED_23_IDS
+GATED_23_IDS: frozenset[str] = frozenset()
+
+if len(HISTORICAL_GATED_23_IDS) != 23:
+    raise AssertionError(f"Expected 23 promoted facility IDs, got {len(HISTORICAL_GATED_23_IDS)}")
+if GATED_23_IDS != frozenset(
+    k for k, c in REGISTRY_GENERATION_CONTRACTS.items() if c.disposition == "requires_verified_generator"
+):
+    raise AssertionError("GATED_23_IDS drifted from REGISTRY_GENERATION_CONTRACTS requires_verified_generator set")

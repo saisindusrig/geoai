@@ -361,7 +361,116 @@ def normalize_components_for_layers(raw_components: list[dict[str, Any]], label:
         )
         normalized.append(det_part)
 
+    _sequence_heavy_rigging_and_slabs(normalized)
     return normalized
+
+
+def _sequence_heavy_rigging_and_slabs(components: list[dict[str, Any]]) -> None:
+    """Sequence ground slabs, multi-storey floor slabs, and heavy crane-rigged plant items physically.
+
+    Ground slabs cast right after foundations (day 16), elevated decks/slabs progress bottom-up
+    by elevation, and heavy equipment beneath overhead slabs/roofs is rigged before those
+    overhead barriers are cast/closed so 4D crane access remains unobstructed.
+    """
+    from app.services.design.construction_stage_checker import (
+        _aabb_overlap,
+        _comp_aabb,
+        _comp_construct,
+        _is_enclosing_barrier,
+        _is_heavy_or_crane_item,
+    )
+
+    if not components:
+        return
+
+    aabbs = {str(c.get("id") or i): _comp_aabb(c) for i, c in enumerate(components)}
+
+    def _set_install_day(comp: dict[str, Any], day: float) -> None:
+        val = round(float(day), 2)
+        meta = comp.setdefault("metadata", {})
+        meta["install_day"] = val
+        univ = comp.get("universal")
+        if isinstance(univ, dict):
+            con = univ.get("construction")
+            if isinstance(con, dict) and con.get("install_day") is not None:
+                con["install_day"] = val
+
+    # 1. Sequence ground slabs early (day 16) and stagger multi-level decks_slabs bottom-up
+    elevated_slab_bins: list[float] = []
+    for i, comp in enumerate(components):
+        if comp.get("structural_tier") != "decks_slabs":
+            continue
+        cid = str(comp.get("id") or i)
+        c_min, c_max = aabbs[cid]
+        if c_min[2] <= 0.30 and c_max[2] <= 0.80:
+            _set_install_day(comp, 16.0)
+        else:
+            z_key = round(c_min[2], 1)
+            if not any(abs(z_key - ez) <= 0.6 for ez in elevated_slab_bins):
+                elevated_slab_bins.append(z_key)
+    elevated_slab_bins.sort()
+
+    if len(elevated_slab_bins) > 1:
+        for i, comp in enumerate(components):
+            if comp.get("structural_tier") != "decks_slabs":
+                continue
+            cid = str(comp.get("id") or i)
+            c_min, c_max = aabbs[cid]
+            if c_min[2] <= 0.30 and c_max[2] <= 0.80:
+                continue
+            z_key = round(c_min[2], 1)
+            lvl = min(
+                range(len(elevated_slab_bins)),
+                key=lambda k: abs(elevated_slab_bins[k] - z_key),
+            )
+            _set_install_day(comp, min(56.0, 42.0 + lvl * 4.0))
+
+    # 2. Schedule crane-rigged plant items cleanly before any overhead enclosing barrier closes
+    for i, comp in enumerate(components):
+        cid = str(comp.get("id") or i)
+        con = _comp_construct(comp)
+        if con.get("is_temporary") or not _is_heavy_or_crane_item(comp, con):
+            continue
+        inst_raw = con.get("install_day")
+        if inst_raw is None:
+            continue
+        cur_day = float(inst_raw)
+        c_min, c_max = aabbs[cid]
+        corr_box = con.get("access_corridor_box")
+        if isinstance(corr_box, dict) and isinstance(corr_box.get("min"), (list, tuple)) and isinstance(corr_box.get("max"), (list, tuple)):
+            acc_min = (float(corr_box["min"][0]), float(corr_box["min"][1]), float(corr_box["min"][2]))
+            acc_max = (float(corr_box["max"][0]), float(corr_box["max"][1]), float(corr_box["max"][2]))
+        else:
+            pad_xy = float(con.get("access_corridor_m") or 0.15)
+            lift_h = float(con.get("crane_lift_clearance_m") or 12.0)
+            acc_min = (c_min[0] - pad_xy, c_min[1] - pad_xy, c_max[2] + 0.05)
+            acc_max = (c_max[0] + pad_xy, c_max[1] + pad_xy, c_max[2] + lift_h)
+
+        earliest_overhead: float | None = None
+        supporting_slab_day = 16.0
+        for j, ocomp in enumerate(components):
+            if i == j:
+                continue
+            oid = str(ocomp.get("id") or j)
+            ocon = _comp_construct(ocomp)
+            o_raw = ocon.get("install_day")
+            if o_raw is None or ocon.get("is_temporary"):
+                continue
+            o_day = float(o_raw)
+            o_min, o_max = aabbs[oid]
+            if not _is_enclosing_barrier(ocomp) and not isinstance(corr_box, dict):
+                continue
+            if o_max[2] <= c_min[2] + 0.15 and o_min[0] <= c_max[0] and o_max[0] >= c_min[0] and o_min[1] <= c_max[1] and o_max[1] >= c_min[1]:
+                supporting_slab_day = max(supporting_slab_day, o_day)
+            if _aabb_overlap(acc_min, acc_max, o_min, o_max, tol=0.02):
+                if earliest_overhead is None or o_day < earliest_overhead:
+                    earliest_overhead = o_day
+
+        if earliest_overhead is not None and earliest_overhead <= cur_day + 1e-6:
+            rig_day = max(supporting_slab_day + 1.0, earliest_overhead - 2.0)
+            if rig_day >= earliest_overhead:
+                rig_day = max(14.0, earliest_overhead - 2.0)
+            _set_install_day(comp, rig_day)
 
 
 def build_0_to_100_stages(components: list[dict[str, Any]], label: str) -> list[dict[str, Any]]:

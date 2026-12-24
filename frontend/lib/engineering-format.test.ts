@@ -96,4 +96,14 @@ describe("engineering-format", () => {
     expect(ecDesc.concreteLabel).toContain("C20/25");
     expect(ecDesc.steelLabel).toContain("B500B");
   });
+
+  it("returns Unknown for null, undefined, or non-finite monetary values", () => {
+    expect(formatMoney(null, "INR")).toBe("Unknown");
+    expect(formatMoney(undefined, "USD")).toBe("Unknown");
+    expect(formatMoney(Number.NaN, "EUR")).toBe("Unknown");
+    expect(formatMoney(Number.POSITIVE_INFINITY, "GBP")).toBe("Unknown");
+    expect(formatMoney(null, "INR", { unknownLabel: "Unknown (rate missing)" })).toBe(
+      "Unknown (rate missing)",
+    );
+  });
 });

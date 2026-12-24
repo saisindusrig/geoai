@@ -8,8 +8,15 @@ export const CHART = {
     fontSize: 12,
   },
   primary: "var(--chart-primary, var(--primary))",
-  accent: "var(--foreground-secondary)",
+  accent: "var(--primary-text, var(--foreground-secondary))",
   success: "var(--success)",
-  colors: ["var(--chart-primary, var(--primary))", "var(--success)", "var(--foreground)", "var(--warning)", "var(--muted-foreground)", "var(--destructive)"],
+  colors: [
+    "var(--chart-primary, var(--primary))",
+    "var(--success)",
+    "var(--foreground)",
+    "var(--warning)",
+    "var(--muted-foreground)",
+    "var(--destructive)",
+  ],
   tick: "var(--muted-foreground)",
 };

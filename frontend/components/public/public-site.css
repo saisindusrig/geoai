@@ -86,9 +86,9 @@
   outline-offset: 2px;
 }
 
-/* Light-surface brand logo pin & selection override */
-.sc-pub-page .struvo-logo,
-.dark .sc-pub-page .struvo-logo {
+/* Light-surface brand logo pin & selection override (marketing pages only; /privacy follows device) */
+.sc-pub-page:not(.privacy-page) .struvo-logo,
+.dark .sc-pub-page:not(.privacy-page) .struvo-logo {
   --logo-ink: #0f172a;
   --logo-accent: #0f766e;
   --logo-soft: #99c9c3;
@@ -96,6 +96,65 @@
   --logo-dot: #0f766e;
   --logo-stem: #0f172a;
   --logo-tagline: #0f172a;
+}
+
+.dark .sc-pub-page.privacy-page {
+  --sc-bg: #18191C;
+  --sc-surface: #25272B;
+  --sc-subtle: #1E2024;
+  --sc-surface-tinted: #2A2D33;
+  --sc-ink: #F1F2F4;
+  --sc-ink-2: #B8C0CC;
+  --sc-muted: #B8C0CC;
+  --sc-muted-tinted: #B8C0CC;
+  --sc-line: #383C44;
+  --sc-line-strong: #4A505A;
+  --sc-accent: #75D4C5;
+  --sc-accent-hover: #9BE4D8;
+  --sc-accent-soft: #1D4140;
+  --sc-accent-border: #2A5C5A;
+  --sc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --sc-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 30px -22px rgba(0, 0, 0, 0.5);
+  --sc-shadow-hover: 0 8px 24px -14px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.dark .sc-pub-page.privacy-page .sc-pub-nav {
+  background: rgba(24, 25, 28, 0.92);
+}
+
+.dark .sc-pub-page.privacy-page .sc-pub-mobile-toggle,
+.dark .sc-pub-page.privacy-page .sc-pub-mobile-menu {
+  background: #25272B;
+}
+
+.dark .sc-pub-page.privacy-page .sc-btn-primary {
+  background: #0F766E;
+  border-color: #75D4C5;
+  color: #FFFFFF;
+}
+
+.dark .sc-pub-page.privacy-page .sc-btn-primary:hover {
+  background: #0D625B;
+  border-color: #75D4C5;
+  color: #FFFFFF;
+}
+
+.dark .sc-pub-page.privacy-page .sc-btn-secondary {
+  background: #25272B;
+  border-color: #383C44;
+  color: #F1F2F4;
+}
+
+.dark .sc-pub-page.privacy-page .sc-btn-secondary:hover {
+  border-color: #75D4C5;
+  color: #75D4C5;
+  background: #1D4140;
+}
+
+.dark .sc-pub-page.privacy-page .sc-pub-badge {
+  background: #1D4140;
+  border-color: #2A5C5A;
+  color: #75D4C5;
 }
 
 .sc-pub-page ::selection,

@@ -2,21 +2,37 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AlertTriangle, Loader2, X } from "lucide-react";
+import AlternativesComparisonMatrix, {
+  type TradeoffAlternativeOption,
+  type TradeoffHeadingKey,
+} from "@/components/ai/AlternativesComparisonMatrix";
 import SiteAssistant from "@/components/ai/SiteAssistant";
+import CombinedReviewDrawer from "@/components/ai/CombinedReviewDrawer";
 import { ProjectError, ProjectLoading } from "@/components/layout/ProjectHeader";
 import UnifiedStudioViewport from "@/components/viewport/UnifiedStudioViewport";
 import { useActiveJobPolling } from "@/hooks/useActiveJobPolling";
 import { useEditableModelEditor } from "@/hooks/useEditableModelEditor";
 import { useProjectData } from "@/hooks/useProjectData";
+import { useWorkspaceAssistant } from "@/hooks/useWorkspaceAssistant";
 import { api, formatApiErrorMessage } from "@/lib/api";
-import { newCommandId, subscribeProjectEvents, type ProjectEventMessage } from "@/lib/project-events";
+import type { StandardsImpactItemContract } from "@/lib/generated/stage1";
+import { newCommandId, type ProjectEventMessage } from "@/lib/project-events";
 import {
+  projectSseManager,
+  type EngineeringClarificationPauseState,
+} from "@/lib/projectSseManager";
+import {
+  assessProjectStandardsImpact,
+  fetchProjectStandardsStatus,
   fetchStudioManifest,
   publishAssistantContext,
   runStudioEngine,
   type AssistantContext,
   type IngestedAttachmentSummary,
   type StudioId,
+  type ToolResult,
+  type TradeoffOption,
 } from "@/lib/site-assistant";
 import {
   studioCollabApi,
@@ -31,6 +47,7 @@ import {
 import { toast } from "@/lib/toast";
 import type { EditableModelComponent, EditableModelDocument, GeoJSONGeometry } from "@/lib/types";
 import { useProjectStore } from "@/stores/projectStore";
+import StandardsUpdateBanner from "./StandardsUpdateBanner";
 import StudioAdvancedDrawer from "./StudioAdvancedDrawer";
 import StudioBottomDrawer from "./StudioBottomDrawer";
 import StudioStagePanel from "./StudioStagePanel";
@@ -81,6 +98,7 @@ export default function StudioShell({
   const setActiveWorkflowStage = useProjectStore((s) => s.setActiveWorkflowStage);
   const studioJurisdiction = useProjectStore((s) => s.studioJurisdiction);
   const setStudioManifest = useProjectStore((s) => s.setStudioManifest);
+  const studioResults = useProjectStore((s) => s.studioResults);
   const setStudioResult = useProjectStore((s) => s.setStudioResult);
   const setAdvancedDrawerOpen = useProjectStore((s) => s.setAdvancedDrawerOpen);
   const setStudioOverview = useProjectStore((s) => s.setStudioOverview);
@@ -99,8 +117,25 @@ export default function StudioShell({
   const busyAction = useProjectStore((s) => s.collabBusyAction);
   const setBusyAction = useProjectStore((s) => s.setCollabBusyAction);
   const activeJob = useProjectStore((s) => s.activeJob);
+  const setManualDirty3d = useProjectStore((s) => s.setManualDirty3d);
+  const pipelineActorRole = useProjectStore((s) => s.pipelineActorRole);
+  const updatingByStudio = useProjectStore((s) => s.updatingByStudio);
+  const activeReviewPackage = useProjectStore((s) => s.activeReviewPackage);
+  const setActiveDraft = useProjectStore((s) => s.setActiveDraft);
+  const setReviewDrawerOpen = useProjectStore((s) => s.setReviewDrawerOpen);
+  const setIsDraftPreviewActive = useProjectStore((s) => s.setIsDraftPreviewActive);
+  const standardsImpacts = useProjectStore((s) => s.standardsImpacts);
+  const standardsBannerDismissed = useProjectStore((s) => s.standardsBannerDismissed);
+  const setStandardsImpacts = useProjectStore((s) => s.setStandardsImpacts);
+  const dismissStandardsBanner = useProjectStore((s) => s.dismissStandardsBanner);
 
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [isWide1600, setIsWide1600] = useState(true);
+  const [clarificationPause, setClarificationPause] =
+    useState<EngineeringClarificationPauseState | null>(() =>
+      projectSseManager.getClarificationPause(projectId),
+    );
+  const [tradeoffResult, setTradeoffResult] = useState<ToolResult | null>(null);
   const [briefByStudio, setBriefByStudio] = useState<Partial<Record<StudioId, string>>>({});
   const [plainByStudio, setPlainByStudio] = useState<
     Partial<Record<StudioId, Record<string, string | number | boolean>>>
@@ -138,6 +173,21 @@ export default function StudioShell({
     localSandbox: isLocalSandbox,
     onSaved: () => load({ silent: true }),
   });
+
+  useWorkspaceAssistant(modelEditor, projectId);
+
+  useEffect(() => {
+    setManualDirty3d(modelEditor.dirty);
+  }, [modelEditor.dirty, setManualDirty3d]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(min-width: 1600px)");
+    const sync = () => setIsWide1600(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   // Sync URL initialStudio into store on mount / route change
   const lastAppliedInitialRef = useRef<string>("");
@@ -178,7 +228,7 @@ export default function StudioShell({
     ],
   );
 
-  // Load studio manifest + collaboration working state
+  // Load studio manifest + collaboration working state + standards impact status
   useEffect(() => {
     if (isLocalSandbox || !Number.isSafeInteger(projectId) || projectId <= 0) return;
     let active = true;
@@ -187,16 +237,65 @@ export default function StudioShell({
         if (active) setStudioManifest(manifest);
       })
       .catch(() => {});
+    void fetchProjectStandardsStatus(projectId)
+      .then((status) => {
+        if (!active || !Array.isArray(status?.items)) return;
+        const actionable = status.items.filter(
+          (i) => i.impactStatus !== "UNCHANGED",
+        );
+        if (actionable.length > 0) {
+          setStandardsImpacts(actionable);
+        }
+      })
+      .catch(() => {});
     void loadCollaborationData(activeStudio);
     return () => {
       active = false;
     };
-  }, [projectId, isLocalSandbox, activeStudio, setStudioManifest, loadCollaborationData]);
+  }, [
+    projectId,
+    isLocalSandbox,
+    activeStudio,
+    setStudioManifest,
+    setStandardsImpacts,
+    loadCollaborationData,
+  ]);
 
-  // Subscribe to SSE live events
+  // Subscribe to clear-height / engineering clarification pauses & trade-off matrix broadcasts
+  useEffect(() => {
+    const syncPause = () => {
+      setClarificationPause(projectSseManager.getClarificationPause(projectId));
+    };
+    syncPause();
+    const unsubClar = projectSseManager.subscribeClarificationPause((pid) => {
+      if (pid === projectId) syncPause();
+    });
+    const onClarEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<EngineeringClarificationPauseState>).detail;
+      if (detail && detail.projectId === projectId) {
+        setClarificationPause(detail);
+      }
+    };
+    const onTradeoffEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<ToolResult>).detail;
+      if (detail && detail.kind === "tradeoff_studio") {
+        setTradeoffResult(detail);
+      }
+    };
+    window.addEventListener("struvo:engineering-clarification", onClarEvent);
+    window.addEventListener("struvo:tradeoff-studio", onTradeoffEvent);
+    return () => {
+      unsubClar();
+      window.removeEventListener("struvo:engineering-clarification", onClarEvent);
+      window.removeEventListener("struvo:tradeoff-studio", onTradeoffEvent);
+    };
+  }, [projectId]);
+
+  // Subscribe to single multiplexed project SSE stream (never tear down on studio tab switch)
   useEffect(() => {
     if (isLocalSandbox || !Number.isSafeInteger(projectId) || projectId <= 0) return;
     const handleEvent = (ev: ProjectEventMessage) => {
+      const currentStudio = useProjectStore.getState().activeStudio;
       const label = EVENT_ACTIVITY_LABELS[ev.event_type];
       if (label) {
         const msg =
@@ -216,10 +315,10 @@ export default function StudioShell({
       }
       if (ev.event_type.startsWith("revalidation.")) {
         upsertRevalidationRun({
-          trigger_studio: (ev.payload?.trigger_studio as StudioId) ?? activeStudio,
-          target_studio: (ev.studio_id as StudioId) ?? activeStudio,
+          trigger_studio: (ev.payload?.trigger_studio as StudioId) ?? currentStudio,
+          target_studio: (ev.studio_id as StudioId) ?? currentStudio,
           status:
-            ev.event_type === "revalidation.started"
+            ev.event_type === "revalidation.started" || ev.event_type === "revalidation.queued"
               ? "running"
               : ev.event_type === "revalidation.completed"
                 ? "passed"
@@ -243,20 +342,18 @@ export default function StudioShell({
       }
     };
 
-    const unsubscribe = subscribeProjectEvents({
-      projectId,
+    const release = projectSseManager.acquire(projectId, {
       onEvent: handleEvent,
       onGap: () => {
         void loadCollaborationData(useProjectStore.getState().activeStudio);
       },
     });
     return () => {
-      unsubscribe();
+      release();
     };
   }, [
     projectId,
     isLocalSandbox,
-    activeStudio,
     loadCollaborationData,
     pushStudioActivity,
     upsertRevalidationRun,
@@ -444,6 +541,11 @@ export default function StudioShell({
       origin: baseDoc?.origin ?? { lng: 0, lat: 0, elevation_m: 0, heading_deg: 0 },
       generator_parameters: baseDoc?.generator_parameters ?? effectiveSolverParams,
       components: combined,
+      ...(baseDoc?.type_definitions !== undefined ? { type_definitions: baseDoc.type_definitions } : {}),
+      ...(baseDoc?.occurrence_patterns !== undefined ? { occurrence_patterns: baseDoc.occurrence_patterns } : {}),
+      ...(baseDoc?.overrides !== undefined ? { overrides: baseDoc.overrides } : {}),
+      ...(baseDoc?.zone_blobs !== undefined ? { zone_blobs: baseDoc.zone_blobs } : {}),
+      ...(baseDoc?.structural_layout !== undefined ? { structural_layout: baseDoc.structural_layout } : {}),
       metadata: baseDoc?.metadata ?? { source: "studio_working_model", frame: "local_enu_meters" },
     };
   }, [
@@ -750,6 +852,104 @@ export default function StudioShell({
     setActiveWorkflowStage(stage ?? "review");
   };
 
+  const handleStageStandardsUpdate = async (impact: StandardsImpactItemContract) => {
+    if (isLocalSandbox) return;
+    setBusyAction("standards_stage");
+    try {
+      const res = await assessProjectStandardsImpact(projectId, {
+        code_ids: [impact.sourceKey],
+        studio_id: activeStudio,
+        stage_draft: true,
+      });
+      if (Array.isArray(res?.items) && res.items.length > 0) {
+        setStandardsImpacts(res.items);
+      }
+      if (res?.stagedDraft) {
+        setActiveDraft(res.stagedDraft);
+        setIsDraftPreviewActive(true);
+        setReviewDrawerOpen(true);
+      }
+      toast(
+        `Staged standards review for ${impact.standardName}. Existing PE/SE sign-off does not transfer.`,
+        { variant: "default" },
+      );
+    } catch (err) {
+      toast("Could not stage standards update", {
+        variant: "error",
+        description: formatApiErrorMessage(err),
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleReviewStandardsImpact = (impact: StandardsImpactItemContract) => {
+    if (impact.affectedElementIds && impact.affectedElementIds.length > 0) {
+      modelEditor.select(impact.affectedElementIds[0], false);
+    }
+    setActiveWorkflowStage("review");
+  };
+
+  const updatingStudios = useMemo(
+    () =>
+      (Object.entries(updatingByStudio) as Array<[StudioId, boolean]>)
+        .filter(([, updating]) => Boolean(updating))
+        .map(([sid]) => sid),
+    [updatingByStudio],
+  );
+
+  const hasClarificationPause = Boolean(
+    clarificationPause || activeReviewPackage?.pendingClarificationId,
+  );
+
+  const tradeoffMatrixPayload = useMemo(() => {
+    const raw =
+      tradeoffResult ??
+      ((studioResults[activeStudio]?.overlays?.tradeoff_studio as ToolResult | undefined) ??
+        null);
+    if (!raw || !Array.isArray(raw.options)) return null;
+    const toMatrixOpt = (opt: TradeoffOption): TradeoffAlternativeOption => ({
+      id: opt.id,
+      title: opt.title,
+      archetype: opt.archetype,
+      foundationType: opt.foundationType,
+      siteFitScore: opt.siteFitScore,
+      keySpec: opt.keySpec,
+      tradeoffNote: opt.tradeoffNote,
+      recommended: opt.recommended,
+      costCrInr: opt.costCrInr ?? null,
+      costMUsd: opt.costMUsd ?? null,
+      costStatus: opt.costStatus === "COMPLETE" ? "PRICED" : opt.costStatus,
+      unpricedItemCodes: opt.unpricedItemCodes,
+      concreteM3: opt.concreteM3 ?? null,
+      steelTonnes: opt.steelTonnes ?? null,
+      embodiedCarbonTco2e: opt.embodiedCarbonTco2e ?? null,
+      durationMonths: opt.durationMonths ?? null,
+      headingCategory: opt.headingCategory,
+      evidencedMeasures: opt.evidencedMeasures,
+      generatePrompt: opt.generatePrompt,
+    });
+    const options = (raw.options as TradeoffOption[]).map(toMatrixOpt);
+    const multiHeadingGroups = raw.multiHeadingGroups
+      ? (Object.fromEntries(
+          (["lowest_cost", "greater_capacity", "easier_construction"] as const)
+            .map((k) => {
+              const g = raw.multiHeadingGroups?.[k];
+              if (!g) return [k, undefined];
+              const arr = Array.isArray(g) ? g : g.options;
+              return [k, arr.map(toMatrixOpt)];
+            })
+            .filter(([, v]) => Array.isArray(v)),
+        ) as Partial<Record<TradeoffHeadingKey, TradeoffAlternativeOption[]>>)
+      : undefined;
+    return {
+      options,
+      rejectedOptions: raw.rejectedOptions ?? [],
+      noOptionImprovesBaseline: Boolean(raw.noOptionImprovesBaseline),
+      multiHeadingGroups,
+    };
+  }, [tradeoffResult, studioResults, activeStudio]);
+
   if (loading) return <ProjectLoading />;
   if (error || !project) {
     return <ProjectError error={error || "Project not found"} onRetry={load} />;
@@ -779,6 +979,78 @@ export default function StudioShell({
         }
       />
 
+      {/* Wave 5 Header Strip: Connected Studio Updating Pill & Clear-Height Pause */}
+      {(updatingStudios.length > 0 || hasClarificationPause) && (
+        <div className="flex shrink-0 flex-col gap-1.5 border-b border-border bg-background-secondary px-3 py-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {updatingStudios.length > 0 && (
+              <div
+                role="status"
+                data-testid="shell-revalidation-updating-pill"
+                className="inline-flex items-center gap-1.5 rounded-full border border-info/40 bg-info-muted px-2.5 py-1 text-[11px] font-semibold text-info-text"
+              >
+                <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                <span>
+                  Updating… (
+                  {updatingStudios
+                    .map((sid) => STUDIO_REGISTRY[sid]?.label ?? sid)
+                    .join(", ")}
+                  )
+                </span>
+              </div>
+            )}
+
+            {hasClarificationPause && (
+              <div
+                role="status"
+                data-testid="clarification-pause-indicator"
+                className="flex flex-1 flex-wrap items-center justify-between gap-2 rounded-lg border border-warning bg-warning-muted px-3 py-1.5 text-[11px] text-warning-text"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    <strong className="font-semibold">
+                      {clarificationPause?.title ??
+                        "Clarification needed — update paused"}
+                      :
+                    </strong>{" "}
+                    {clarificationPause?.message ??
+                      "Beam depth change affects confirmed clear height. Confirm how to proceed before accepting."}
+                    {typeof clarificationPause?.clearHeightM === "number" &&
+                      typeof clarificationPause?.requiredClearHeightM ===
+                        "number" &&
+                      ` (Available: ${clarificationPause.clearHeightM.toFixed(2)} m vs required ${clarificationPause.requiredClearHeightM.toFixed(2)} m)`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveWorkflowStage("review");
+                      setReviewDrawerOpen(true);
+                    }}
+                    className="cursor-pointer rounded-md border border-warning bg-card px-2 py-0.5 text-[10.5px] font-semibold text-foreground hover:bg-surface-hover"
+                  >
+                    Review &amp; Answer
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dismiss clarification pause notice"
+                    onClick={() => {
+                      projectSseManager.clearClarificationPause(project.id);
+                      setClarificationPause(null);
+                    }}
+                    className="cursor-pointer rounded p-0.5 text-warning-text hover:bg-card/60"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Middle 3 Zones + Assistant Dock */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Zone 2: 56px Tool Rail */}
@@ -789,8 +1061,8 @@ export default function StudioShell({
           onRunCheck={() => void executeStudioRun("analyze")}
         />
 
-        {/* Zone 3: Primary Spatial Canvas (~72% area) */}
-        <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-[#F8FAFC] dark:bg-[#18191C]">
+        {/* Zone 3: Primary Spatial Canvas (~72% area, protected >=640px on desktop) */}
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background-secondary min-[1280px]:min-w-[640px]">
           <UnifiedStudioViewport
             project={project}
             modelUrl={null}
@@ -830,10 +1102,78 @@ export default function StudioShell({
               void handleTransformSyncTo2D(changes);
             }}
           />
+          <CombinedReviewDrawer
+            projectId={project.id}
+            actorRole={
+              (currentWorkingState?.permissions?.role as
+                | "owner"
+                | "editor"
+                | "reviewer"
+                | "viewer"
+                | undefined) ?? pipelineActorRole
+            }
+            onAccepted={() => {
+              void loadCollaborationData(activeStudio);
+              void load({ silent: true });
+            }}
+            onOpenStageReview={() => setActiveWorkflowStage("review")}
+          />
+
+          {tradeoffMatrixPayload && (
+            <div
+              data-testid="studio-tradeoff-matrix-overlay"
+              className="pointer-events-auto absolute inset-x-4 bottom-4 z-30 max-h-[60%] overflow-y-auto rounded-xl shadow-xl"
+            >
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label="Close alternatives comparison"
+                  onClick={() => setTradeoffResult(null)}
+                  className="absolute right-2.5 top-2.5 z-10 cursor-pointer rounded-md p-1 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+                <AlternativesComparisonMatrix
+                  options={tradeoffMatrixPayload.options}
+                  rejectedOptions={tradeoffMatrixPayload.rejectedOptions}
+                  noOptionImprovesBaseline={
+                    tradeoffMatrixPayload.noOptionImprovesBaseline
+                  }
+                  multiHeadingGroups={tradeoffMatrixPayload.multiHeadingGroups}
+                  onSelectOption={(opt) => {
+                    if (opt.generatePrompt) {
+                      window.dispatchEvent(
+                        new CustomEvent("geoai:open-site-assistant", {
+                          detail: { prompt: opt.generatePrompt },
+                        }),
+                      );
+                    }
+                  }}
+                />
+              </div>
+            </div>
+          )}
         </main>
 
-        {/* Zone 4: Contextual Stage Inspector Panel */}
-        <StudioStagePanel
+        {/* Zone 4: Contextual Stage Inspector Panel (mutually exclusive w/ Assistant below 1600px) */}
+        {assistantOpen && !isWide1600 ? (
+          <aside
+            data-testid="studio-inspector-handle"
+            aria-label="Collapsed Workflow Inspector"
+            className="flex h-full w-9 shrink-0 flex-col items-center justify-center border-l border-border bg-card"
+          >
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event("geoai:toggle-site-assistant"))}
+              aria-label="Show Inspector Panel"
+              title="Show Inspector Panel"
+              className="cursor-pointer rounded-md px-1.5 py-3 text-[11px] font-semibold text-foreground [writing-mode:vertical-rl] hover:bg-surface-hover"
+            >
+              Inspector
+            </button>
+          </aside>
+        ) : (
+          <StudioStagePanel
           project={project}
           editor={modelEditor}
           workingState={currentWorkingState}
@@ -870,10 +1210,23 @@ export default function StudioShell({
           onJumpToBlocker={handleJumpToBlocker}
           onOpenAdvanced={() => setAdvancedDrawerOpen(true)}
         />
+        )}
 
         {/* Docked SiteAssistant Slot */}
         <div id="workspace-assistant-slot" className="min-h-0 shrink-0" />
       </div>
+
+      {!standardsBannerDismissed && standardsImpacts.length > 0 && (
+        <div className="shrink-0 border-t border-border bg-background-secondary px-3 py-1.5">
+          <StandardsUpdateBanner
+            impacts={standardsImpacts}
+            dismissed={standardsBannerDismissed}
+            onDismiss={dismissStandardsBanner}
+            onStageUpdate={(impact) => void handleStageStandardsUpdate(impact)}
+            onReviewImpact={handleReviewStandardsImpact}
+          />
+        </div>
+      )}
 
       {/* Zone 5: Collapsible Bottom Drawer (collapsed by default) */}
       <StudioBottomDrawer

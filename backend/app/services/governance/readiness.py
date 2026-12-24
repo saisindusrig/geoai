@@ -2,12 +2,46 @@
 
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import Any, Final, Sequence
 
 from app.services.governance.models import (
     DesignReadinessLiteral,
     IndependentVerificationResult,
 )
+
+
+def detect_trimesh_fallback_components(components: Sequence[dict[str, Any]] | None) -> list[str]:
+    """Return IDs of any components whose CAD B-Rep fell back to trimesh_fallback or failed worker_brep_valid."""
+    bad: list[str] = []
+    for idx, comp in enumerate(components or ()):
+        if not isinstance(comp, dict):
+            continue
+        cid = str(comp.get("id") or comp.get("name") or f"components[{idx}]")
+        meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
+        cad = comp.get("cad") if isinstance(comp.get("cad"), dict) else {}
+        univ = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+        u_cad = univ.get("cad") if isinstance(univ.get("cad"), dict) else {}
+
+        is_fallback = False
+        for holder in (comp, meta, cad, u_cad):
+            if not holder:
+                continue
+            if str(holder.get("geometry_backend") or "").strip().lower() == "trimesh_fallback":
+                is_fallback = True
+                break
+            if holder.get("worker_brep_valid") is False:
+                is_fallback = True
+                break
+            diag = holder.get("diagnostics") if isinstance(holder.get("diagnostics"), dict) else {}
+            if diag.get("worker_brep_valid") is False:
+                is_fallback = True
+                break
+            if str(diag.get("geometry_backend") or "").strip().lower() == "trimesh_fallback":
+                is_fallback = True
+                break
+        if is_fallback:
+            bad.append(cid)
+    return bad
 
 
 class ReadinessViolationError(ValueError):
@@ -86,7 +120,14 @@ def evaluate_lod_status(components: list[dict[str, Any]] | None) -> dict[str, An
     elif univ_ratio < 0.5:
         lod = 300
     elif with_fab > 0 and with_detailing > 0:
-        lod = 400
+        from app.services.governance.assembly_completeness import evaluate_assembly_completeness
+
+        completeness = evaluate_assembly_completeness(comps)
+        if completeness.passed:
+            lod = 400
+        else:
+            lod = 350
+            reasons.extend(completeness.reasons or ["Assembly completeness check did not pass for LOD 400."])
     elif with_detailing > 0 or (not has_primary_structural and univ_ratio >= 0.8):
         lod = 350
     else:
@@ -96,6 +137,7 @@ def evaluate_lod_status(components: list[dict[str, Any]] | None) -> dict[str, An
     return {
         "lod_level": lod,
         "lod_detailed": lod >= 350,
+        "lod_400_complete": lod >= 400,
         "counts": {
             "total": total,
             "with_identity": with_identity,
@@ -137,6 +179,8 @@ class DesignReadinessStateMachine:
         max_utilization: float | None = None,
         independent_verification: IndependentVerificationResult | None = None,
         compliance_claim_allowed: bool | None = None,
+        components: Sequence[dict[str, Any]] | None = None,
+        has_trimesh_fallback: bool = False,
     ) -> tuple[DesignReadinessLiteral, list[str]]:
         """Evaluate readiness state and return ``(state, blockers_to_higher_tier)``.
 
@@ -192,6 +236,13 @@ class DesignReadinessStateMachine:
 
         # 3. Check promotion from DETAILED -> COMPUTATIONALLY_VERIFIED
         verify_blockers: list[str] = []
+        fallback_ids = detect_trimesh_fallback_components(components)
+        if has_trimesh_fallback or fallback_ids:
+            sample = ", ".join(fallback_ids[:5]) if fallback_ids else "freeform component"
+            verify_blockers.append(
+                f"Exact OpenCASCADE B-Rep validation failed (geometry_backend='trimesh_fallback' or worker_brep_valid=False on {sample}); "
+                "COMPUTATIONALLY_VERIFIED is blocked."
+            )
         if not solver_converged:
             verify_blockers.append("Deterministic structural solver has not converged.")
         if max_utilization is None:

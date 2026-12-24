@@ -23,8 +23,8 @@ REFERENCE_TABLES = {
 
 
 def validate_project_references(db, project_id: int, actor_id: int, contract: BaseModel):
-    if not db.query(Project.id).filter_by(id=project_id, user_id=actor_id).first():
-        raise HTTPException(404, "Project not found")
+    from app.core.project_access import require_project_access
+    require_project_access(db, project_id, actor_id, min_role="viewer")
 
     def visit(value):
         if isinstance(value, list):

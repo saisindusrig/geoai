@@ -864,132 +864,274 @@ def test_engineering_audit_and_dossier_routes(client, db_session):
 
 
 def test_engineering_signoff_gates_and_revision_immutability(client, db_session):
-    # 1. Conceptual (< DETAILED) revision must be rejected (422)
-    proj_conc, _, sha_conc = _seed_project_revision(db_session, readiness_state="CONCEPTUAL")
+    from datetime import datetime, timedelta, timezone
+    from app.services.governance.license_registry import submit_credential, verify_credential
+
+    # Ensure distinct verifying admin user exists (no self-attestation)
+    if db_session.get(User, 99) is None:
+        db_session.add(User(id=99, name="Registry Admin", email="regadmin@example.test", role="admin", plan="admin"))
+        db_session.commit()
+
+    # 1. Conceptual (< COMPUTATIONALLY_VERIFIED) revision must be rejected (409/422)
+    proj_conc, rev_conc, sha_conc = _seed_project_revision(db_session, readiness_state="CONCEPTUAL")
     r_conc = client.post(
         f"/api/projects/{proj_conc.id}/engineering-signoff",
         json={
+            "revision_id": rev_conc.id,
+            "document_sha256": sha_conc,
             "reviewer_name": "Er. A. Kulkarni",
             "license_id": "PE-IN-1024",
             "confirmed_site_geotech": True,
-            "document_sha256": sha_conc,
         },
     )
-    assert r_conc.status_code == 422, r_conc.text
+    assert r_conc.status_code in (409, 422), r_conc.text
 
     # 2. BLOCKED revision must be rejected (422)
-    proj_blk, _, sha_blk = _seed_project_revision(db_session, readiness_state="DETAILED", overall_status="BLOCKED")
+    proj_blk, rev_blk, sha_blk = _seed_project_revision(db_session, readiness_state="DETAILED", overall_status="BLOCKED")
     r_blk = client.post(
         f"/api/projects/{proj_blk.id}/engineering-signoff",
         json={
+            "revision_id": rev_blk.id,
+            "document_sha256": sha_blk,
             "reviewer_name": "Er. A. Kulkarni",
             "license_id": "PE-IN-1024",
             "confirmed_site_geotech": True,
-            "document_sha256": sha_blk,
         },
     )
-    assert r_blk.status_code == 422, r_blk.text
+    assert r_blk.status_code in (409, 422), r_blk.text
 
-    # 3. DETAILED / COMPUTATIONALLY_VERIFIED revision checks
-    project, rev, initial_sha = _seed_project_revision(db_session, readiness_state="DETAILED")
-    original_doc = copy.deepcopy(rev.document_json)
+    # 3. DETAILED (< COMPUTATIONALLY_VERIFIED) revision must be rejected (409 or 422)
+    project_det, rev_det, sha_det = _seed_project_revision(db_session, readiness_state="DETAILED")
+    r_det = client.post(
+        f"/api/projects/{project_det.id}/engineering-signoff",
+        json={
+            "revision_id": rev_det.id,
+            "document_sha256": sha_det,
+            "reviewer_name": "Er. A. Kulkarni",
+            "license_id": "PE-IN-1024",
+            "confirmed_site_geotech": True,
+        },
+    )
+    assert r_det.status_code in (409, 422), r_det.text
+
+    # 4. COMPUTATIONALLY_VERIFIED revision checks
+    proj_cv, rev_cv, sha_cv = _seed_project_revision(db_session, readiness_state="COMPUTATIONALLY_VERIFIED")
+    # Make components pass strict Pre-Save BIM QA (registered catalog IDs, registered variants, identity, touching z-range)
+    cv_doc = copy.deepcopy(rev_cv.document_json)
+    cv_doc["components"][0]["catalog_id"] = "str_steel_i_section"
+    cv_doc["components"][0]["variant"] = "ISMB-300"
+    cv_doc["components"][0].setdefault("metadata", {})["baseplate"] = {"width_mm": 450.0, "thickness_mm": 25.0}
+    cv_doc["components"][1]["catalog_id"] = "str_steel_i_section"
+    cv_doc["components"][1]["variant"] = "ISMB-300"
+    cv_doc["components"][2]["catalog_id"] = "geo.shallow.pad_footing"
+    cv_doc["components"][2]["variant"] = "PAD-FLAT-2x2"
+    cv_doc["components"][2]["position"] = [0.0, 0.0, -0.3]  # ftg-1 top z=0.0 touches col-1 bottom z=0.0
+    for c in cv_doc["components"]:
+        var = c.get("variant") or "ISMB-300"
+        c["geometry"] = {"kind": "box", "size": [
+            c["dimensions"]["width_m"], c["dimensions"]["depth_m"], c["dimensions"]["height_m"]
+        ]}
+        c["transform"] = {"position": c["position"], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}
+        c["identity"] = {"component_id": c["id"], "catalog_id": c["catalog_id"], "family": "steel_frame", "variant": var}
+        mat_family = "concrete" if "footing" in c["catalog_id"] else "steel"
+        mat_grade = "M25" if mat_family == "concrete" else "E350"
+        w_m, d_m, h_m = (
+            float(c["dimensions"]["width_m"]),
+            float(c["dimensions"]["depth_m"]),
+            float(c["dimensions"]["height_m"]),
+        )
+        c["universal"] = {
+            "identity": {"component_id": c["id"], "catalog_id": c["catalog_id"], "family": "steel_frame", "variant": var},
+            "geometry": {
+                "profile": "box",
+                "width_mm": w_m * 1000.0,
+                "thickness_mm": d_m * 1000.0,
+                "height_mm": h_m * 1000.0,
+            },
+            "material": {"family": mat_family, "grade": mat_grade, "density_kg_m3": 2400.0 if mat_family == "concrete" else 7850.0},
+            "quantities": {"volume_m3": round(w_m * d_m * h_m, 4), "mass_kg": round(w_m * d_m * h_m * 2400.0, 2)},
+            "bim": {"achieved_lod": 350},
+        }
+    cv_doc["metadata"]["ids_validation"] = {"passed": True, "ruleset": "verified_v2"}
+    cv_doc["metadata"]["solver_meta"] = {"converged": True, "convergence_code": 0}
+    cv_doc["metadata"]["governance"] = _valid_governance_report(
+        readiness_state="COMPUTATIONALLY_VERIFIED",
+        compliance_claim_allowed=True,
+        independent_verification={
+            "verifier_id": "SteelIndependentVerifier",
+            "verifier_version": "1.0.0",
+            "passed": True,
+            "global_equilibrium_residual_kn": 0.0,
+            "deltas": [
+                {
+                    "check_id": "equilibrium_fy",
+                    "primary_value": 100.0,
+                    "independent_value": 100.0,
+                    "rel_diff": 0.0,
+                    "tolerance": 0.005,
+                    "passed": True,
+                }
+            ],
+            "blockers": [],
+        },
+    )
+    rev_cv.document_json = cv_doc
+    db_session.commit()
+    db_session.refresh(rev_cv)
+    from app.services.private_publication import document_digest
+    sha_cv = document_digest(rev_cv)
+    original_doc = copy.deepcopy(rev_cv.document_json)
+
+    # Missing revision_id / document_sha256 rejected (422)
+    r_missing_ref = client.post(
+        f"/api/projects/{proj_cv.id}/engineering-signoff",
+        json={
+            "reviewer_name": "Er. B. Deshmukh",
+            "license_id": "SE-IN-2048",
+            "confirmed_site_geotech": True,
+        },
+    )
+    assert r_missing_ref.status_code == 422, r_missing_ref.text
 
     # confirmed_site_geotech=False rejected (422)
     r_no_geo = client.post(
-        f"/api/projects/{project.id}/engineering-signoff",
+        f"/api/projects/{proj_cv.id}/engineering-signoff",
         json={
-            "reviewer_name": "Er. A. Kulkarni",
-            "license_id": "PE-IN-1024",
+            "revision_id": rev_cv.id,
+            "document_sha256": sha_cv,
+            "reviewer_name": "Er. B. Deshmukh",
+            "license_id": "SE-IN-2048",
             "confirmed_site_geotech": False,
         },
     )
     assert r_no_geo.status_code == 422, r_no_geo.text
 
-    # Mismatched document_sha256 rejected (409/422)
-    r_bad_sha = client.post(
-        f"/api/projects/{project.id}/engineering-signoff",
+    # Mismatched revision_id -> 409
+    r_bad_rev = client.post(
+        f"/api/projects/{proj_cv.id}/engineering-signoff",
         json={
-            "reviewer_name": "Er. A. Kulkarni",
-            "license_id": "PE-IN-1024",
+            "revision_id": 999999,
+            "document_sha256": sha_cv,
+            "reviewer_name": "Er. B. Deshmukh",
+            "license_id": "SE-IN-2048",
             "confirmed_site_geotech": True,
-            "document_sha256": "0" * 64,
         },
     )
-    assert r_bad_sha.status_code in (409, 422), r_bad_sha.text
+    assert r_bad_rev.status_code == 409, r_bad_rev.text
 
-    # Succeeds without optional document_sha256 (backward-compatible with EngineeringDossierDrawer.tsx)
-    r_ok_compat = client.post(
-        f"/api/projects/{project.id}/engineering-signoff",
+    # Mismatched document_sha256 rejected (409)
+    r_bad_sha = client.post(
+        f"/api/projects/{proj_cv.id}/engineering-signoff",
         json={
-            "reviewer_name": "Er. A. Kulkarni",
-            "license_id": "PE-IN-1024",
+            "revision_id": rev_cv.id,
+            "document_sha256": "0" * 64,
+            "reviewer_name": "Er. B. Deshmukh",
+            "license_id": "SE-IN-2048",
+            "confirmed_site_geotech": True,
+        },
+    )
+    assert r_bad_sha.status_code == 409, r_bad_sha.text
+
+    # Raw free-text license_id without a verified license_registry credential -> 403
+    r_unverified_lic = client.post(
+        f"/api/projects/{proj_cv.id}/engineering-signoff",
+        json={
+            "revision_id": rev_cv.id,
+            "document_sha256": sha_cv,
+            "reviewer_name": "Er. B. Deshmukh",
+            "license_id": "SE-IN-2048",
+            "design_code": "IS",
+            "confirmed_site_geotech": True,
+        },
+    )
+    assert r_unverified_lic.status_code == 403, r_unverified_lic.text
+
+    # Register and verify credential for user_id=1 by admin user_id=99
+    cred = submit_credential(
+        db_session,
+        user_id=1,
+        license_number="SE-IN-2048",
+        licensing_authority="IEI India",
+        jurisdiction="IS",
+        disciplines=["structural"],
+        evidence_document_sha256="a" * 64,
+        expires_at=datetime.now(timezone.utc) + timedelta(days=365),
+    )
+    verify_credential(
+        db_session,
+        credential_id=cred.id,
+        admin_user_id=99,
+        verification_method="ADMIN_DOCUMENT_ATTESTATION",
+    )
+
+    r_ok_sha = client.post(
+        f"/api/projects/{proj_cv.id}/engineering-signoff",
+        json={
+            "revision_id": rev_cv.id,
+            "document_sha256": sha_cv,
+            "reviewer_name": "Er. B. Deshmukh",
+            "license_id": "SE-IN-2048",
+            "credential_id": cred.id,
             "design_code": "IS",
             "notes": "Verified foundation SBC from borehole BH-01.",
             "confirmed_site_geotech": True,
         },
     )
-    assert r_ok_compat.status_code == 200, r_ok_compat.text
-    receipt = r_ok_compat.json()
-    assert receipt["documentSha256"] == initial_sha
-    assert receipt.get("readinessState") == "PROFESSIONALLY_APPROVED" or receipt.get("status") in (
-        "PROFESSIONALLY_APPROVED",
-        "ENGINEER_REVIEW_RECORDED",
-    )
+    assert r_ok_sha.status_code == 200, r_ok_sha.text
+    receipt = r_ok_sha.json()
+    assert receipt["revisionId"] == rev_cv.id
+    assert receipt["documentSha256"] == sha_cv
+    assert receipt["credentialId"] == cred.id
+    assert receipt["status"] == "PROFESSIONALLY_APPROVED"
+    assert client.get(f"/api/projects/{proj_cv.id}/engineering-audit").json()["readinessState"] == "PROFESSIONALLY_APPROVED"
 
-    # AuditLog records engineering.signoff with PROFESSIONALLY_APPROVED
+    # AuditLog stores credential snapshot hash & PROFESSIONALLY_APPROVED
     logs = (
         db_session.query(AuditLog)
-        .filter(AuditLog.project_id == project.id, AuditLog.action == "engineering.signoff")
+        .filter(AuditLog.project_id == proj_cv.id, AuditLog.action == "engineering.signoff")
         .all()
     )
     assert len(logs) >= 1
     latest_meta = logs[-1].metadata_json or {}
-    assert latest_meta.get("documentSha256") == initial_sha
-    assert latest_meta.get("readinessState") == "PROFESSIONALLY_APPROVED" or latest_meta.get("status") == "PROFESSIONALLY_APPROVED"
-
-    # GET /engineering-audit reflects PROFESSIONALLY_APPROVED for matching doc_sha
-    after_get = client.get(f"/api/projects/{project.id}/engineering-audit")
-    assert after_get.status_code == 200, after_get.text
-    after_data = after_get.json()
-    assert after_data["documentSha256"] == initial_sha
-    assert after_data["readinessState"] == "PROFESSIONALLY_APPROVED"
-
-    # Succeeds when explicit matching document_sha256 is provided on a COMPUTATIONALLY_VERIFIED revision
-    proj_cv, rev_cv, sha_cv = _seed_project_revision(db_session, readiness_state="COMPUTATIONALLY_VERIFIED")
-    r_ok_sha = client.post(
-        f"/api/projects/{proj_cv.id}/engineering-signoff",
-        json={
-            "reviewer_name": "Er. B. Deshmukh",
-            "license_id": "SE-IN-2048",
-            "design_code": "IS",
-            "confirmed_site_geotech": True,
-            "document_sha256": sha_cv,
-        },
-    )
-    assert r_ok_sha.status_code == 200, r_ok_sha.text
-    assert r_ok_sha.json()["documentSha256"] == sha_cv
-    assert client.get(f"/api/projects/{proj_cv.id}/engineering-audit").json()["readinessState"] == "PROFESSIONALLY_APPROVED"
+    assert latest_meta.get("credentialId") == cred.id
+    assert len(str(latest_meta.get("credentialSnapshotHash") or "")) == 64
 
     # CRITICAL: ModelRevision.document_json and SHA-256 MUST remain identical before & after sign-off
-    from app.services.private_publication import document_digest
-
     db_session.expire_all()
-    refreshed_rev = db_session.get(ModelRevision, rev.id)
+    refreshed_rev = db_session.get(ModelRevision, rev_cv.id)
     assert refreshed_rev.document_json == original_doc
     after_sha = document_digest(refreshed_rev)
-    assert after_sha == initial_sha
+    assert after_sha == sha_cv
 
     # Whitespace-only reviewer_name / license_id must be rejected (422)
     from app.api.routes.engineering_audit import SignOffRequest, _resolve_governance_for_revision
 
     with pytest.raises(ValidationError):
-        SignOffRequest(reviewer_name="   ", license_id="PE-IN-1024", confirmed_site_geotech=True)
+        SignOffRequest(
+            revision_id=rev_cv.id,
+            document_sha256=sha_cv,
+            reviewer_name="   ",
+            license_id="SE-IN-2048",
+            confirmed_site_geotech=True,
+        )
     with pytest.raises(ValidationError):
-        SignOffRequest(reviewer_name="Er. Valid", license_id="\t  \n", confirmed_site_geotech=True)
+        SignOffRequest(
+            revision_id=rev_cv.id,
+            document_sha256=sha_cv,
+            reviewer_name="Er. Valid",
+            license_id="\t  \n",
+            confirmed_site_geotech=True,
+        )
 
     r_ws = client.post(
-        f"/api/projects/{project.id}/engineering-signoff",
-        json={"reviewer_name": "   ", "license_id": "PE-IN-1024", "confirmed_site_geotech": True},
+        f"/api/projects/{proj_cv.id}/engineering-signoff",
+        json={
+            "revision_id": rev_cv.id,
+            "document_sha256": sha_cv,
+            "reviewer_name": "   ",
+            "license_id": "SE-IN-2048",
+            "confirmed_site_geotech": True,
+        },
     )
     assert r_ws.status_code == 422
 
@@ -1012,3 +1154,423 @@ def test_engineering_signoff_gates_and_revision_immutability(client, db_session)
     forged_get = client.get(f"/api/projects/{proj_forged.id}/engineering-audit")
     assert forged_get.status_code == 200
     assert forged_get.json()["readinessState"] != "PROFESSIONALLY_APPROVED"
+
+
+# ---------------------------------------------------------------------------
+# 9. Wave 1 M1.2 Fail-Closed Verifiers, Assembly Completeness, License Registry, IDS v2, Code Registry & Exports
+# ---------------------------------------------------------------------------
+
+
+def test_wave1_fail_closed_verifiers_and_unsupported_discipline():
+    from app.services.governance.multidiscipline_verifiers import (
+        ArchitectureIndependentVerifier,
+        RccStructuralIndependentVerifier,
+        UnsupportedDisciplineVerifier,
+        VERIFIER_REGISTRY,
+        get_verifier,
+    )
+    from app.services.governance.steel_independent_verifier import SteelIndependentVerifier
+
+    # VERIFIER_REGISTRY keys include Wave 4 timber and special_infra verifiers
+    assert set(VERIFIER_REGISTRY.keys()) == {
+        "architecture",
+        "structural_steel",
+        "structural_rcc",
+        "timber",
+        "mepf",
+        "civil",
+        "special_infra",
+    }
+
+    # Empty payloads fail closed (never 0-delta pass or 0.0 equilibrium residual default)
+    steel_empty = SteelIndependentVerifier().verify({}, {}, {})
+    assert steel_empty.passed is False
+    assert any("missing" in b.lower() or "equilibrium" in b.lower() for b in steel_empty.blockers)
+
+    rcc_empty = RccStructuralIndependentVerifier().verify({}, {}, {})
+    assert rcc_empty.passed is False
+    assert any("missing" in b.lower() or "equilibrium" in b.lower() for b in rcc_empty.blockers)
+
+    # Architecture area tolerance must be 0.001 (0.1%): a 0.2% area delta must FAIL
+    arch_fail = ArchitectureIndependentVerifier().verify(
+        {"rooms": [{"area_m2": 100.0}]},
+        {},
+        {"total_program_area_m2": 100.2},
+    )
+    assert arch_fail.passed is False
+
+    # Unknown disciplines still fail closed with UnsupportedDisciplineVerifier (while timber now resolves to TimberIndependentVerifier)
+    from app.services.governance.timber_and_special_verifiers import TimberIndependentVerifier
+
+    timber_v = get_verifier("structural", "timber")
+    assert isinstance(timber_v, TimberIndependentVerifier)
+    unknown_v = get_verifier("structural", "unknown_exotic_discipline")
+    assert isinstance(unknown_v, UnsupportedDisciplineVerifier)
+    unknown_res = unknown_v.verify({}, {}, {"some_check": 1.0})
+    assert unknown_res.passed is False
+    assert "UNSUPPORTED" in " ".join(unknown_res.blockers)
+
+
+def test_wave1_assembly_completeness_and_lod400_gating():
+    from app.services.governance.assembly_completeness import (
+        AssemblyCompletenessReport,
+        evaluate_assembly_completeness,
+    )
+    from app.services.governance.readiness import evaluate_lod_status
+
+    bare_components = [
+        {
+            "id": "col-1",
+            "category": "columns",
+            "catalog_id": "str_steel_i_section",
+            "metadata": {"assembly_id": "ASM-01", "assembly_role": "column"},
+        }
+    ]
+    report_incomplete = evaluate_assembly_completeness(
+        bare_components,
+        expected_spec={
+            "ASM-01": {
+                "roles": {"column": 1, "base_plate": 1, "anchor_bolt": 4},
+                "requires_fasteners": True,
+            }
+        },
+    )
+    assert isinstance(report_incomplete, AssemblyCompletenessReport)
+    assert report_incomplete.passed is False
+    assert len(report_incomplete.missing_roles) >= 1
+    assert len(report_incomplete.missing_fasteners_or_ports) >= 1
+
+    # Complete assembly with primary + baseplate + anchor bolts
+    complete_components = [
+        {
+            "id": "col-1",
+            "category": "columns",
+            "catalog_id": "str_steel_i_section",
+            "metadata": {"assembly_id": "ASM-01", "assembly_role": "column", "bolt_count": 4},
+        },
+        {
+            "id": "bp-1",
+            "category": "plates",
+            "catalog_id": "str_base_plate",
+            "metadata": {"assembly_id": "ASM-01", "assembly_role": "base_plate", "host_component_id": "col-1"},
+        },
+        *[
+            {
+                "id": f"ab-{i}",
+                "category": "fasteners",
+                "catalog_id": "str_anchor_bolt",
+                "metadata": {"assembly_id": "ASM-01", "assembly_role": "anchor_bolt", "host_component_id": "bp-1"},
+            }
+            for i in range(4)
+        ],
+    ]
+    report_ok = evaluate_assembly_completeness(
+        complete_components,
+        expected_spec={
+            "ASM-01": {
+                "roles": {"column": 1, "base_plate": 1, "anchor_bolt": 4},
+                "requires_fasteners": True,
+            }
+        },
+    )
+    assert report_ok.passed is True
+
+    # Bare primary-only model cannot achieve LOD 400
+    lod_bare = evaluate_lod_status([{"id": "c1", "category": "columns", "metadata": {"steel_grade": "E250"}}])
+    assert lod_bare["lod_level"] < 400
+    assert lod_bare["lod_400_complete"] is False
+
+
+def test_wave1_license_registry_conflicts_self_attestation_expiry_and_revocation(db_session):
+    from datetime import datetime, timedelta, timezone
+    from fastapi import HTTPException
+    from app.services.governance.license_registry import (
+        resolve_active_credential_for_signoff,
+        revoke_credential,
+        submit_credential,
+        verify_credential,
+    )
+
+    u1 = db_session.get(User, 1) or User(id=1, name="Eng1", email="eng1@test.local", role="user", plan="pro")
+    u2 = db_session.get(User, 2) or User(id=2, name="Eng2", email="eng2@test.local", role="user", plan="pro")
+    adm = db_session.get(User, 99) or User(id=99, name="Adm", email="adm99@test.local", role="admin", plan="admin")
+    db_session.add_all([u for u in (u1, u2, adm) if db_session.get(User, u.id) is None])
+    db_session.commit()
+
+    cred = submit_credential(
+        db_session,
+        user_id=1,
+        license_number="PE-LIC-7788",
+        licensing_authority="NSPE",
+        jurisdiction="US",
+        disciplines=["structural"],
+        evidence_document_sha256="c" * 64,
+        expires_at=datetime.now(timezone.utc) + timedelta(days=180),
+    )
+    assert cred.status == "PENDING_VERIFICATION"
+
+    # Cross-user duplicate license conflict -> 409
+    with pytest.raises(HTTPException) as exc_conflict:
+        submit_credential(
+            db_session,
+            user_id=2,
+            license_number="pe-lic-7788",
+            licensing_authority="nspe",
+            jurisdiction="us",
+            disciplines=["structural"],
+            evidence_document_sha256="d" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=180),
+        )
+    assert exc_conflict.value.status_code == 409
+
+    # Self-attestation forbidden -> 403
+    with pytest.raises(HTTPException) as exc_self:
+        verify_credential(
+            db_session,
+            credential_id=cred.id,
+            admin_user_id=1,
+            verification_method="ADMIN_DOCUMENT_ATTESTATION",
+        )
+    assert exc_self.value.status_code == 403
+
+    # Unverified credential rejected for signoff -> 403
+    with pytest.raises(HTTPException) as exc_unver:
+        resolve_active_credential_for_signoff(db_session, user_id=1, jurisdiction="US", credential_id=cred.id)
+    assert exc_unver.value.status_code == 403
+
+    # Admin verifies -> resolves cleanly
+    verified = verify_credential(
+        db_session,
+        credential_id=cred.id,
+        admin_user_id=99,
+        verification_method="REGISTRY_API",
+    )
+    assert verified.status == "VERIFIED"
+    resolved = resolve_active_credential_for_signoff(db_session, user_id=1, jurisdiction="US", credential_id=cred.id)
+    assert resolved.id == cred.id
+
+    # Revoked -> 403
+    revoke_credential(db_session, credential_id=cred.id, actor_id=99, reason="Audit suspension")
+    with pytest.raises(HTTPException) as exc_rev:
+        resolve_active_credential_for_signoff(db_session, user_id=1, jurisdiction="US", credential_id=cred.id)
+    assert exc_rev.value.status_code == 403
+
+    # Expired credential -> 403
+    exp_cred = submit_credential(
+        db_session,
+        user_id=2,
+        license_number="PE-EXP-001",
+        licensing_authority="NSPE",
+        jurisdiction="US",
+        disciplines=["structural"],
+        evidence_document_sha256="e" * 64,
+        expires_at=datetime.now(timezone.utc) - timedelta(days=1),
+    )
+    with pytest.raises(HTTPException) as exc_exp_ver:
+        verify_credential(db_session, credential_id=exp_cred.id, admin_user_id=99, verification_method="REGISTRY_API")
+    assert exc_exp_ver.value.status_code == 403
+
+
+def test_wave1_verified_v2_ids_single_facet_disciplines_and_new_code_registry():
+    from app.services.exports.ids_validator import VERIFIED_V2_IDS_PATH, validate_ifc_against_ids
+    from app.services.exports.ifc_export import generate_ifc
+    from app.services.governance.code_registry import REGISTERED_CODES
+
+    assert VERIFIED_V2_IDS_PATH.exists()
+    for code_key in (
+        "EN_1995_1_1",
+        "IS_883_2016",
+        "IS_6512_1984",
+        "USACE_EM_1110_2_2200",
+        "IS_3370_2021",
+        "AWWA_D110_2013",
+        "IS_4651_2014",
+        "BS_6349_2013",
+        "IEC_61400_1_2019",
+        "TIA_222_H",
+        "IRC_SP_114_2018",
+    ):
+        assert code_key in REGISTERED_CODES
+
+    # Steel-only, Steel-with-welds, RCC-only, MEPF-only, Civil Alignment, and Timber models pass verified_v2 IDS cleanly
+    for comp in (
+        {
+            "id": "steel-c1",
+            "name": "Column C1",
+            "category": "columns",
+            "catalog_id": "str_steel_i_section",
+            "geometry": {"kind": "box", "size": [0.3, 0.3, 4.0]},
+            "transform": {"position": [0.0, 0.0, 2.0], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+            "material": {"name": "E350", "family": "steel"},
+            "metadata": {"section_name": "ISMB 300", "utilization_ratio": 0.65, "design_code": "IS 800:2007"},
+        },
+        {
+            "id": "steel-w1",
+            "name": "Welded Steel Beam B1",
+            "category": "beams",
+            "catalog_id": "str_steel_i_section",
+            "geometry": {"kind": "box", "size": [4.0, 0.25, 0.35]},
+            "transform": {"position": [2.0, 0.0, 4.0], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+            "material": {"name": "E250", "family": "steel"},
+            "metadata": {
+                "section_name": "ISMB 350",
+                "utilization_ratio": 0.71,
+                "design_code": "IS 800:2007",
+                "welds": [{"weld_type": "SHOP_WELD", "length_mm": 150.0, "leg_mm": 6.0}],
+            },
+        },
+        {
+            "id": "rcc-c1",
+            "name": "RCC Column C1",
+            "category": "columns",
+            "catalog_id": "str_rcc_column",
+            "geometry": {"kind": "box", "size": [0.4, 0.4, 3.5]},
+            "transform": {"position": [0.0, 0.0, 1.75], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+            "material": {"name": "M30", "family": "concrete"},
+            "metadata": {"concrete_grade": "M30", "rebar_grade": "Fe500", "utilization_ratio": 0.55},
+        },
+        {
+            "id": "mep-d1",
+            "name": "HVAC Duct D1",
+            "category": "mep_hvac",
+            "catalog_id": "mep_hvac_duct_rect",
+            "geometry": {"kind": "box", "size": [0.6, 0.4, 4.0]},
+            "transform": {"position": [0.0, 0.0, 3.0], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+            "material": {"name": "GI", "family": "aluminum"},
+            "metadata": {"mepf_system": "HVAC", "utilization_ratio": 0.42},
+        },
+        {
+            "id": "civ-road-1",
+            "name": "Highway Alignment Segment",
+            "category": "road",
+            "catalog_id": "civ_road_carriageway",
+            "geometry": {"kind": "box", "size": [100.0, 7.5, 0.35]},
+            "transform": {"position": [50.0, 0.0, 0.175], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+            "material": {"name": "Asphalt", "family": "composite"},
+            "metadata": {
+                "discipline": "civil_alignment",
+                "design_code": "IRC:SP:84",
+                "chainage_start_m": 0.0,
+                "chainage_end_m": 100.0,
+                "design_speed_kmh": 80.0,
+                "superelevation_pct": 3.5,
+                "utilization_ratio": 0.60,
+            },
+        },
+        {
+            "id": "tim-beam-1",
+            "name": "Glulam Beam TB1",
+            "category": "beams",
+            "catalog_id": "tim_glulam_beam",
+            "geometry": {"kind": "box", "size": [6.0, 0.2, 0.45]},
+            "transform": {"position": [3.0, 0.0, 3.5], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+            "material": {"name": "GL24h", "family": "timber"},
+            "metadata": {
+                "discipline": "timber",
+                "design_code": "EN 1995-1-1",
+                "timber_grade": "GL24h",
+                "service_class": "SC1",
+                "moisture_pct": 12.0,
+                "load_duration_class": "medium-term",
+                "utilization_ratio": 0.58,
+            },
+        },
+    ):
+        ifc_bytes = generate_ifc(
+            {
+                "schema_version": 1,
+                "units": "metric",
+                "origin": {"lng": 77.59, "lat": 12.97, "elevation_m": 0.0, "heading_deg": 0.0},
+                "components": [comp],
+                "metadata": {"archetype": "building_steel_frame"},
+            },
+            project_name="IDS v2 Discipline Check",
+        )
+        res = validate_ifc_against_ids(ifc_bytes, ruleset="verified_v2")
+        assert res["passed"] is True, f"IDS verified_v2 failed for {comp['id']}: {res}"
+        # AchievedLOD defaults to 200 (not 400) when omitted
+        assert b"IFCLABEL('200')" in ifc_bytes or b"IFCINTEGER(200)" in ifc_bytes or b"AchievedLOD" in ifc_bytes
+
+    # Negative verified_v2 tests: valid IFC missing Pset_StruvoCivil_UniversalComponent or discipline Pset must FAIL
+    base_steel_ifc = generate_ifc(
+        {
+            "schema_version": 1,
+            "units": "metric",
+            "origin": {"lng": 77.59, "lat": 12.97, "elevation_m": 0.0, "heading_deg": 0.0},
+            "components": [
+                {
+                    "id": "neg-s1",
+                    "name": "Beam B1",
+                    "category": "beams",
+                    "catalog_id": "str_steel_i_section",
+                    "geometry": {"kind": "box", "size": [4.0, 0.25, 0.35]},
+                    "transform": {"position": [2.0, 0.0, 3.0], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+                    "material": {"name": "E250", "family": "steel"},
+                    "metadata": {"section_name": "ISMB 350", "utilization_ratio": 0.65, "design_code": "IS 800:2007"},
+                }
+            ],
+            "metadata": {"archetype": "building_steel_frame"},
+        },
+        project_name="IDS v2 Negative Check",
+    )
+    bad_ifc_no_universal = base_steel_ifc.replace(b"Pset_StruvoCivil_UniversalComponent", b"Pset_MissingUniversal")
+    bad_res_no_univ = validate_ifc_against_ids(bad_ifc_no_universal, ruleset="verified_v2")
+    assert bad_res_no_univ["passed"] is False
+
+    bad_ifc_missing_steel_pset = base_steel_ifc.replace(b"Pset_StruvoIS800", b"Pset_MissingSteel")
+    bad_res_missing_steel = validate_ifc_against_ids(bad_ifc_missing_steel_pset, ruleset="verified_v2")
+    assert bad_res_missing_steel["passed"] is False
+
+
+def test_wave1_bim_qa_counts_and_preliminary_exports_without_revision(client, db_session):
+    from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
+
+    qa_dup = evaluate_pre_save_bim_qa(
+        {
+            "components": [
+                {
+                    "id": "dup-1",
+                    "catalog_id": "str_rcc_column",
+                    "geometry": {"kind": "box", "size": [0.4, 0.4, 3.0]},
+                    "transform": {"position": [0.0, 0.0, 1.5]},
+                    "material": {"family": "concrete"},
+                    "metadata": {"host_component_id": "missing-host"},
+                },
+                {
+                    "id": "dup-1",
+                    "catalog_id": "str_rcc_column",
+                    "geometry": {"kind": "box", "size": [0.4, 0.4, 3.0]},
+                    "transform": {"position": [5.0, 0.0, 1.5]},
+                    "material": {"family": "concrete"},
+                },
+            ]
+        },
+        strict_catalog_identity=True,
+    )
+    assert qa_dup["duplicate_id_count"] >= 1
+    assert qa_dup["release_eligible"] is False
+    assert "floating_parts_count" in qa_dup and "critical_clash_count" in qa_dup
+
+    # Pre-ModelRevision project scenario exports (csv, json, geojson, pdf?mode=latest_saved) emit preliminary_preview stamp
+    u = db_session.get(User, 1) or User(id=1, name="PreRev", email="prerev@test.local", role="admin", plan="admin")
+    if db_session.get(User, 1) is None:
+        db_session.add(u)
+        db_session.flush()
+    proj = Project(user_id=1, name="Pre-Revision Scenario Only", project_type="building", center_lat=12.97, center_lng=77.59)
+    db_session.add(proj)
+    db_session.flush()
+    scen = DesignScenario(project_id=proj.id, name="Scenario Only", status="completed")
+    db_session.add(scen)
+    db_session.commit()
+
+    for path in (
+        f"/api/projects/{proj.id}/exports/csv",
+        f"/api/projects/{proj.id}/exports/json",
+        f"/api/projects/{proj.id}/exports/geojson",
+        f"/api/projects/{proj.id}/exports/pdf?mode=latest_saved",
+    ):
+        resp = client.get(path)
+        assert resp.status_code == 200, f"{path} -> {resp.status_code}: {resp.text[:200]}"
+        assert resp.headers.get("X-Struvo-Report-Mode") == "preliminary_preview"
+        assert "PRELIMINARY" in (resp.headers.get("X-Struvo-Preliminary-Stamp") or "")
+        assert resp.headers.get("X-Struvo-Export-Tier") == "preliminary_preview"

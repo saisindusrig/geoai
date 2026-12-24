@@ -92,15 +92,15 @@ describe("resolveModelUrls", () => {
     expect(resolved.modelSource).toBe("scenario_detail_files");
   });
 
-  it("falls back to latest summary when nothing else is available", () => {
+  it("does not fall back to another scenario summary when the active scenario has no model", () => {
     const resolved = resolveModelUrls({
       scenarioSummaries: [
         summary(8, "http://localhost:8000/files/latest.glb"),
         summary(4, null),
       ],
     });
-    expect(resolved.modelUrl).toBe("http://localhost:8000/files/latest.glb");
-    expect(resolved.modelSource).toBe("latest_summary");
+    expect(resolved.modelUrl).toBeNull();
+    expect(resolved.modelSource).toBeNull();
   });
 
   it("returns null when no model exists", () => {

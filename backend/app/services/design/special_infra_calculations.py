@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.engineering_constants import (
     GAMMA_WATER_KN_M3,
@@ -19,6 +19,7 @@ from app.core.engineering_constants import (
 
 
 class GravityDamStabilityRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     dam_height_m: float = Field(default=30.0, gt=2.0)
     water_depth_m: float = Field(default=27.0, gt=0.5)
     crest_width_m: float = Field(default=5.0, gt=0.5)
@@ -93,6 +94,7 @@ def calculate_gravity_dam_stability(req: GravityDamStabilityRequest) -> dict[str
 
 
 class HydraulicFlowRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     spillway_coeff_cd: float = Field(default=2.1, gt=0.5)
     spillway_length_m: float = Field(default=24.0, gt=0.5)
     spillway_head_m: float = Field(default=3.2, gt=0.05)
@@ -126,6 +128,7 @@ def calculate_hydraulic_flow(req: HydraulicFlowRequest) -> dict[str, Any]:
 
 
 class BreakwaterArmorRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     sig_wave_height_m: float = Field(default=4.5, gt=0.2)
     armor_unit_density_kg_m3: float = Field(default=PCC_DENSITY_KG_M3, gt=1500.0)
     seawater_density_kg_m3: float = Field(default=RHO_SEAWATER_KG_M3, gt=950.0)
@@ -157,6 +160,7 @@ def calculate_breakwater_armor(req: BreakwaterArmorRequest) -> dict[str, Any]:
 
 
 class TankSiloHoopRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     tank_diameter_m: float = Field(default=12.4, gt=1.0)
     liquid_depth_m: float = Field(default=6.0, gt=0.5)
     wall_thickness_m: float = Field(default=0.24, gt=0.005)
@@ -181,6 +185,7 @@ def calculate_tank_silo_hoop(req: TankSiloHoopRequest) -> dict[str, Any]:
 
 
 class TowerWindRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     tower_height_m: float = Field(default=105.0, gt=5.0)
     rotor_thrust_kn: float = Field(default=620.0, ge=0.0)
     shaft_wind_udl_kn_m: float = Field(default=4.5, ge=0.0)

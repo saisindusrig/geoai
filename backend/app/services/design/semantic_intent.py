@@ -12,6 +12,12 @@ from dataclasses import dataclass, field
 import re
 from typing import Any
 
+from app.services.assistant.unit_parser import (
+    normalize_numeric_text,
+    parse_dimension_pairs,
+    parse_floor_count,
+    parse_named_dimensions,
+)
 from app.services.design.universal_spec import SemanticDesignProfile
 
 # ---------------------------------------------------------------------------
@@ -19,6 +25,30 @@ from app.services.design.universal_spec import SemanticDesignProfile
 # ---------------------------------------------------------------------------
 
 _PROGRAM_RULES: tuple[tuple[str, tuple[str, ...], str, dict[str, Any]], ...] = (
+    # Verified 23 Specialist Facilities (explicit precedence & disambiguation)
+    ("underground_research_lab", ("underground research lab", "particle accelerator tunnel", "collider tunnel"), "road_corridor", {"category": 9, "registry_id": "STRUC-09-023", "project_type": "tunnel", "specialist": True}),
+    ("particle_accelerator_synchrotron", ("particle accelerator", "synchrotron facility", "synchrotron"), "custom_parametric", {"category": 17, "registry_id": "STRUC-17-015", "project_type": "building", "specialist": True}),
+    ("deep_geological_repository", ("deep geological waste repository", "geological waste repository", "nuclear waste repository"), "road_corridor", {"category": 9, "registry_id": "STRUC-09-022", "project_type": "tunnel", "specialist": True}),
+    ("underground_missile_silo", ("underground missile silo", "missile silo"), "custom_parametric", {"category": 17, "registry_id": "STRUC-17-003", "project_type": "building", "specialist": True}),
+    ("nuclear_power_plant", ("nuclear power plant", "nuclear reactor", "reactor containment"), "custom_parametric", {"category": 14, "registry_id": "STRUC-14-004", "project_type": "substation", "specialist": True}),
+    ("thermal_power_plant", ("thermal power plant", "coal power plant", "combined cycle power plant"), "custom_parametric", {"category": 14, "registry_id": "STRUC-14-003", "project_type": "substation", "specialist": True}),
+    ("offshore_oil_gas_platform", ("offshore oil and gas platform", "offshore oil & gas platform", "offshore jacket platform", "offshore platform"), "retaining_wall", {"category": 13, "registry_id": "STRUC-13-032", "project_type": "retaining_wall", "specialist": True}),
+    ("oil_lng_marine_terminal", ("lng marine terminal", "oil & lng marine terminal", "oil and lng marine terminal", "lng terminal"), "retaining_wall", {"category": 13, "registry_id": "STRUC-13-004", "project_type": "retaining_wall", "specialist": True}),
+    ("waste_to_energy_plant", ("waste-to-energy", "waste to energy plant", "wte plant", "incinerator"), "water_tank", {"category": 12, "registry_id": "STRUC-12-044", "project_type": "wastewater", "specialist": True}),
+    ("spaceport", ("spaceport",), "industrial_truss_shed", {"category": 10, "registry_id": "STRUC-10-016", "project_type": "building", "specialist": True}),
+    ("rocket_launch_pad", ("rocket launch pad", "flame trench"), "industrial_truss_shed", {"category": 10, "registry_id": "STRUC-10-017", "project_type": "building", "specialist": True}),
+    ("rocket_vehicle_assembly", ("rocket vehicle assembly", "vehicle assembly building"), "industrial_truss_shed", {"category": 10, "registry_id": "STRUC-10-018", "project_type": "building", "specialist": True}),
+    ("rocket_engine_test_stand", ("rocket engine test stand", "static rocket engine test stand"), "industrial_truss_shed", {"category": 10, "registry_id": "STRUC-10-019", "project_type": "building", "specialist": True}),
+    ("cement_plant", ("cement plant", "clinker plant"), "industrial_truss_shed", {"category": 5, "registry_id": "STRUC-05-012", "project_type": "building", "specialist": True}),
+    ("chemical_petrochemical_plant", ("chemical & petrochemical", "chemical plant", "petrochemical plant"), "industrial_truss_shed", {"category": 5, "registry_id": "STRUC-05-013", "project_type": "building", "specialist": True}),
+    ("oil_refinery", ("oil refinery", "petroleum refinery"), "industrial_truss_shed", {"category": 5, "registry_id": "STRUC-05-014", "project_type": "building", "specialist": True}),
+    ("paper_pulp_mill", ("paper and pulp mill", "paper mill", "pulp mill"), "industrial_truss_shed", {"category": 5, "registry_id": "STRUC-05-015", "project_type": "building", "specialist": True}),
+    ("textile_mill", ("textile mill", "spinning mill", "weaving mill"), "industrial_truss_shed", {"category": 5, "registry_id": "STRUC-05-016", "project_type": "building", "specialist": True}),
+    ("food_beverage_plant", ("food & beverage", "food and beverage plant", "food processing plant", "beverage plant"), "industrial_truss_shed", {"category": 5, "registry_id": "STRUC-05-017", "project_type": "building", "specialist": True}),
+    ("brewery_distillery", ("brewery", "distillery"), "industrial_truss_shed", {"category": 5, "registry_id": "STRUC-05-018", "project_type": "building", "specialist": True}),
+    ("pharmaceutical_plant", ("pharmaceutical plant", "pharma plant"), "industrial_truss_shed", {"category": 5, "registry_id": "STRUC-05-019", "project_type": "building", "specialist": True}),
+    ("mining_headframe", ("mining headframe", "shaft tower", "mine shaft tower"), "industrial_truss_shed", {"category": 5, "registry_id": "STRUC-05-021", "project_type": "building", "specialist": True}),
+    ("ore_processing_plant", ("ore processing", "ore crushing plant"), "industrial_truss_shed", {"category": 5, "registry_id": "STRUC-05-022", "project_type": "building", "specialist": True}),
     # Transport & Heavy Civil first so "bridge approach road" or "cable-stayed bridge" never degrades to house
     ("cable_stayed_bridge", ("cable-stayed", "cable stayed", "stay cable", "pylon bridge", "harped stays"), "bridge_cable_stayed", {"category": 6, "registry_id": "STRUC-06-008", "project_type": "bridge"}),
     ("arch_bridge", ("arch bridge", "tied arch", "spandrel arch", "masonry arch bridge", "steel arch bridge"), "bridge_arch", {"category": 6, "registry_id": "STRUC-06-004", "project_type": "bridge"}),
@@ -184,30 +214,23 @@ def _score_rules(text_norm: str, rules: tuple[tuple[str, tuple[str, ...]], ...])
 def extract_numeric_parameters(text: str) -> dict[str, Any]:
     """Parse explicit engineering numbers, grades, and dimensions without guessing."""
     raw = text or ""
-    low = _norm(raw)
+    low = _norm(normalize_numeric_text(raw))
     found: dict[str, Any] = {}
 
-    # B+G+N or G+N shorthand
+    # B+G+N or G+N shorthand / multilingual floors
     m_bg = re.search(r"\b(?:(\d+)\s*)?b\s*\+\s*g\s*\+\s*(\d+)\b", low)
     if m_bg:
         found["include_basement"] = True
         found["basement_floors"] = int(m_bg.group(1) or 1)
         found["floors"] = int(m_bg.group(2)) + 1
     else:
-        m_g = re.search(r"\bg\s*\+\s*(\d+)\b", low)
-        if m_g:
-            found["floors"] = int(m_g.group(1)) + 1
-        else:
-            m_fl = re.search(
-                r"\b(\d+)\s*[-\s]*(?:story|stories|storey|storeys|floor|floors|level|levels|tier|tiers)\b",
-                low,
-            )
-            if m_fl:
-                found["floors"] = max(1, min(60, int(m_fl.group(1))))
-            elif _phrase_present(low, "single-story") or _phrase_present(low, "single story") or _phrase_present(low, "one story"):
-                found["floors"] = 1
-            elif _phrase_present(low, "two-story") or _phrase_present(low, "two story") or _phrase_present(low, "double story"):
-                found["floors"] = 2
+        parsed_floors = parse_floor_count(raw)
+        if parsed_floors is not None:
+            found["floors"] = parsed_floors
+        elif _phrase_present(low, "single-story") or _phrase_present(low, "single story") or _phrase_present(low, "one story"):
+            found["floors"] = 1
+        elif _phrase_present(low, "two-story") or _phrase_present(low, "two story") or _phrase_present(low, "double story"):
+            found["floors"] = 2
 
     # Underground basement levels
     m_bas = re.search(r"\b(\d+)\s*[-\s]*(?:level|levels|floor|tier|story)?\s*basement", low)
@@ -218,54 +241,41 @@ def extract_numeric_parameters(text: str) -> dict[str, Any]:
         found["include_basement"] = True
         found.setdefault("basement_floors", 1)
 
-    # Footprint / W x D x H expressions
-    m_dim = re.search(
-        r"(\d+(?:\.\d+)?)\s*(?:m|meter|meters|metre|metres)?\s*[x×]\s*(\d+(?:\.\d+)?)"
-        r"(?:\s*[x×]\s*(\d+(?:\.\d+)?))?\s*(?:m|meter|meters|metre|metres|footprint|plan|hall|shed|box)?\b",
-        low,
-    )
-    if m_dim:
-        v1 = float(m_dim.group(1))
-        v2 = float(m_dim.group(2))
-        if v1 >= 3.0 and v2 >= 3.0:
-            found["width_m"] = v1
-            found["depth_m"] = v2
-            found["length_m"] = max(v1, v2)
-            if m_dim.group(3):
-                v3 = float(m_dim.group(3))
-                if 2.0 <= v3 <= 200.0:
-                    found["height_m"] = v3
+    # Footprint / W x D x H expressions (multilingual + unit-aware via unit_parser)
+    for pair in parse_dimension_pairs(raw):
+        if pair.width_m >= 3.0 and pair.depth_m >= 3.0:
+            found["width_m"] = pair.width_m
+            found["depth_m"] = pair.depth_m
+            found["length_m"] = max(pair.width_m, pair.depth_m)
+            if pair.height_m is not None and 2.0 <= pair.height_m <= 200.0:
+                found["height_m"] = pair.height_m
+            break
 
-    # Explicit named dimensions
+    # Explicit named dimensions (multilingual + unit-aware)
+    named_dims = parse_named_dimensions(raw)
+    for key in (
+        "width_m",
+        "depth_m",
+        "length_m",
+        "span_length_m",
+        "floor_height_m",
+        "clearance_m",
+        "height_m",
+        "bay_spacing_m",
+        "foundation_depth_m",
+        "overhang_m",
+    ):
+        if key not in found and key in named_dims:
+            found[key] = named_dims[key].value_m
+
     for key, pattern in (
-        ("width_m", r"(?:building_width_m|deck_width_m|width)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m?\b"),
-        ("depth_m", r"(?:building_depth_m|depth)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m?\b"),
-        ("length_m", r"(?:total\s+length|length_m|length)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b"),
-        ("span_length_m", r"(?:clear\s+span|main\s+span|span(?:\s+length)?)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b"),
-        ("floor_height_m", r"(?:floor[- ]to[- ]floor|floor\s+height|story\s+height|storey\s+height)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b"),
-        ("clearance_m", r"(?:vertical\s+clearance|clearance|headroom|eave\s+height)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b"),
-        ("bay_spacing_m", r"(?:bay\s+spacing|column\s+grid|grid\s+spacing)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b"),
-        ("foundation_depth_m", r"(?:pile\s+depth|foundation\s+depth|embedment)\s*[:=]?\s*(?:-?\s*)?(\d+(?:\.\d+)?)\s*m\b"),
-        ("overhang_m", r"(?:overhang|cantilever(?:\s+eave|\s+length)?|eave\s+projection)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b"),
         ("span_count", r"\b(\d+)\s*[-\s]*spans?\b"),
         ("girder_count", r"\b(\d+)\s*[-\s]*girders?\b"),
     ):
         if key not in found:
             m = re.search(pattern, low)
             if m:
-                val = float(m.group(1))
-                found[key] = int(val) if key in ("span_count", "girder_count") else val
-
-    # Standalone "<N>m tall" / "<N>m high" height
-    m_h = re.search(r"\b(\d+(?:\.\d+)?)\s*m\s*(?:tall|high|height)\b", low)
-    if m_h and "height_m" not in found:
-        found["height_m"] = float(m_h.group(1))
-    m_span_pre = re.search(r"\b(\d+(?:\.\d+)?)\s*[-\s]*m\s*(?:span|clear span)\b", low)
-    if m_span_pre and "span_length_m" not in found:
-        found["span_length_m"] = float(m_span_pre.group(1))
-    m_ovh_pre = re.search(r"\b(\d+(?:\.\d+)?)\s*[-\s]*m\s*(?:overhangs?|cantilevers?)\b", low)
-    if m_ovh_pre and "overhang_m" not in found:
-        found["overhang_m"] = float(m_ovh_pre.group(1))
+                found[key] = int(float(m.group(1)))
 
     # Material grades
     m_conc = re.search(r"\bm\s*(20|25|30|35|40|45|50|55|60|70|80)\b", low)
@@ -434,7 +444,9 @@ def build_semantic_design_spec(
     for prog_name, phrases, prog_arch, prog_meta in _PROGRAM_RULES:
         hits = [ph for ph in phrases if _phrase_present(norm_text, ph)]
         if hits:
-            score = sum(2 if (" " in h or "-" in h) else 1 for h in hits)
+            score = sum(max(1, len(h.split())) + (1 if "-" in h else 0) for h in hits)
+            if prog_meta.get("specialist"):
+                score += 4
             # Disambiguate bridge/civil structures from generic "building" mentions
             if prog_meta["category"] >= 6:
                 score += 2

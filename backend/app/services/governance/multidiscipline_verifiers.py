@@ -13,6 +13,7 @@ from typing import Any
 
 from app.services.governance.independent_verifier import (
     DEFAULT_REL_TOLERANCE,
+    DISCIPLINE_TOLERANCES,
     MAX_EQUILIBRIUM_RESIDUAL_KN,
     IndependentVerifier,
     compare_check_delta,
@@ -25,6 +26,10 @@ from app.services.governance.models import (
     IndependentVerificationResult,
 )
 from app.services.governance.steel_independent_verifier import SteelIndependentVerifier
+from app.services.governance.timber_and_special_verifiers import (
+    SpecialInfraIndependentVerifier,
+    TimberIndependentVerifier,
+)
 
 _G_M_S2 = 9.80665
 
@@ -39,14 +44,14 @@ def _finite_float(val: Any, name: str) -> float:
 def _extract_equilibrium_residual(
     solver_results: dict[str, Any],
     max_residual_kn: float,
-) -> float:
+) -> tuple[float, bool]:
     if "applied_forces_kn" in solver_results and "support_reactions_kn" in solver_results:
         _ok, res = verify_equilibrium_residual(
             solver_results["applied_forces_kn"],
             solver_results["support_reactions_kn"],
             max_residual_kn=max_residual_kn,
         )
-        return res
+        return res, True
     if isinstance(solver_results.get("reactions"), dict) and "applied_total_kn" in solver_results:
         rxns = [
             [
@@ -61,19 +66,24 @@ def _extract_equilibrium_residual(
             rxns,
             max_residual_kn=max_residual_kn,
         )
-        return res
+        return res, True
+    if "applied_total_fz_kn" in solver_results and "reaction_total_fz_kn" in solver_results:
+        ap_fz = _finite_float(solver_results["applied_total_fz_kn"], "applied_total_fz_kn")
+        rx_fz = _finite_float(solver_results["reaction_total_fz_kn"], "reaction_total_fz_kn")
+        return abs(ap_fz + rx_fz), True
     if isinstance(solver_results.get("equilibriumProof"), dict):
         eqp = solver_results["equilibriumProof"]
+        has_any = any(k in eqp for k in ("residualFxKn", "residualFyKn", "residualFzKn", "maxResidualKn"))
         vals = [
             _finite_float(eqp.get("residualFxKn", 0.0), "residualFxKn"),
             _finite_float(eqp.get("residualFyKn", 0.0), "residualFyKn"),
             _finite_float(eqp.get("residualFzKn", 0.0), "residualFzKn"),
             _finite_float(eqp.get("maxResidualKn", 0.0), "maxResidualKn"),
         ]
-        return max(abs(v) for v in vals)
+        return max(abs(v) for v in vals), has_any
     if "global_equilibrium_residual_kn" in solver_results:
-        return abs(_finite_float(solver_results["global_equilibrium_residual_kn"], "global_equilibrium_residual_kn"))
-    return 0.0
+        return abs(_finite_float(solver_results["global_equilibrium_residual_kn"], "global_equilibrium_residual_kn")), True
+    return 0.0, False
 
 
 class ArchitectureIndependentVerifier:
@@ -86,9 +96,19 @@ class ArchitectureIndependentVerifier:
         self,
         *,
         rel_tolerance: float = DEFAULT_REL_TOLERANCE,
+        area_tolerance: float | None = None,
         max_equilibrium_residual_kn: float = MAX_EQUILIBRIUM_RESIDUAL_KN,
     ) -> None:
         self.rel_tolerance = float(rel_tolerance)
+        self.area_tolerance = float(
+            area_tolerance
+            if area_tolerance is not None
+            else (
+                DISCIPLINE_TOLERANCES["architecture"]["area"]
+                if self.rel_tolerance == DEFAULT_REL_TOLERANCE
+                else self.rel_tolerance
+            )
+        )
         self.max_equilibrium_residual_kn = float(max_equilibrium_residual_kn)
 
     def verify(
@@ -98,7 +118,7 @@ class ArchitectureIndependentVerifier:
         solver_results: dict[str, Any],
     ) -> IndependentVerificationResult:
         deltas: list[IndependentCheckDelta] = []
-        residual = _extract_equilibrium_residual(solver_results, self.max_equilibrium_residual_kn)
+        residual, _has_eq = _extract_equilibrium_residual(solver_results, self.max_equilibrium_residual_kn)
         if "area_balance_residual_m2" in solver_results:
             residual = max(
                 residual,
@@ -256,9 +276,34 @@ class ArchitectureIndependentVerifier:
                         "arch_room_area_conservation_m2",
                         p_area_val,
                         ind_area,
-                        tolerance=self.rel_tolerance,
+                        tolerance=self.area_tolerance,
                     )
                 )
+            raw_wall_void = solver_results.get("wall_and_void_area_m2", design_basis.get("wall_and_void_area_m2"))
+            if raw_wall_void is not None and gfa is not None:
+                wv_val = _finite_float(raw_wall_void, "wall_and_void_area_m2")
+                gfa_val = _finite_float(gfa, "gross_floor_area_m2")
+                if wv_val < -1e-4 or wv_val > gfa_val + 1e-4:
+                    deltas.append(
+                        IndependentCheckDelta(
+                            check_id="arch_gross_net_wall_balance_m2",
+                            primary_value=p_area_val + wv_val,
+                            independent_value=gfa_val,
+                            rel_diff=1.0,
+                            tolerance=self.area_tolerance,
+                            passed=False,
+                            note=f"Wall & partition allowance {wv_val:.4f} m^2 out of physical bounds [0, {gfa_val:.4f}].",
+                        )
+                    )
+                else:
+                    deltas.append(
+                        compare_check_delta(
+                            "arch_gross_net_wall_balance_m2",
+                            p_area_val + wv_val,
+                            gfa_val,
+                            tolerance=self.area_tolerance,
+                        )
+                    )
 
         return evaluate_deltas_and_result(
             verifier_id=self.verifier_id,
@@ -267,7 +312,9 @@ class ArchitectureIndependentVerifier:
             deltas=deltas,
             mass_reconciliation_rel_diff=area_rel_diff,
             max_equilibrium_residual_kn=self.max_equilibrium_residual_kn,
-            mass_tolerance=self.rel_tolerance,
+            mass_tolerance=self.area_tolerance,
+            min_required_checks=1,
+            equilibrium_evidence_present=True,
         )
 
 
@@ -281,9 +328,19 @@ class RccStructuralIndependentVerifier:
         self,
         *,
         rel_tolerance: float = DEFAULT_REL_TOLERANCE,
+        area_tolerance: float | None = None,
         max_equilibrium_residual_kn: float = MAX_EQUILIBRIUM_RESIDUAL_KN,
     ) -> None:
         self.rel_tolerance = float(rel_tolerance)
+        self.area_tolerance = float(
+            area_tolerance
+            if area_tolerance is not None
+            else (
+                DISCIPLINE_TOLERANCES["architecture"]["area"]
+                if self.rel_tolerance == DEFAULT_REL_TOLERANCE
+                else self.rel_tolerance
+            )
+        )
         self.max_equilibrium_residual_kn = float(max_equilibrium_residual_kn)
 
     def verify(
@@ -293,7 +350,7 @@ class RccStructuralIndependentVerifier:
         solver_results: dict[str, Any],
     ) -> IndependentVerificationResult:
         deltas: list[IndependentCheckDelta] = []
-        residual_kn = _extract_equilibrium_residual(solver_results, self.max_equilibrium_residual_kn)
+        residual_kn, has_eq = _extract_equilibrium_residual(solver_results, self.max_equilibrium_residual_kn)
 
         # 1. RCC Beam Flexure Check (IS 456 / ACI 318 / EC2, singly & doubly reinforced)
         beam = solver_results.get("beam_flexure")
@@ -566,6 +623,8 @@ class RccStructuralIndependentVerifier:
             mass_reconciliation_rel_diff=mass_rel_diff,
             max_equilibrium_residual_kn=self.max_equilibrium_residual_kn,
             mass_tolerance=self.rel_tolerance,
+            min_required_checks=1,
+            equilibrium_evidence_present=has_eq,
         )
 
 
@@ -579,9 +638,19 @@ class MepfIndependentVerifier:
         self,
         *,
         rel_tolerance: float = DEFAULT_REL_TOLERANCE,
+        area_tolerance: float | None = None,
         max_equilibrium_residual_kn: float = MAX_EQUILIBRIUM_RESIDUAL_KN,
     ) -> None:
         self.rel_tolerance = float(rel_tolerance)
+        self.area_tolerance = float(
+            area_tolerance
+            if area_tolerance is not None
+            else (
+                DISCIPLINE_TOLERANCES["architecture"]["area"]
+                if self.rel_tolerance == DEFAULT_REL_TOLERANCE
+                else self.rel_tolerance
+            )
+        )
         self.max_equilibrium_residual_kn = float(max_equilibrium_residual_kn)
 
     def verify(
@@ -591,7 +660,7 @@ class MepfIndependentVerifier:
         solver_results: dict[str, Any],
     ) -> IndependentVerificationResult:
         deltas: list[IndependentCheckDelta] = []
-        residual = _extract_equilibrium_residual(solver_results, self.max_equilibrium_residual_kn)
+        residual, _has_eq = _extract_equilibrium_residual(solver_results, self.max_equilibrium_residual_kn)
         mass_rel_diff = 0.0
 
         # 1. HVAC Psychrometric Sensible/Latent Energy Balance
@@ -735,6 +804,8 @@ class MepfIndependentVerifier:
             mass_reconciliation_rel_diff=mass_rel_diff,
             max_equilibrium_residual_kn=self.max_equilibrium_residual_kn,
             mass_tolerance=self.rel_tolerance,
+            min_required_checks=1,
+            equilibrium_evidence_present=True,
         )
 
 
@@ -748,9 +819,19 @@ class CivilGeotechIndependentVerifier:
         self,
         *,
         rel_tolerance: float = DEFAULT_REL_TOLERANCE,
+        area_tolerance: float | None = None,
         max_equilibrium_residual_kn: float = MAX_EQUILIBRIUM_RESIDUAL_KN,
     ) -> None:
         self.rel_tolerance = float(rel_tolerance)
+        self.area_tolerance = float(
+            area_tolerance
+            if area_tolerance is not None
+            else (
+                DISCIPLINE_TOLERANCES["architecture"]["area"]
+                if self.rel_tolerance == DEFAULT_REL_TOLERANCE
+                else self.rel_tolerance
+            )
+        )
         self.max_equilibrium_residual_kn = float(max_equilibrium_residual_kn)
 
     def verify(
@@ -760,7 +841,7 @@ class CivilGeotechIndependentVerifier:
         solver_results: dict[str, Any],
     ) -> IndependentVerificationResult:
         deltas: list[IndependentCheckDelta] = []
-        residual = _extract_equilibrium_residual(solver_results, self.max_equilibrium_residual_kn)
+        residual, _has_eq = _extract_equilibrium_residual(solver_results, self.max_equilibrium_residual_kn)
         mass_rel_diff = 0.0
 
         # 1. Horizontal Clothoid Spiral & Rail Equilibrium Cant / Highway Superelevation
@@ -871,12 +952,36 @@ class CivilGeotechIndependentVerifier:
                                 note=f"Hydraulic grade line {h_v:.3f} m exceeds energy grade line {e_v:.3f} m.",
                             )
                         )
+                    else:
+                        deltas.append(
+                            IndependentCheckDelta(
+                                check_id=f"civil_hgl_le_egl_{idx}",
+                                primary_value=h_v,
+                                independent_value=e_v,
+                                rel_diff=0.0,
+                                tolerance=self.rel_tolerance,
+                                passed=True,
+                                note=f"Hydraulic grade line {h_v:.3f} m <= energy grade line {e_v:.3f} m.",
+                            )
+                        )
 
         # 4. Geotechnical Bearing Capacity (IS 6403 / Prandtl-Reissner) & Slope Stability
         geo = solver_results.get("geotech")
         if isinstance(geo, dict):
             if "seepage_flux_residual" in geo:
-                residual = max(residual, abs(_finite_float(geo["seepage_flux_residual"], "seepage_flux_residual")))
+                seep_res = abs(_finite_float(geo["seepage_flux_residual"], "seepage_flux_residual"))
+                residual = max(residual, seep_res)
+                deltas.append(
+                    IndependentCheckDelta(
+                        check_id="civil_geotech_seepage_flux_residual",
+                        primary_value=seep_res,
+                        independent_value=0.0,
+                        rel_diff=seep_res,
+                        tolerance=self.max_equilibrium_residual_kn,
+                        passed=seep_res <= self.max_equilibrium_residual_kn,
+                        note=f"Darcy seepage flux balance residual={seep_res:.3e} <= {self.max_equilibrium_residual_kn:.3e}.",
+                    )
+                )
             if all(k in geo for k in ("c_kpa", "phi_deg", "gamma_kn_m3", "df_m", "b_m", "q_ult_kpa")):
                 phi_rad = math.radians(_finite_float(geo["phi_deg"], "phi_deg"))
                 tan_phi = math.tan(phi_rad)
@@ -899,18 +1004,21 @@ class CivilGeotechIndependentVerifier:
             if "fos" in geo and "required_fos" in geo:
                 fos_val = _finite_float(geo["fos"], "fos")
                 req_fos = _finite_float(geo["required_fos"], "required_fos")
-                if fos_val < req_fos:
-                    deltas.append(
-                        IndependentCheckDelta(
-                            check_id="civil_geotech_fos",
-                            primary_value=fos_val,
-                            independent_value=req_fos,
-                            rel_diff=compute_relative_diff(fos_val, req_fos),
-                            tolerance=self.rel_tolerance,
-                            passed=False,
-                            note=f"Geotechnical FoS {fos_val:.3f} is below required {req_fos:.3f}.",
-                        )
+                deltas.append(
+                    IndependentCheckDelta(
+                        check_id="civil_geotech_fos",
+                        primary_value=fos_val,
+                        independent_value=req_fos,
+                        rel_diff=0.0 if fos_val >= req_fos else compute_relative_diff(fos_val, req_fos),
+                        tolerance=self.rel_tolerance,
+                        passed=fos_val >= req_fos,
+                        note=(
+                            f"Geotechnical FoS {fos_val:.3f} >= required {req_fos:.3f}."
+                            if fos_val >= req_fos
+                            else f"Geotechnical FoS {fos_val:.3f} is below required {req_fos:.3f}."
+                        ),
                     )
+                )
 
         return evaluate_deltas_and_result(
             verifier_id=self.verifier_id,
@@ -920,15 +1028,223 @@ class CivilGeotechIndependentVerifier:
             mass_reconciliation_rel_diff=mass_rel_diff,
             max_equilibrium_residual_kn=self.max_equilibrium_residual_kn,
             mass_tolerance=self.rel_tolerance,
+            min_required_checks=1,
+            equilibrium_evidence_present=True,
         )
 
+
+class BespokeIndependentVerifier:
+    """Independent checker for bespoke 3D frames, curved shells, dynamics, and mass conservation."""
+
+    verifier_id: str = "bespoke-independent-verifier"
+    verifier_version: str = "1.0.0"
+
+    def __init__(
+        self,
+        *,
+        rel_tolerance: float = 0.01,
+        max_equilibrium_residual_kn: float = MAX_EQUILIBRIUM_RESIDUAL_KN,
+    ) -> None:
+        self.rel_tolerance = float(rel_tolerance)
+        self.max_equilibrium_residual_kn = float(max_equilibrium_residual_kn)
+
+    def verify(
+        self,
+        document: dict[str, Any],
+        design_basis: dict[str, Any],
+        solver_results: dict[str, Any],
+    ) -> IndependentVerificationResult:
+        if not isinstance(solver_results, dict) or not solver_results:
+            return IndependentVerificationResult(
+                verifier_id=self.verifier_id,
+                verifier_version=self.verifier_version,
+                passed=False,
+                global_equilibrium_residual_kn=0.0,
+                mass_reconciliation_rel_diff=0.0,
+                deltas=[],
+                blockers=["Bespoke independent verification received empty solver results (fail-closed)."],
+            )
+
+        deltas: list[IndependentCheckDelta] = []
+        residual_kn, has_eq = _extract_equilibrium_residual(solver_results, self.max_equilibrium_residual_kn)
+        mass_rel_diff = 0.0
+
+        # 1. Stability & Equilibrium check (overturning/sliding)
+        stab = solver_results.get("stability")
+        if isinstance(stab, dict) and "overturning_fs" in stab and "sliding_fs" in stab:
+            fs_ot = _finite_float(stab["overturning_fs"], "overturning_fs")
+            fs_sl = _finite_float(stab["sliding_fs"], "sliding_fs")
+            deltas.append(
+                IndependentCheckDelta(
+                    check_id="bespoke_overturning_fs",
+                    primary_value=fs_ot,
+                    independent_value=1.5,
+                    rel_diff=0.0 if fs_ot >= 1.5 else compute_relative_diff(fs_ot, 1.5),
+                    tolerance=self.rel_tolerance,
+                    passed=fs_ot >= 1.5,
+                    note=f"Overturning FS={fs_ot:.3f} vs 1.50 minimum.",
+                )
+            )
+            deltas.append(
+                IndependentCheckDelta(
+                    check_id="bespoke_sliding_fs",
+                    primary_value=fs_sl,
+                    independent_value=1.5,
+                    rel_diff=0.0 if fs_sl >= 1.5 else compute_relative_diff(fs_sl, 1.5),
+                    tolerance=self.rel_tolerance,
+                    passed=fs_sl >= 1.5,
+                    note=f"Sliding FS={fs_sl:.3f} vs 1.50 minimum.",
+                )
+            )
+
+        # 2. Governing member axial + moment interaction check
+        if isinstance(solver_results.get("member_summary"), dict):
+            ms = solver_results["member_summary"]
+            if "max_member_dcr" in ms:
+                dcr = _finite_float(ms["max_member_dcr"], "max_member_dcr")
+                deltas.append(
+                    IndependentCheckDelta(
+                        check_id="bespoke_max_member_dcr",
+                        primary_value=dcr,
+                        independent_value=1.0,
+                        rel_diff=0.0 if dcr <= 1.0 else compute_relative_diff(dcr, 1.0),
+                        tolerance=self.rel_tolerance,
+                        passed=dcr <= 1.0,
+                        note=f"Max member DCR={dcr:.3f} <= 1.00.",
+                    )
+                )
+
+        # 3. Curved Shell FEA independent flexural/deflection & equilibrium cross-check
+        shell_fea = solver_results.get("shell_fea")
+        if isinstance(shell_fea, dict):
+            if "global_equilibrium_residual_kn" in shell_fea:
+                sh_res = abs(_finite_float(shell_fea["global_equilibrium_residual_kn"], "shell_eq_res"))
+                residual_kn = max(residual_kn, sh_res)
+                has_eq = True
+            if "applied_total_fz_kn" in shell_fea and "reaction_total_fz_kn" in shell_fea:
+                ap_z = _finite_float(shell_fea["applied_total_fz_kn"], "applied_total_fz_kn")
+                rx_z = _finite_float(shell_fea["reaction_total_fz_kn"], "reaction_total_fz_kn")
+                residual_kn = max(residual_kn, abs(ap_z + rx_z))
+                has_eq = True
+            if all(k in shell_fea for k in ("mxx_knm_m", "myy_knm_m", "mxy_knm_m", "wood_armer_mx_bot")):
+                mxx = _finite_float(shell_fea["mxx_knm_m"], "mxx_knm_m")
+                myy = _finite_float(shell_fea["myy_knm_m"], "myy_knm_m")
+                mxy = _finite_float(shell_fea["mxy_knm_m"], "mxy_knm_m")
+                abs_mxy = abs(mxy)
+                wa_mx = mxx + abs_mxy
+                wa_my = myy + abs_mxy
+                if wa_mx < 0.0:
+                    wa_mx = 0.0
+                    wa_my = max(0.0, myy + (mxy * mxy) / max(abs(mxx), 1e-12))
+                elif wa_my < 0.0:
+                    wa_my = 0.0
+                    wa_mx = max(0.0, mxx + (mxy * mxy) / max(abs(myy), 1e-12))
+                deltas.append(
+                    compare_check_delta(
+                        "bespoke_shell_wood_armer_mx_bot",
+                        _finite_float(shell_fea["wood_armer_mx_bot"], "wood_armer_mx_bot"),
+                        wa_mx,
+                        tolerance=self.rel_tolerance,
+                    )
+                )
+                if "wood_armer_my_bot" in shell_fea:
+                    deltas.append(
+                        compare_check_delta(
+                            "bespoke_shell_wood_armer_my_bot",
+                            _finite_float(shell_fea["wood_armer_my_bot"], "wood_armer_my_bot"),
+                            wa_my,
+                            tolerance=self.rel_tolerance,
+                        )
+                    )
+
+        # 4. Component Mass Reconciliation against document volumes * densities
+        comps = document.get("components")
+        primary_mass = solver_results.get("total_mass_kg", design_basis.get("total_mass_kg"))
+        if primary_mass is not None and isinstance(comps, list) and comps:
+            ind_mass = 0.0
+            has_comp_mass = False
+            for c in comps:
+                if not isinstance(c, dict):
+                    continue
+                if c.get("quantity_included") is False:
+                    continue
+                u = c.get("universal") if isinstance(c.get("universal"), dict) else {}
+                qty = u.get("quantities") if isinstance(u.get("quantities"), dict) else {}
+                mat = u.get("material") if isinstance(u.get("material"), dict) else {}
+                vol = qty.get("volume_m3")
+                dens = mat.get("density_kg_m3")
+                if vol is not None and dens is not None:
+                    ind_mass += _finite_float(vol, "volume_m3") * _finite_float(dens, "density_kg_m3")
+                    has_comp_mass = True
+                elif qty.get("mass_kg") is not None:
+                    ind_mass += _finite_float(qty["mass_kg"], "mass_kg")
+                    has_comp_mass = True
+            if has_comp_mass and ind_mass > 0.0:
+                p_mass = _finite_float(primary_mass, "total_mass_kg")
+                mass_rel_diff = compute_relative_diff(p_mass, ind_mass)
+                deltas.append(
+                    compare_check_delta(
+                        "bespoke_mass_reconciliation_kg",
+                        p_mass,
+                        ind_mass,
+                        tolerance=0.005,
+                    )
+                )
+
+        return evaluate_deltas_and_result(
+            verifier_id=self.verifier_id,
+            verifier_version=self.verifier_version,
+            global_equilibrium_residual_kn=residual_kn,
+            deltas=deltas,
+            mass_reconciliation_rel_diff=mass_rel_diff,
+            max_equilibrium_residual_kn=self.max_equilibrium_residual_kn,
+            mass_tolerance=0.005,
+            min_required_checks=1,
+            equilibrium_evidence_present=has_eq,
+        )
+
+
+class UnsupportedDisciplineVerifier:
+    """Fail-closed independent verifier for unsupported disciplines (e.g. timber or unknown)."""
+
+    verifier_id: str = "unsupported-discipline-verifier"
+    verifier_version: str = "1.0.0"
+    coverage: str = "UNSUPPORTED"
+
+    def __init__(self, discipline: str = "unknown") -> None:
+        self.discipline = str(discipline or "unknown")
+        self.passed = False
+
+    def verify(
+        self,
+        document: dict[str, Any],
+        design_basis: dict[str, Any],
+        solver_results: dict[str, Any],
+    ) -> IndependentVerificationResult:
+        _ = (document, design_basis, solver_results)
+        return IndependentVerificationResult(
+            verifier_id=self.verifier_id,
+            verifier_version=self.verifier_version,
+            passed=False,
+            global_equilibrium_residual_kn=0.0,
+            mass_reconciliation_rel_diff=0.0,
+            deltas=[],
+            blockers=[
+                f"Independent verification is UNSUPPORTED for discipline '{self.discipline}' (fail-closed)."
+            ],
+        )
+
+
+_BESPOKE_VERIFIER = BespokeIndependentVerifier()
 
 VERIFIER_REGISTRY: dict[str, IndependentVerifier] = {
     "architecture": ArchitectureIndependentVerifier(),
     "structural_steel": SteelIndependentVerifier(),
     "structural_rcc": RccStructuralIndependentVerifier(),
+    "timber": TimberIndependentVerifier(),
     "mepf": MepfIndependentVerifier(),
     "civil": CivilGeotechIndependentVerifier(),
+    "special_infra": SpecialInfraIndependentVerifier(),
 }
 
 
@@ -937,17 +1253,42 @@ def get_verifier(studio: str, discipline: str | None = None) -> IndependentVerif
     studio_key = studio.strip().lower()
     disc_key = (discipline or "").strip().lower()
 
+    if studio_key in ("bespoke", "freeform", "bespoke_first_principles") or disc_key in (
+        "bespoke",
+        "freeform",
+        "bespoke_first_principles",
+    ):
+        return _BESPOKE_VERIFIER
+
+    if studio_key in ("timber", "glulam", "clt") or disc_key in ("timber", "glulam", "clt", "en1995", "is883"):
+        return VERIFIER_REGISTRY["timber"]
+    if studio_key in ("special_infra", "hydraulic", "marine") or disc_key in (
+        "special_infra",
+        "dam",
+        "gravity_dam",
+        "tank",
+        "water_tank",
+        "breakwater",
+        "wind_turbine",
+        "offshore",
+        "is6512",
+        "is3370",
+        "iec61400",
+    ):
+        return VERIFIER_REGISTRY["special_infra"]
     if studio_key in ("architecture", "arch"):
+        if disc_key and disc_key not in ("architecture", "arch", "spatial"):
+            return UnsupportedDisciplineVerifier(disc_key)
         return VERIFIER_REGISTRY["architecture"]
     if studio_key in ("structural", "structure"):
         if disc_key in ("steel", "is800", "aisc", "ec3", "structural_steel"):
             return VERIFIER_REGISTRY["structural_steel"]
-        return VERIFIER_REGISTRY["structural_rcc"]
+        if disc_key in ("", "rcc", "concrete", "is456", "aci318", "ec2", "structural_rcc"):
+            return VERIFIER_REGISTRY["structural_rcc"]
+        return UnsupportedDisciplineVerifier(disc_key)
     if studio_key in ("mepf", "mep", "hvac", "electrical", "plumbing", "fire"):
         return VERIFIER_REGISTRY["mepf"]
     if studio_key in ("civil", "infra", "infrastructure", "geotech", "geotechnical"):
         return VERIFIER_REGISTRY["civil"]
 
-    raise ValueError(
-        f"No independent verifier registered for studio={studio!r}, discipline={discipline!r}."
-    )
+    return UnsupportedDisciplineVerifier(disc_key or studio_key)

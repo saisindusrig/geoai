@@ -114,20 +114,22 @@ export function convertCurrencyBenchmark(
 }
 
 export function formatMoney(
-  amount: number,
+  amount: number | null | undefined,
   currencyInput: string = "INR",
   options?: {
     compact?: boolean;
     decimals?: number;
     convertFrom?: string | null;
+    unknownLabel?: string;
   },
 ): string {
+  if (amount == null || !Number.isFinite(amount)) {
+    return options?.unknownLabel ?? "Unknown";
+  }
   const target = normalizeCurrency(currencyInput);
   const meta = CURRENCY_META[target];
   const source = options?.convertFrom ? normalizeCurrency(options.convertFrom) : target;
-  const value = Number.isFinite(amount)
-    ? convertCurrencyBenchmark(amount, source, target)
-    : 0;
+  const value = convertCurrencyBenchmark(amount, source, target);
 
   if (options?.compact !== false) {
     if (target === "INR") {

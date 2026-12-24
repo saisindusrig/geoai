@@ -180,6 +180,39 @@ def ingest_mesh_3d(
     bmax = np.max(np.vstack(all_maxs), axis=0)
     extents = bmax - bmin
     max_extent = float(np.max(extents))
+    if not math.isfinite(max_extent) or max_extent <= 1e-9:
+        return IngestedAttachmentSummary(
+            attachment_id=attachment_id,
+            filename=filename,
+            sha256=sha256,
+            byte_size=len(raw_bytes),
+            detected_format=detected_format,  # type: ignore[arg-type]
+            quarantined=True,
+            quarantine_reason="3D mesh has zero or non-finite bounding extent.",
+            preflight_quality={
+                "mesh_valid": False,
+                "mesh_count": len(meshes),
+                "triangle_count": triangle_count,
+                "vertex_count": vertex_count,
+            },
+            extracted_facts={
+                "reference_only_notice": (
+                    "Raw 3D mesh inspected as GEOMETRY_REFERENCE_ONLY. Structural sections, steel grades, "
+                    "bolts, rebar, and code compliance are NOT inferred from triangles."
+                )
+            },
+            confidence_summary={
+                "mesh_bounds": "MISSING_ASSUMED",
+                "scale_units": "MISSING_ASSUMED",
+                "structural_sections": "MISSING_ASSUMED",
+                "material_grades": "MISSING_ASSUMED",
+            },
+            provenance_tag="GEOMETRY_REFERENCE_ONLY",
+            readiness_cap="PRELIMINARY",
+            requires_clarification=True,
+            clarification_reasons=["The 3D mesh has zero spatial extent; verify export scale and re-upload."],
+        )
+
     watertight = all(bool(m.is_watertight) for m in meshes)
     bounds_dict = {
         "min_xyz": [round(float(v), 4) for v in bmin],
@@ -187,10 +220,23 @@ def ingest_mesh_3d(
         "extents_xyz": [round(float(v), 4) for v in extents],
     }
 
+    total_area_raw = sum(float(m.area) for m in meshes if math.isfinite(float(m.area)))
+    total_vol_raw = (
+        sum(abs(float(m.volume)) for m in meshes if math.isfinite(float(m.volume)))
+        if watertight
+        else None
+    )
+    scale_hint = _implied_scale_hint(max_extent)
+    scale_outlier = max_extent > 1_000_000.0 or max_extent < 0.05
+
     clarification_reasons: list[str] = []
     if not watertight:
         clarification_reasons.append(
             "Uploaded raw 3D mesh is not watertight; confirm whether it is a visual massing envelope only."
+        )
+    if scale_outlier:
+        clarification_reasons.append(
+            f"Raw 3D mesh maximum extent ({max_extent:.4g} raw units) is outside typical metre bounds; confirm whether units are mm, cm, m, or ft."
         )
 
     return IngestedAttachmentSummary(
@@ -207,14 +253,20 @@ def ingest_mesh_3d(
             "triangle_count": triangle_count,
             "vertex_count": vertex_count,
             "watertight": watertight,
+            "is_watertight": watertight,
+            "scale_outlier": scale_outlier,
         },
         extracted_facts={
             "mesh_count": len(meshes),
             "triangle_count": triangle_count,
             "vertex_count": vertex_count,
             "watertight": watertight,
+            "is_watertight": watertight,
             "bounds_raw": bounds_dict,
-            "implied_scale_hint": _implied_scale_hint(max_extent) if math.isfinite(max_extent) else "unknown",
+            "surface_area_raw": round(total_area_raw, 4) if math.isfinite(total_area_raw) else None,
+            "volume_raw": round(total_vol_raw, 4) if (total_vol_raw is not None and math.isfinite(total_vol_raw)) else None,
+            "implied_scale_hint": scale_hint,
+            "scale_unit_status": "UNVERIFIED",
             "reference_only_notice": (
                 "Raw 3D mesh inspected as GEOMETRY_REFERENCE_ONLY. Structural sections, steel grades, "
                 "bolts, rebar, and code compliance are NOT inferred from triangles."

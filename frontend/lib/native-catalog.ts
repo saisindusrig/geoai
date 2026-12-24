@@ -7,11 +7,39 @@ import type { UniversalComponentData } from "./universal-component";
 type Detail = "detailed" | "simplified" | "metrics";
 type Evaluation = NonNullable<UniversalComponentData["cad"]>;
 type Result = Evaluation & { mesh?: unknown };
-type Entry = { geometry?: THREE.BufferGeometry; metrics: Evaluation; positions?: Float32Array; indices?: Uint32Array };
+type Entry = {
+  geometry?: THREE.BufferGeometry;
+  metrics: Evaluation;
+  positions?: Float32Array;
+  indices?: Uint32Array;
+  refCount: number;
+  lastAccessed: number;
+  byteLength: number;
+};
+
+type MaterialEntry = {
+  material: THREE.Material;
+  refCount: number;
+  lastAccessed: number;
+};
+
+type TextureEntry = {
+  texture: THREE.Texture;
+  refCount: number;
+  lastAccessed: number;
+};
+
+const MAX_CACHE_ENTRIES = 512;
+const MAX_CACHE_BYTES = 128 * 1024 * 1024;
+const MAX_MATERIAL_ENTRIES = 256;
+const MAX_TEXTURE_ENTRIES = 128;
 
 const cache = new Map<string, Entry>();
+const materialCache = new Map<string, MaterialEntry>();
+const textureCache = new Map<string, TextureEntry>();
 const pending = new Map<string, Promise<void>>();
 let bytes = 0;
+let accessTick = 0;
 
 export function nativeKey(c: EditableModelComponent, detail: Detail) {
   const u = c.universal;
@@ -28,22 +56,179 @@ export function nativeKey(c: EditableModelComponent, detail: Detail) {
 
 function pack(result: Result): Entry {
   const { mesh, ...metrics } = result;
-  if (!mesh) return { metrics };
+  if (!mesh) return { metrics, refCount: 0, lastAccessed: ++accessTick, byteLength: 0 };
   const { positions, triangles } = validateCadMesh(mesh);
-  return { metrics, positions: new Float32Array(positions.flat()), indices: new Uint32Array(triangles.flat()) };
+  const posArr = new Float32Array(positions.flat());
+  const idxArr = new Uint32Array(triangles.flat());
+  return {
+    metrics,
+    positions: posArr,
+    indices: idxArr,
+    refCount: 0,
+    lastAccessed: ++accessTick,
+    byteLength: posArr.byteLength + idxArr.byteLength,
+  };
+}
+
+function disposeEntry(key: string, entry: Entry) {
+  bytes = Math.max(0, bytes - entry.byteLength);
+  const geom = entry.geometry as (THREE.BufferGeometry & { disposeBoundsTree?: () => void }) | undefined;
+  if (geom) {
+    geom.disposeBoundsTree?.();
+    geom.dispose();
+  }
+  cache.delete(key);
+}
+
+function evictLruEntries() {
+  if (cache.size <= MAX_CACHE_ENTRIES && bytes <= MAX_CACHE_BYTES) return;
+  // Pass 1: Evict oldest unreferenced entries (refCount <= 0)
+  for (const [k, entry] of cache.entries()) {
+    if (cache.size <= MAX_CACHE_ENTRIES && bytes <= MAX_CACHE_BYTES) return;
+    if (entry.refCount <= 0) {
+      disposeEntry(k, entry);
+    }
+  }
+  // Pass 2: Hard-cap fallback if still above byte limit
+  while (bytes > MAX_CACHE_BYTES && cache.size > 0) {
+    const oldest = cache.keys().next().value;
+    if (!oldest) break;
+    disposeEntry(oldest, cache.get(oldest)!);
+  }
 }
 
 function store(key: string, entry: Entry) {
-  cache.set(key, entry);
-  bytes += (entry.positions?.byteLength ?? 0) + (entry.indices?.byteLength ?? 0);
-  while (cache.size > 512 || bytes > 128 * 1024 * 1024) {
-    const first = cache.keys().next().value;
-    if (!first) break;
-    const old = cache.get(first)!;
-    bytes -= (old.positions?.byteLength ?? 0) + (old.indices?.byteLength ?? 0);
-    old.geometry?.dispose();
-    cache.delete(first);
+  const existing = cache.get(key);
+  if (existing) {
+    entry.refCount = existing.refCount;
+    bytes = Math.max(0, bytes - existing.byteLength);
+    existing.geometry?.dispose();
+    cache.delete(key);
   }
+  entry.lastAccessed = ++accessTick;
+  cache.set(key, entry);
+  bytes += entry.byteLength;
+  evictLruEntries();
+}
+
+export function retainNativeGeometry(c: EditableModelComponent, detail: Detail): THREE.BufferGeometry | null {
+  const key = nativeKey(c, detail);
+  if (!key) return null;
+  const geom = nativeGeometry(c, detail);
+  const entry = cache.get(key);
+  if (entry) {
+    entry.refCount += 1;
+    entry.lastAccessed = ++accessTick;
+    // Refresh Map insertion order for O(1) LRU
+    cache.delete(key);
+    cache.set(key, entry);
+  }
+  return geom;
+}
+
+export function releaseNativeGeometry(keyOrComponent: string | EditableModelComponent, detail: Detail = "detailed"): void {
+  const key = typeof keyOrComponent === "string" ? keyOrComponent : nativeKey(keyOrComponent, detail);
+  if (!key) return;
+  const entry = cache.get(key);
+  if (!entry) return;
+  entry.refCount = Math.max(0, entry.refCount - 1);
+  entry.lastAccessed = ++accessTick;
+  evictLruEntries();
+}
+
+export function retainSharedMaterial<T extends THREE.Material>(key: string, factory: () => T): T {
+  const existing = materialCache.get(key);
+  if (existing) {
+    existing.refCount += 1;
+    existing.lastAccessed = ++accessTick;
+    materialCache.delete(key);
+    materialCache.set(key, existing);
+    return existing.material as T;
+  }
+  const mat = factory();
+  materialCache.set(key, { material: mat, refCount: 1, lastAccessed: ++accessTick });
+  if (materialCache.size > MAX_MATERIAL_ENTRIES) {
+    for (const [k, v] of materialCache.entries()) {
+      if (materialCache.size <= MAX_MATERIAL_ENTRIES) break;
+      if (v.refCount <= 0) {
+        v.material.dispose();
+        materialCache.delete(k);
+      }
+    }
+  }
+  return mat;
+}
+
+export function releaseSharedMaterial(key: string): void {
+  const entry = materialCache.get(key);
+  if (!entry) return;
+  entry.refCount = Math.max(0, entry.refCount - 1);
+  entry.lastAccessed = ++accessTick;
+  if (materialCache.size > MAX_MATERIAL_ENTRIES && entry.refCount <= 0) {
+    entry.material.dispose();
+    materialCache.delete(key);
+  }
+}
+
+export function retainSharedTexture<T extends THREE.Texture>(key: string, factory: () => T): T {
+  const existing = textureCache.get(key);
+  if (existing) {
+    existing.refCount += 1;
+    existing.lastAccessed = ++accessTick;
+    textureCache.delete(key);
+    textureCache.set(key, existing);
+    return existing.texture as T;
+  }
+  const texture = factory();
+  textureCache.set(key, { texture, refCount: 1, lastAccessed: ++accessTick });
+  if (textureCache.size > MAX_TEXTURE_ENTRIES) {
+    for (const [k, v] of textureCache.entries()) {
+      if (textureCache.size <= MAX_TEXTURE_ENTRIES) break;
+      if (v.refCount <= 0) {
+        v.texture.dispose();
+        textureCache.delete(k);
+      }
+    }
+  }
+  return texture;
+}
+
+export function releaseSharedTexture(key: string): void {
+  const entry = textureCache.get(key);
+  if (!entry) return;
+  entry.refCount = Math.max(0, entry.refCount - 1);
+  entry.lastAccessed = ++accessTick;
+  if (textureCache.size > MAX_TEXTURE_ENTRIES && entry.refCount <= 0) {
+    entry.texture.dispose();
+    textureCache.delete(key);
+  }
+}
+
+export function disposeUnusedNativeCache(): void {
+  for (const [k, entry] of [...cache.entries()]) {
+    if (entry.refCount <= 0) disposeEntry(k, entry);
+  }
+  for (const [k, entry] of [...materialCache.entries()]) {
+    if (entry.refCount <= 0) {
+      entry.material.dispose();
+      materialCache.delete(k);
+    }
+  }
+  for (const [k, entry] of [...textureCache.entries()]) {
+    if (entry.refCount <= 0) {
+      entry.texture.dispose();
+      textureCache.delete(k);
+    }
+  }
+}
+
+export function getNativeCacheStats() {
+  return {
+    geometryEntries: cache.size,
+    geometryBytes: bytes,
+    materialEntries: materialCache.size,
+    textureEntries: textureCache.size,
+  };
 }
 
 export async function loadNativeGeometry(components: EditableModelComponent[], detail: Detail = "detailed") {

@@ -9,7 +9,7 @@ vi.mock("@/hooks/useWorkspaceDevice", () => ({ useWorkspaceDevice: () => "deskto
 vi.mock("@/hooks/useProjectData", () => ({ useProjectData: () => ({ project: { id: fixture.projectId }, design: { summary: "Fixture", risks: [] }, scenario: { id: fixture.scenarioId, assumptions_json: ["Original"] }, scenarioSummaries:[{scenario_id:1,name:"SYNTHETIC A"},{scenario_id:2,name:"SYNTHETIC B"}],selectScenario:fixture.select,summaryStats: {}, load: fixture.load }) }));
 vi.mock("@/components/project-results/ProtectedPdfPreview",()=>({default:({path}:{path:string})=><div data-testid="pdf-path">{path}</div>}));
 vi.mock("@/components/project-results/RevisionReportExport",()=>({default:({projectId,scenarioId}:{projectId:number;scenarioId:number})=><section aria-label="Revision-bound PDF export">Project {projectId} scenario {scenarioId}</section>}));
-vi.mock("@/lib/api", () => ({ api: { getOptional: vi.fn().mockResolvedValue(null), put: vi.fn() }, apiUrl: (path: string) => path }));
+vi.mock("@/lib/api", () => ({ api: { getOptional: vi.fn().mockResolvedValue(null), put: vi.fn() }, apiUrl: (path: string) => path, authRequired: () => true, getAuthToken: () => null }));
 vi.mock("@/lib/toast", () => ({ toast: vi.fn() }));
 import { api } from "@/lib/api";
 import { toast } from "@/lib/toast";

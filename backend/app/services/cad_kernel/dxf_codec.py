@@ -13,6 +13,12 @@ import ezdxf
 from ezdxf import const as ezdxf_const
 from pydantic import TypeAdapter
 
+from app.domain.user_preferences import UserLanguage
+from app.services.cad_kernel.associativity import compute_dimension_measurement, recompute_dependents
+from app.services.exports.bilingual_formatter import (
+    format_canonical_dimension_once,
+    resolve_bilingual_label_boxes,
+)
 from app.services.cad_kernel.geometry import bulge_to_arc, tessellate_bulge_segment
 from app.services.cad_kernel.identity import (
     XDATA_APPID,
@@ -132,6 +138,8 @@ def export_to_dxf(
     version: Literal["AC1015", "AC1032"] = "AC1032",
     *,
     as_bytes: bool = False,
+    language: UserLanguage = "en",
+    bilingual_drawing_labels: bool = False,
 ) -> str | bytes:
     """Export a CadDocumentV1 to lossless AC1015 (R2000) or AC1032 (R2018) DXF with STRUVO_CAD2D XDATA."""
     ez_ver = _VERSION_MAP.get(version, "R2018")
@@ -143,6 +151,72 @@ def export_to_dxf(
     layer_map = {ly.id: ly for ly in doc.layers}
     for ly in doc.layers:
         _ensure_layer(dxf_doc, ly.id, layer_map)
+
+    bilingual_active = bool(bilingual_drawing_labels and language != "en")
+    placed_by_id: dict[str, Any] = {}
+    room_overlay_labels: list[Any] = []
+    if bilingual_active:
+        label_inputs: list[dict[str, Any]] = []
+        for ent in doc.entities:
+            if isinstance(ent, (Text2D, MText2D)):
+                label_inputs.append(
+                    {
+                        "label_id": f"anchor::{ent.entity_id}",
+                        "text": ent.text,
+                        "x": ent.position[0],
+                        "y": ent.position[1],
+                        "height": ent.height_m,
+                        "anchor": ent.anchor,
+                        "kind": "annotation",
+                    }
+                )
+                label_inputs.append(
+                    {
+                        "label_id": f"overlay::{ent.entity_id}",
+                        "text": ent.text,
+                        "x": ent.position[0],
+                        "y": ent.position[1] - max(0.35, ent.height_m * 1.6),
+                        "height": ent.height_m,
+                        "anchor": ent.anchor,
+                        "kind": "annotation",
+                    }
+                )
+        for rm in doc.rooms:
+            if rm.polygon_xy:
+                cx = sum(p[0] for p in rm.polygon_xy) / len(rm.polygon_xy)
+                cy = sum(p[1] for p in rm.polygon_xy) / len(rm.polygon_xy)
+                label_inputs.append(
+                    {
+                        "label_id": f"room::{rm.room_id}",
+                        "text": rm.name,
+                        "x": cx,
+                        "y": cy,
+                        "height": 0.28,
+                        "anchor": "middle",
+                        "kind": "room",
+                    }
+                )
+        for s in doc.sheets[:1]:
+            label_inputs.append(
+                {
+                    "label_id": f"sheet::{s.sheet_id}",
+                    "text": s.title,
+                    "x": 0.0,
+                    "y": -1.5,
+                    "height": 0.35,
+                    "anchor": "start",
+                    "kind": "title",
+                }
+            )
+        plan = resolve_bilingual_label_boxes(
+            label_inputs,
+            language=language,
+            bilingual_drawing_labels=True,
+        )
+        for item in plan.items:
+            if item.label_id.startswith("anchor::"):
+                continue
+            room_overlay_labels.append(item)
 
     # Export BlockDefs with ATTDEFs
     for bdef in doc.blocks:
@@ -184,7 +258,14 @@ def export_to_dxf(
             dxf_ent = msp.add_lwpolyline(pts, format="xyseb", close=ent.closed, dxfattribs=base_attribs)
         elif isinstance(ent, BSpline2D):
             deg = max(1, min(ent.degree, len(ent.control_points) - 1))
-            dxf_ent = msp.add_open_spline(ent.control_points, degree=deg, dxfattribs=base_attribs)
+            if ent.closed and len(ent.control_points) >= 3:
+                dxf_ent = msp.add_spline(dxfattribs=base_attribs)
+                dxf_ent.set_closed(
+                    [(float(p[0]), float(p[1]), 0.0) for p in ent.control_points],
+                    degree=deg,
+                )
+            else:
+                dxf_ent = msp.add_open_spline(ent.control_points, degree=deg, dxfattribs=base_attribs)
         elif isinstance(ent, Hatch2D):
             hatch = msp.add_hatch(dxfattribs=base_attribs)
             hatch.paths.add_polyline_path(
@@ -237,7 +318,10 @@ def export_to_dxf(
                 blk_ref.add_auto_attribs(ent.attributes)
             dxf_ent = blk_ref
         elif isinstance(ent, Dimension2D):
-            dim_text = ent.override_text if ent.override_text is not None else "<>"
+            val_m, lbl_m = compute_dimension_measurement(ent)
+            canonical_lbl = format_canonical_dimension_once(val_m, label_text=lbl_m, override_text=ent.override_text)
+            ent = ent.model_copy(update={"measured_value": round(val_m, 6), "label_text": canonical_lbl})
+            dim_text = format_canonical_dimension_once(val_m, label_text=lbl_m, override_text=ent.override_text) if ent.override_text is not None else "<>"
             if ent.dim_kind == "angular" and ent.p3 is not None:
                 dim_ovr = msp.add_angular_dim_3p(
                     base=ent.p2,
@@ -283,7 +367,13 @@ def export_to_dxf(
         elif isinstance(ent, DetailCallout2D):
             dxf_ent = msp.add_circle(ent.center, ent.radius_m, dxfattribs=base_attribs)
         elif isinstance(ent, SectionCutMarker2D):
-            dxf_ent = msp.add_line(ent.start, ent.end, dxfattribs=base_attribs)
+            if ent.is_curved and len(ent.path_points) >= 2:
+                deg_s = max(1, min(3, len(ent.path_points) - 1))
+                dxf_ent = msp.add_open_spline(ent.path_points, degree=deg_s, dxfattribs=base_attribs)
+            elif len(ent.path_points) >= 3:
+                dxf_ent = msp.add_lwpolyline(ent.path_points, close=False, dxfattribs=base_attribs)
+            else:
+                dxf_ent = msp.add_line(ent.start, ent.end, dxfattribs=base_attribs)
 
         if dxf_ent is not None:
             _attach_xdata(dxf_ent, ent)
@@ -314,6 +404,29 @@ def export_to_dxf(
         pl = msp.add_lwpolyline(rm.polygon_xy, close=True, dxfattribs={"layer": lname})
         _attach_xdata(pl, rm)
 
+    if bilingual_active and room_overlay_labels:
+        anno_layer = _ensure_layer(dxf_doc, "A-ANNO-TEXT", layer_map)
+        for ov in room_overlay_labels:
+            if ov.label_id.startswith("overlay::"):
+                out_txt = ov.translated_text or ov.combined_text
+                h_txt = 0.25
+            elif ov.kind == "room":
+                out_txt = ov.combined_text
+                h_txt = 0.28
+            else:
+                out_txt = ov.combined_text
+                h_txt = 0.35
+            ov_ent = msp.add_text(
+                out_txt,
+                height=h_txt,
+                rotation=0.0,
+                dxfattribs={"layer": anno_layer, "insert": (ov.x, ov.y)},
+            )
+            ov_ent.set_xdata(
+                XDATA_APPID,
+                encode_struvo_xdata({"bilingual_overlay": True, "label_id": ov.label_id}),
+            )
+
     # Store document-level metadata (sheets, constraints, coord_system, plot_style_table)
     doc_meta = {
         "coord_system": doc.coord_system,
@@ -336,6 +449,20 @@ def export_to_dxf(
     return text.encode("utf-8") if as_bytes else text
 
 
+def _decode_dxf_bytes(raw_bytes: bytes) -> str:
+    """Decode ASCII DXF bytes trying UTF-8 (with BOM) first, then cp1252, then latin-1."""
+    for enc in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return raw_bytes.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw_bytes.decode("latin-1", errors="replace")
+
+
+def _normalize_line_endings(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _read_ezdxf_doc(dxf_data: str | bytes) -> Any:
     if isinstance(dxf_data, bytes):
         if dxf_data.startswith(b"AutoCAD Binary DXF"):
@@ -343,9 +470,199 @@ def _read_ezdxf_doc(dxf_data: str | bytes) -> Any:
                 tmp_path = Path(tmpdir) / "in.dxf"
                 tmp_path.write_bytes(dxf_data)
                 return ezdxf.readfile(str(tmp_path))
-        text = dxf_data.decode("utf-8", errors="replace")
+        text = _normalize_line_endings(_decode_dxf_bytes(dxf_data))
         return ezdxf.read(io.StringIO(text))
-    return ezdxf.read(io.StringIO(dxf_data))
+    return ezdxf.read(io.StringIO(_normalize_line_endings(dxf_data)))
+
+
+def _reconcile_xdata_with_live_entity(
+    xdata_payload: dict[str, Any],
+    dxf_ent: Any,
+    scale: float,
+) -> tuple[dict[str, Any], tuple[tuple[float, float], tuple[float, float]] | None]:
+    """Overlay live DXF geometry edits onto STRUVO_CAD2D XDATA metadata.
+
+    Preserves semantic identity (entity_id, element_uid, dxf_handle, host_wall_id,
+    wall_layers, associated_entity_ids, etc.) while honoring external CAD coordinate/text edits.
+    """
+    merged = dict(xdata_payload)
+    kind = merged.get("kind")
+    etype = dxf_ent.dxftype()
+    opening_live_seg: tuple[tuple[float, float], tuple[float, float]] | None = None
+
+    # Honor DXF layer change if layer attribute differs from sanitized original
+    dxf_layer = str(getattr(dxf_ent.dxf, "layer", "") or "").strip()
+    if dxf_layer and merged.get("layer") and _dxf_layer_name(str(merged["layer"])) != dxf_layer:
+        merged["layer"] = dxf_layer
+
+    if kind == "wall":
+        if etype == "LWPOLYLINE":
+            pts = list(dxf_ent.get_points("xyseb"))
+            if len(pts) >= 2:
+                merged["start"] = (float(pts[0][0]) * scale, float(pts[0][1]) * scale)
+                merged["end"] = (float(pts[-1][0]) * scale, float(pts[-1][1]) * scale)
+                merged["bulge"] = float(pts[0][4])
+        elif etype == "LINE":
+            s, e = dxf_ent.dxf.start, dxf_ent.dxf.end
+            merged["start"] = (float(s.x) * scale, float(s.y) * scale)
+            merged["end"] = (float(e.x) * scale, float(e.y) * scale)
+    elif kind == "opening":
+        if etype == "LINE":
+            s, e = dxf_ent.dxf.start, dxf_ent.dxf.end
+            p0 = (float(s.x) * scale, float(s.y) * scale)
+            p1 = (float(e.x) * scale, float(e.y) * scale)
+            opening_live_seg = (p0, p1)
+            live_w = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+            if live_w > 0.05:
+                merged["width_m"] = round(live_w, 6)
+    elif kind == "room":
+        if etype == "LWPOLYLINE":
+            pts = [(float(p[0]) * scale, float(p[1]) * scale) for p in dxf_ent.get_points("xyseb")]
+            if len(pts) >= 3:
+                old_poly = merged.get("polygon_xy") or []
+                changed = len(pts) != len(old_poly) or any(
+                    math.hypot(pts[i][0] - old_poly[i][0], pts[i][1] - old_poly[i][1]) > 1e-6
+                    for i in range(len(pts))
+                )
+                if changed:
+                    merged["polygon_xy"] = pts
+                    area2 = sum(
+                        pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1]
+                        for i in range(len(pts))
+                    )
+                    perim = sum(
+                        math.hypot(pts[(i + 1) % len(pts)][0] - pts[i][0], pts[(i + 1) % len(pts)][1] - pts[i][1])
+                        for i in range(len(pts))
+                    )
+                    merged["area_m2"] = round(abs(area2) * 0.5, 6)
+                    merged["perimeter_m"] = round(perim, 6)
+    elif kind == "line" and etype == "LINE":
+        s, e = dxf_ent.dxf.start, dxf_ent.dxf.end
+        merged["start"] = (float(s.x) * scale, float(s.y) * scale)
+        merged["end"] = (float(e.x) * scale, float(e.y) * scale)
+    elif kind == "polyline":
+        if etype == "LWPOLYLINE":
+            raw_pts = list(dxf_ent.get_points("xyseb"))
+            if len(raw_pts) >= 2:
+                merged["vertices"] = [
+                    {"x": float(p[0]) * scale, "y": float(p[1]) * scale, "bulge": float(p[4])}
+                    for p in raw_pts
+                ]
+                merged["closed"] = bool(dxf_ent.closed)
+        elif etype == "POLYLINE":
+            verts = [
+                {
+                    "x": float(v.dxf.location.x) * scale,
+                    "y": float(v.dxf.location.y) * scale,
+                    "bulge": float(getattr(v.dxf, "bulge", 0.0)),
+                }
+                for v in dxf_ent.vertices
+            ]
+            if len(verts) >= 2:
+                merged["vertices"] = verts
+                merged["closed"] = bool(dxf_ent.is_closed)
+    elif kind == "arc" and etype == "ARC":
+        c = dxf_ent.dxf.center
+        merged["center"] = (float(c.x) * scale, float(c.y) * scale)
+        merged["radius_m"] = max(1e-5, float(dxf_ent.dxf.radius) * scale)
+        merged["start_deg"] = float(dxf_ent.dxf.start_angle)
+        merged["end_deg"] = float(dxf_ent.dxf.end_angle)
+    elif kind == "circle" and etype == "CIRCLE":
+        c = dxf_ent.dxf.center
+        merged["center"] = (float(c.x) * scale, float(c.y) * scale)
+        merged["radius_m"] = max(1e-5, float(dxf_ent.dxf.radius) * scale)
+    elif kind == "ellipse" and etype == "ELLIPSE":
+        c = dxf_ent.dxf.center
+        ma = dxf_ent.dxf.major_axis
+        merged["center"] = (float(c.x) * scale, float(c.y) * scale)
+        merged["major_axis"] = (float(ma.x) * scale, float(ma.y) * scale)
+        merged["ratio"] = max(1e-4, min(1.0, float(dxf_ent.dxf.ratio)))
+        merged["start_param"] = float(dxf_ent.dxf.start_param)
+        merged["end_param"] = float(dxf_ent.dxf.end_param)
+    elif kind == "bspline" and etype == "SPLINE":
+        cpts = [(float(p[0]) * scale, float(p[1]) * scale) for p in dxf_ent.control_points]
+        if len(cpts) >= 2:
+            merged["control_points"] = cpts
+            merged["degree"] = max(1, min(5, int(dxf_ent.dxf.degree)))
+    elif kind == "hatch" and etype == "HATCH":
+        loops: list[list[tuple[float, float]]] = []
+        for p in dxf_ent.paths:
+            if hasattr(p, "vertices"):
+                pts = [(float(v[0]) * scale, float(v[1]) * scale) for v in p.vertices]
+                if len(pts) >= 3:
+                    loops.append(pts)
+        if loops:
+            merged["outer_loop"] = loops[0]
+            merged["islands"] = loops[1:]
+    elif kind == "text" and etype == "TEXT":
+        ins = dxf_ent.dxf.insert
+        merged["position"] = (float(ins.x) * scale, float(ins.y) * scale)
+        merged["text"] = str(dxf_ent.dxf.text)
+        merged["height_m"] = max(0.01, float(getattr(dxf_ent.dxf, "height", 0.25)) * scale)
+        merged["rotation_deg"] = float(getattr(dxf_ent.dxf, "rotation", 0.0))
+    elif kind == "mtext" and etype == "MTEXT":
+        ins = dxf_ent.dxf.insert
+        merged["position"] = (float(ins.x) * scale, float(ins.y) * scale)
+        merged["text"] = str(dxf_ent.plain_text())
+        merged["height_m"] = max(0.01, float(getattr(dxf_ent.dxf, "char_height", 0.25)) * scale)
+        merged["width_m"] = max(0.1, float(getattr(dxf_ent.dxf, "width", 4.0) or 4.0) * scale)
+        merged["rotation_deg"] = float(getattr(dxf_ent.dxf, "rotation", 0.0))
+    elif kind == "block_insert" and etype == "INSERT":
+        ins = dxf_ent.dxf.insert
+        merged["insert"] = (float(ins.x) * scale, float(ins.y) * scale)
+        merged["scale_x"] = float(getattr(dxf_ent.dxf, "xscale", 1.0) or 1.0)
+        merged["scale_y"] = float(getattr(dxf_ent.dxf, "yscale", 1.0) or 1.0)
+        merged["rotation_deg"] = float(getattr(dxf_ent.dxf, "rotation", 0.0) or 0.0)
+        attrs = {str(a.dxf.tag): str(a.dxf.text) for a in dxf_ent.attribs}
+        if attrs:
+            merged["attributes"] = attrs
+    elif kind == "dimension" and etype == "DIMENSION":
+        dim_kind = merged.get("dim_kind", "aligned")
+        if dim_kind in ("aligned", "linear"):
+            dp2 = dxf_ent.dxf.get("defpoint2", None)
+            dp3 = dxf_ent.dxf.get("defpoint3", None)
+            if dp2 is not None and dp3 is not None:
+                p1 = (float(dp2.x) * scale, float(dp2.y) * scale)
+                p2 = (float(dp3.x) * scale, float(dp3.y) * scale)
+                if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) > 1e-6:
+                    merged["p1"] = p1
+                    merged["p2"] = p2
+        dim_obj = Dimension2D.model_validate(merged)
+        val_m, lbl_m = compute_dimension_measurement(dim_obj)
+        merged["measured_value"] = round(val_m, 6)
+        merged["label_text"] = lbl_m
+    elif kind == "leader" and etype == "LEADER":
+        pts = [(float(p[0]) * scale, float(p[1]) * scale) for p in dxf_ent.vertices]
+        if len(pts) >= 2:
+            merged["points"] = pts
+    elif kind == "revision_cloud" and etype == "LWPOLYLINE":
+        pts = [(float(p[0]) * scale, float(p[1]) * scale) for p in dxf_ent.get_points("xyseb")]
+        if len(pts) >= 3:
+            merged["vertices"] = pts
+    elif kind == "detail_callout" and etype == "CIRCLE":
+        c = dxf_ent.dxf.center
+        merged["center"] = (float(c.x) * scale, float(c.y) * scale)
+        merged["radius_m"] = max(1e-5, float(dxf_ent.dxf.radius) * scale)
+    elif kind == "section_cut_marker":
+        if etype == "LINE":
+            s, e = dxf_ent.dxf.start, dxf_ent.dxf.end
+            merged["start"] = (float(s.x) * scale, float(s.y) * scale)
+            merged["end"] = (float(e.x) * scale, float(e.y) * scale)
+        elif etype == "LWPOLYLINE":
+            pts = [(float(p[0]) * scale, float(p[1]) * scale) for p in dxf_ent.get_points("xyseb")]
+            if len(pts) >= 2:
+                merged["path_points"] = pts
+                merged["start"] = pts[0]
+                merged["end"] = pts[-1]
+        elif etype == "SPLINE":
+            cpts = [(float(p[0]) * scale, float(p[1]) * scale) for p in dxf_ent.control_points]
+            if len(cpts) >= 2:
+                merged["path_points"] = cpts
+                merged["start"] = cpts[0]
+                merged["end"] = cpts[-1]
+                merged["is_curved"] = True
+
+    return merged, opening_live_seg
 
 
 def import_from_dxf(
@@ -403,6 +720,7 @@ def import_from_dxf(
     entities: list[CadEntity] = []
     walls: list[Wall2D] = []
     openings: list[Opening2D] = []
+    opening_live_segs: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {}
     rooms: list[RoomZone2D] = []
     allocator = HandleAllocator.from_document(base_doc) if base_doc is not None else HandleAllocator()
 
@@ -414,19 +732,25 @@ def import_from_dxf(
         except Exception:
             xdata_payload = {}
 
+        if xdata_payload.get("bilingual_overlay"):
+            continue
         if xdata_payload and "kind" in xdata_payload:
-            kind = xdata_payload["kind"]
+            reconciled_payload, op_seg = _reconcile_xdata_with_live_entity(xdata_payload, dxf_ent, scale)
+            kind = reconciled_payload["kind"]
             try:
                 if kind == "wall":
-                    walls.append(Wall2D.model_validate(xdata_payload))
+                    walls.append(Wall2D.model_validate(reconciled_payload))
                     continue
                 if kind == "opening":
-                    openings.append(Opening2D.model_validate(xdata_payload))
+                    op_obj = Opening2D.model_validate(reconciled_payload)
+                    openings.append(op_obj)
+                    if op_seg is not None:
+                        opening_live_segs[op_obj.entity_id] = op_seg
                     continue
                 if kind == "room":
-                    rooms.append(RoomZone2D.model_validate(xdata_payload))
+                    rooms.append(RoomZone2D.model_validate(reconciled_payload))
                     continue
-                entities.append(_ENTITY_ADAPTER.validate_python(xdata_payload))
+                entities.append(_ENTITY_ADAPTER.validate_python(reconciled_payload))
                 continue
             except Exception:
                 pass
@@ -594,6 +918,25 @@ def import_from_dxf(
                 )
             )
 
+    # Reconcile Opening2D offset_m against live host Wall2D geometry
+    wall_by_id = {w.entity_id: w for w in walls}
+    for op_item in openings:
+        live_seg = opening_live_segs.get(op_item.entity_id)
+        host = wall_by_id.get(op_item.host_wall_id)
+        if live_seg is None or host is None:
+            continue
+        p0, p1 = live_seg
+        mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+        wx, wy = host.end[0] - host.start[0], host.end[1] - host.start[1]
+        wlen = math.hypot(wx, wy)
+        if wlen > 1e-6:
+            ux, uy = wx / wlen, wy / wlen
+            proj = (mx - host.start[0]) * ux + (my - host.start[1]) * uy
+            if op_item.offset_reference == "start":
+                op_item.offset_m = round(proj, 6)
+            else:
+                op_item.offset_m = round(proj - 0.5 * wlen, 6)
+
     sheets = (
         [CadSheetSpec.model_validate(s) for s in doc_meta["sheets"]]
         if isinstance(doc_meta.get("sheets"), list) and doc_meta["sheets"]
@@ -620,7 +963,15 @@ def import_from_dxf(
     }
     if sheets is not None:
         kwargs["sheets"] = sheets
-    return CadDocumentV1.model_validate(kwargs)
+    doc_out = CadDocumentV1.model_validate(kwargs)
+    # Refresh associative Dimension2D / Hatch2D / tags so live DXF host edits keep dimensions in parity
+    assoc_dim_hosts: set[str] = set()
+    for ent in doc_out.entities:
+        if isinstance(ent, Dimension2D) and ent.associated_entity_ids:
+            assoc_dim_hosts.update(ent.associated_entity_ids)
+    if assoc_dim_hosts:
+        recompute_dependents(doc_out, assoc_dim_hosts)
+    return doc_out
 
 
 def _entity_to_add_op(ent: Any) -> CadCommandOp | None:
@@ -651,7 +1002,21 @@ def _entity_to_add_op(ent: Any) -> CadCommandOp | None:
     if isinstance(ent, DetailCallout2D):
         return AddDetailCalloutOp(entity_id=ent.entity_id, layer=ent.layer, sheet_id=ent.sheet_id, center=ent.center, radius_m=ent.radius_m, callout_id=ent.callout_id, target_sheet_id=ent.target_sheet_id, target_scale=ent.target_scale)
     if isinstance(ent, SectionCutMarker2D):
-        return AddSectionCutMarkerOp(entity_id=ent.entity_id, layer=ent.layer, sheet_id=ent.sheet_id, start=ent.start, end=ent.end, section_label=ent.section_label, view_direction=ent.view_direction)
+        return AddSectionCutMarkerOp(
+            entity_id=ent.entity_id,
+            layer=ent.layer,
+            sheet_id=ent.sheet_id,
+            start=ent.start,
+            end=ent.end,
+            section_label=ent.section_label,
+            view_direction=ent.view_direction,
+            path_points=list(ent.path_points),
+            is_curved=ent.is_curved,
+            pitch_deg=ent.pitch_deg,
+            azimuth_deg=ent.azimuth_deg,
+            flipped=ent.flipped,
+            cut_depth_m=ent.cut_depth_m,
+        )
     if isinstance(ent, Wall2D):
         return AddWallOp(entity_id=ent.entity_id, layer=ent.layer, sheet_id=ent.sheet_id, storey_index=ent.storey_index, start=ent.start, end=ent.end, thickness_m=ent.thickness_m, height_m=ent.height_m, bulge=ent.bulge, is_exterior=ent.is_exterior, assembly_id=ent.assembly_id, wall_layers=ent.wall_layers)
     if isinstance(ent, Opening2D):
@@ -669,6 +1034,10 @@ def diff_dxf_against_kernel(
     def _signature(item: Any) -> dict[str, Any]:
         d = item.model_dump()
         d.pop("dxf_handle", None)
+        if isinstance(item, Dimension2D) and item.override_text is None:
+            val_m, lbl_m = compute_dimension_measurement(item)
+            d["measured_value"] = round(val_m, 6)
+            d["label_text"] = format_canonical_dimension_once(val_m, label_text=lbl_m)
         return d
 
     cur_entities = {e.entity_id: e for e in current_doc.entities}

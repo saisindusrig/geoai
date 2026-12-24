@@ -1,11 +1,53 @@
 import type * as Cesium from "cesium";
 import * as THREE from "three";
-import type { EditableModelDocument,GeoJSONGeometry } from "./types";
+import { api } from "./api";
+import { expandOccurrencePatterns } from "./editable-model";
+import type { EditScopeMode, EditableModelDocument, GeoJSONGeometry } from "./types";
 import { applyTransformDelta, cameraLease, snap, transformMatrix, transformPivot, type TransformSettings } from "./editor-transform";
 import { numericTransformValue } from "./viewport-interaction";
 import { engineeringSnapTargets, snapTranslationToTargets } from "./engineering-snap";
 
 type Patch = ReturnType<typeof applyTransformDelta>;
+
+export interface CesiumTransformScopeOptions {
+  projectId?: number | null;
+  editScope?: EditScopeMode;
+  lockedExceptionIds?: string[];
+  draftId?: string | null;
+  baseRevisionId?: number | null;
+  studioId?: string | null;
+  onStaged?: (result: Record<string, unknown>) => void;
+  onSync2D?: (patches: Patch) => void;
+}
+
+export async function stageThreeScopeTransform(
+  opts: Required<Pick<CesiumTransformScopeOptions, "projectId">> &
+    Omit<CesiumTransformScopeOptions, "projectId"> & {
+      patches: Patch;
+    },
+): Promise<Record<string, unknown>> {
+  const first = opts.patches[0];
+  const res = await api.post<Record<string, unknown>>(
+    `/api/projects/${opts.projectId}/part-edits/stage`,
+    {
+      edit_scope: opts.editScope ?? "single_occurrence",
+      target_ids: opts.patches.map((p) => p.id),
+      locked_exception_ids: opts.lockedExceptionIds ?? [],
+      patch: first ? { transform: first.transform } : {},
+      base_revision_id: opts.baseRevisionId ?? null,
+      draft_id: opts.draftId ?? null,
+      studio_id: opts.studioId ?? "structural",
+    },
+  );
+  opts.onStaged?.(res);
+  opts.onSync2D?.(opts.patches);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("geoai:transform-sync-2d", { detail: { patches: opts.patches, staged: res } }),
+    );
+  }
+  return res;
+}
 
 function gizmoIcon(shape: "arrow" | "ring" | "square" | "plane" | "uniform", color: string) {
   const image = document.createElement("canvas");
@@ -32,12 +74,25 @@ function gizmoIcon(shape: "arrow" | "ring" | "square" | "plane" | "uniform", col
   return image;
 }
 
-export function installCesiumTransform(C: typeof Cesium, viewer: Cesium.Viewer, doc: EditableModelDocument, selectedIds: string[], settings: TransformSettings,
-  collection: Cesium.PrimitiveCollection, commit: (patches: Patch) => void, feedback: (message: string | null) => void, alignment?:GeoJSONGeometry|null, modelEntities: Cesium.Entity[] = [], pointerFeedback?: (point: {x:number;y:number} | null) => void) {
+export function installCesiumTransform(
+  C: typeof Cesium,
+  viewer: Cesium.Viewer,
+  doc: EditableModelDocument,
+  selectedIds: string[],
+  settings: TransformSettings,
+  collection: Cesium.PrimitiveCollection,
+  commit: (patches: Patch) => void,
+  feedback: (message: string | null) => void,
+  alignment?: GeoJSONGeometry | null,
+  modelEntities: Cesium.Entity[] = [],
+  pointerFeedback?: (point: { x: number; y: number } | null) => void,
+  scopeOptions?: CesiumTransformScopeOptions,
+) {
   const canvas = viewer.scene.canvas;
-  const selected = selectedIds.map(id => doc.components.find(item => item.id === id)).filter((item): item is EditableModelDocument["components"][number] => !!item && item.visible && !item.locked && item.geometry.kind !== "asset_instance");
+  const allComponents = expandOccurrencePatterns(doc);
+  const selected = selectedIds.map(id => allComponents.find(item => item.id === id)).filter((item): item is EditableModelDocument["components"][number] => !!item && item.visible && !item.locked && item.geometry.kind !== "asset_instance");
   if (!selected.length || settings.mode === "select") {
-    if(settings.mode!=="select" && selectedIds.length)feedback(doc.components.some(item=>selectedIds.includes(item.id)&&item.locked)?"OBJECT LOCKED · Unlock to edit.":"This reference geometry does not support viewport transforms.");
+    if(settings.mode!=="select" && selectedIds.length)feedback(allComponents.some(item=>selectedIds.includes(item.id)&&item.locked)?"OBJECT LOCKED · Unlock to edit.":"This reference geometry does not support viewport transforms.");
     return () => {};
   }
   const origin = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(doc.origin.lng, doc.origin.lat, doc.origin.elevation_m));
@@ -182,7 +237,33 @@ export function installCesiumTransform(C: typeof Cesium, viewer: Cesium.Viewer, 
     try {
       for (const item of selected) { const primitive = primitives.get(item.id); if (primitive && !primitive.isDestroyed?.()) primitive.modelMatrix = C.Matrix4.clone(C.Matrix4.IDENTITY); }
       for (const edge of originals) edge.entity.polyline!.positions = new C.ConstantProperty(edge.positions);
-      if (!cancel && active.patches.some(patch => !sameTransform(patch))) commit(active.patches);
+      if (!cancel && active.patches.some(patch => !sameTransform(patch))) {
+        const shouldStage3Scope =
+          Boolean(scopeOptions?.projectId) &&
+          ((scopeOptions?.editScope && scopeOptions.editScope !== "single_occurrence") ||
+            active.patches.some((p) => p.id.startsWith("occ::")));
+        if (shouldStage3Scope && scopeOptions?.projectId) {
+          void stageThreeScopeTransform({
+            projectId: scopeOptions.projectId,
+            editScope: scopeOptions.editScope,
+            lockedExceptionIds: scopeOptions.lockedExceptionIds,
+            draftId: scopeOptions.draftId,
+            baseRevisionId: scopeOptions.baseRevisionId,
+            studioId: scopeOptions.studioId,
+            onStaged: scopeOptions.onStaged,
+            onSync2D: scopeOptions.onSync2D,
+            patches: active.patches,
+          }).catch((err) => {
+            feedback(err instanceof Error ? err.message : "Failed to stage 3-scope transform");
+          });
+        } else {
+          commit(active.patches);
+          scopeOptions?.onSync2D?.(active.patches);
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("geoai:transform-sync-2d", { detail: { patches: active.patches } }));
+          }
+        }
+      }
     } catch (error) { feedback(error instanceof Error ? error.message : "Transform failed"); }
     finally {
       active.release(); delete canvas.dataset.mouseOwner; numeric = ""; lastEvent = null; pointerFeedback?.(null); highlight();

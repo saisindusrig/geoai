@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Box,
@@ -28,6 +28,8 @@ import {
   getDstvNc1DownloadUrl,
   getIfc4x3DownloadUrl,
   openUniversalCatalogItem,
+  type BespokeSpecialistBadge,
+  type BespokeZoneDecomposition,
   type DualAudienceReport,
   type EngineeringClarificationArtifact,
   type EngineeringPlanArtifact,
@@ -40,6 +42,266 @@ import {
   resolveSoilBearingKpa,
 } from "@/lib/dossier-export";
 import { useProjectStore } from "@/stores/projectStore";
+
+function extractSpecialistReviewEntries(
+  explicitBadges: unknown,
+  codeCoverageSummary: unknown,
+  zoneDecomposition: unknown,
+): BespokeSpecialistBadge[] {
+  const badges: BespokeSpecialistBadge[] = [];
+  const seenCodes = new Set<string>();
+  if (Array.isArray(explicitBadges)) {
+    for (const item of explicitBadges) {
+      if (item && typeof item === "object") {
+        const b = item as BespokeSpecialistBadge;
+        if (typeof b.code === "string" && b.code) {
+          seenCodes.add(b.code);
+        }
+        badges.push(b);
+      }
+    }
+  }
+  if (Array.isArray(codeCoverageSummary)) {
+    for (const row of codeCoverageSummary) {
+      if (!row || typeof row !== "object") continue;
+      const rec = row as Record<string, unknown>;
+      const rawCode = String(
+        rec.code_id ?? rec.standard_id ?? rec.standard_name ?? rec.id ?? rec.code ?? "",
+      );
+      const upperCode = rawCode.toUpperCase();
+      const status = String(
+        rec.coverage_state ?? rec.status ?? rec.coverage ?? rec.coverage_status ?? "",
+      ).toUpperCase();
+
+      const checkCov =
+        rec.check_coverage && typeof rec.check_coverage === "object" && !Array.isArray(rec.check_coverage)
+          ? (rec.check_coverage as Record<string, unknown>)
+          : null;
+      const flaggedChecks: string[] = [];
+      if (checkCov) {
+        for (const [chk, st] of Object.entries(checkCov)) {
+          const stUp = String(st ?? "").toUpperCase();
+          if (stUp === "PARTIAL" || stUp === "UNSUPPORTED") {
+            flaggedChecks.push(chk);
+          }
+        }
+      }
+
+      const isBespokeOrSupplement =
+        upperCode.includes("BESPOKE_FREEFORM_SUPPLEMENT") ||
+        upperCode.includes("BESPOKE") ||
+        upperCode.includes("FREEFORM") ||
+        upperCode.includes("SUPPLEMENT") ||
+        flaggedChecks.some((c) => /bespoke|freeform|aeroelastic|shell_buckling/i.test(c));
+
+      const hasFlaggedStatus = status === "PARTIAL" || status === "UNSUPPORTED" || flaggedChecks.length > 0;
+
+      if (isBespokeOrSupplement && hasFlaggedStatus && !(rawCode && seenCodes.has(rawCode))) {
+        if (rawCode) seenCodes.add(rawCode);
+        const limitations: string[] = [];
+        if (Array.isArray(rec.limitations)) {
+          for (const x of rec.limitations) limitations.push(String(x));
+        } else if (rec.limitation) {
+          limitations.push(String(rec.limitation));
+        }
+        if (Array.isArray(rec.unsupported_reasons)) {
+          for (const x of rec.unsupported_reasons) limitations.push(String(x));
+        } else if (rec.unsupported_reasons && typeof rec.unsupported_reasons === "object") {
+          for (const [k, v] of Object.entries(rec.unsupported_reasons as Record<string, unknown>)) {
+            if (v !== undefined && v !== null) {
+              limitations.push(flaggedChecks.includes(k) || Object.keys(rec.unsupported_reasons as Record<string, unknown>).length > 1 ? `${k}: ${String(v)}` : String(v));
+            }
+          }
+        }
+        const derivedState =
+          status === "PARTIAL" || status === "UNSUPPORTED"
+            ? status
+            : checkCov && Object.values(checkCov).some((v) => String(v).toUpperCase() === "UNSUPPORTED")
+              ? "UNSUPPORTED"
+              : "PARTIAL";
+        badges.push({
+          code: rawCode || undefined,
+          label: "Needs Specialist Review",
+          discipline: typeof rec.discipline === "string" ? rec.discipline : undefined,
+          title: String(rec.title ?? rec.standard_name ?? rec.standard ?? (rawCode || "Bespoke Freeform Geometry Supplement")),
+          coverage_state: derivedState,
+          code_clause: typeof rec.code_clause === "string" ? rec.code_clause : undefined,
+          check_ids: flaggedChecks.length > 0 ? flaggedChecks : undefined,
+          reason:
+            typeof rec.reason === "string"
+              ? rec.reason
+              : typeof rec.notes === "string"
+                ? rec.notes
+                : limitations.length === 0
+                  ? "Bespoke freeform member requires licensed specialist FEA & fabrication sign-off."
+                  : undefined,
+          limitations,
+        });
+      }
+    }
+  }
+  if (Array.isArray(zoneDecomposition)) {
+    for (const z of zoneDecomposition) {
+      if (!z || typeof z !== "object") continue;
+      const rec = z as BespokeZoneDecomposition;
+      if (rec.needs_specialist_review && badges.length === 0) {
+        badges.push({
+          zone_id: rec.zone_id,
+          label: "Needs Specialist Review",
+          title: String(rec.title ?? rec.name ?? rec.label ?? rec.zone_id ?? "Bespoke Structural Zone"),
+          coverage_state: "PARTIAL",
+          reason: "Freeform bespoke zone flagged for licensed specialist peer review.",
+        });
+      }
+    }
+  }
+  return badges;
+}
+
+export function BespokeZoneDecompositionCard({
+  zones,
+  specialistBadges,
+}: {
+  zones?: BespokeZoneDecomposition[];
+  specialistBadges?: BespokeSpecialistBadge[];
+}) {
+  const safeZones = Array.isArray(zones) ? zones.filter((z) => z && typeof z === "object") : [];
+  const safeBadges = Array.isArray(specialistBadges)
+    ? specialistBadges.filter((b) => b && typeof b === "object")
+    : [];
+
+  if (safeZones.length === 0 && safeBadges.length === 0) return null;
+
+  return (
+    <div
+      data-testid="bespoke-zone-decomposition-card"
+      className="mx-3.5 mb-2.5 space-y-2 rounded-lg border border-border bg-muted/40 p-2.5 text-[11.5px] text-foreground"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-foreground">
+          <Layers className="h-3.5 w-3.5 text-primary" />
+          <span>Bespoke Zone Decomposition</span>
+        </div>
+        {safeBadges.length > 0 && (
+          <span
+            data-testid="needs-specialist-review-badge"
+            className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300"
+          >
+            <ShieldAlert className="h-3 w-3" />
+            <span>{String(safeBadges[0]?.label || "Needs Specialist Review")}</span>
+          </span>
+        )}
+      </div>
+
+      {safeZones.length > 0 && (
+        <div className="space-y-1.5">
+          {safeZones.map((zone, idx) => {
+            const label = String(zone.title ?? zone.name ?? zone.label ?? zone.zone_id ?? `Zone ${idx + 1}`);
+            const catalogBadge =
+              zone.catalog_tag ??
+              (zone.catalog_id
+                ? zone.variant_id
+                  ? `${zone.catalog_id}:${zone.variant_id}`
+                  : zone.catalog_id
+                : undefined);
+            return (
+              <div
+                key={`${zone.zone_id ?? label}-${idx}`}
+                className="rounded-md border border-border bg-card px-2.5 py-2 text-card-foreground"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-semibold">{label}</span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {catalogBadge && (
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9.5px] text-muted-foreground">
+                        {String(catalogBadge)}
+                      </span>
+                    )}
+                    {zone.needs_specialist_review && (
+                      <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-800 dark:text-amber-300">
+                        Needs Specialist Review
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {zone.morphology && (
+                  <div className="mt-1 text-[11px] text-muted-foreground">
+                    <span className="font-semibold text-foreground">Morphology: </span>
+                    {String(zone.morphology)}
+                  </div>
+                )}
+                {zone.structural_system && (
+                  <div className="mt-0.5 text-[11px] text-muted-foreground">
+                    <span className="font-semibold text-foreground">Structural System: </span>
+                    {String(zone.structural_system)}
+                  </div>
+                )}
+                {zone.load_path_summary && (
+                  <div className="mt-0.5 text-[11px] text-muted-foreground">
+                    <span className="font-semibold text-foreground">Load Path: </span>
+                    {String(zone.load_path_summary)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {safeBadges.length > 0 && (
+        <div
+          data-testid="specialist-review-limitations"
+          className="space-y-1.5 rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-900 dark:text-amber-200"
+        >
+          {safeBadges.map((badge, idx) => {
+            const heading = String(
+              badge.title ??
+                (badge.code && badge.label ? `${badge.label} · ${badge.code}` : badge.label ?? badge.code ?? "Specialist Engineering Verification Required"),
+            );
+            return (
+              <div key={idx} className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  <span>{heading}</span>
+                  {badge.discipline && (
+                    <span className="rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[9.5px]">
+                      {String(badge.discipline)}
+                    </span>
+                  )}
+                  {badge.coverage_state && (
+                    <span className="rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[9.5px]">
+                      {String(badge.coverage_state)}
+                    </span>
+                  )}
+                  {badge.code_clause && (
+                    <span className="font-mono text-[9.5px] opacity-85">{String(badge.code_clause)}</span>
+                  )}
+                </div>
+                {badge.reason && <p className="pl-4 text-[10.5px]">{String(badge.reason)}</p>}
+                {Array.isArray(badge.check_ids) && badge.check_ids.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 pl-4 text-[10px]">
+                    {badge.check_ids.map((chk, cIdx) => (
+                      <span key={cIdx} className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono">
+                        {String(chk)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {Array.isArray(badge.limitations) && badge.limitations.length > 0 && (
+                  <ul className="list-disc space-y-0.5 pl-8 text-[10.5px]">
+                    {badge.limitations.map((lim, lIdx) => (
+                      <li key={lIdx}>{String(lim)}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function formatNumber(val: unknown, digits = 2, fallback = "—"): string {
   if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
@@ -149,13 +411,30 @@ export function AntigravityStepChecklist({
 export function EngineeringClarificationCard({
   clarification,
   disabled,
+  initialSelections,
+  initialNote,
+  initialSubmitted,
+  turnFailed,
+  onAnswersChange,
   onSubmitAnswers,
 }: {
   clarification: EngineeringClarificationArtifact;
   disabled?: boolean;
+  initialSelections?: Record<string, number[]>;
+  initialNote?: string;
+  initialSubmitted?: boolean;
+  turnFailed?: boolean;
+  onAnswersChange?: (state: {
+    selections: Record<string, number[]>;
+    customNote: string;
+    submitted: boolean;
+  }) => void;
   onSubmitAnswers?: (prompt: string) => void;
 }) {
   const [selections, setSelections] = useState<Record<string, number[]>>(() => {
+    if (initialSelections && Object.keys(initialSelections).length > 0) {
+      return initialSelections;
+    }
     const init: Record<string, number[]> = {};
     for (const q of clarification.questions || []) {
       const rec = Math.min(Math.max(0, q.recommendedIndex ?? 0), Math.max(0, (q.options?.length || 1) - 1));
@@ -163,21 +442,39 @@ export function EngineeringClarificationCard({
     }
     return init;
   });
-  const [customNote, setCustomNote] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [customNote, setCustomNote] = useState(initialNote ?? "");
+  const [submittedState, setSubmittedState] = useState<{
+    value: boolean;
+    submittedWhileFailed: boolean;
+  }>(() => ({
+    value: Boolean(initialSubmitted) && !turnFailed,
+    submittedWhileFailed: false,
+  }));
+  const submitted = submittedState.value && (!turnFailed || submittedState.submittedWhileFailed);
+
+  useEffect(() => {
+    if (turnFailed && !submitted && submittedState.value) {
+      onAnswersChange?.({ selections, customNote, submitted: false });
+    }
+  }, [turnFailed, submitted, submittedState.value, selections, customNote, onAnswersChange]);
 
   const toggleOption = (qId: string, idx: number, allowMultiple?: boolean) => {
     if (disabled || submitted) return;
     setSelections((prev) => {
       const cur = prev[qId] || [];
+      let updated: Record<string, number[]>;
       if (allowMultiple) {
         if (cur.includes(idx)) {
           const next = cur.filter((v) => v !== idx);
-          return { ...prev, [qId]: next.length ? next : [idx] };
+          updated = { ...prev, [qId]: next.length ? next : [idx] };
+        } else {
+          updated = { ...prev, [qId]: [...cur, idx] };
         }
-        return { ...prev, [qId]: [...cur, idx] };
+      } else {
+        updated = { ...prev, [qId]: [idx] };
       }
-      return { ...prev, [qId]: [idx] };
+      onAnswersChange?.({ selections: updated, customNote, submitted });
+      return updated;
     });
   };
 
@@ -201,7 +498,8 @@ export function EngineeringClarificationCard({
 
   const handleConfirm = (useDefaultsOnly = false) => {
     if (!onSubmitAnswers || disabled) return;
-    setSubmitted(true);
+    setSubmittedState({ value: true, submittedWhileFailed: Boolean(turnFailed) });
+    onAnswersChange?.({ selections, customNote, submitted: true });
     onSubmitAnswers(buildReplyPrompt(useDefaultsOnly));
   };
 
@@ -286,7 +584,11 @@ export function EngineeringClarificationCard({
             type="text"
             value={customNote}
             disabled={disabled || submitted}
-            onChange={(e) => setCustomNote(e.target.value)}
+            onChange={(e) => {
+              const nextNote = e.target.value;
+              setCustomNote(nextNote);
+              onAnswersChange?.({ selections, customNote: nextNote, submitted });
+            }}
             placeholder="Optional engineering note (e.g. main span 280m, 4 lanes + lower walkway)..."
             aria-label="Additional engineering note"
             className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0F766E] focus:bg-white focus:outline-none dark:focus:bg-[#1E2024] dark:border-[#383C44] dark:bg-[#18191C] dark:text-[#F1F2F4] dark:placeholder:text-[#7A8290] dark:focus:border-white"
@@ -445,6 +747,16 @@ export function EngineeringPlanCard({
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Bespoke Zone Decomposition & Specialist Review Card */}
+        {(Boolean(plan.zone_decomposition?.length) || Boolean(plan.specialist_review_badges?.length)) && (
+          <div className="-mx-3.5">
+            <BespokeZoneDecompositionCard
+              zones={plan.zone_decomposition}
+              specialistBadges={plan.specialist_review_badges}
+            />
           </div>
         )}
 
@@ -1480,6 +1792,34 @@ export function DualAudienceEngineeringCard({
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#0F766E] dark:text-white" />
         <span>{safetyPlain}</span>
       </div>
+
+      {/* Bespoke Zone Decomposition & Specialist Review Badges */}
+      <BespokeZoneDecompositionCard
+        zones={
+          (Array.isArray(raw.zone_decomposition)
+            ? raw.zone_decomposition
+            : Array.isArray(raw.zoneDecomposition)
+              ? raw.zoneDecomposition
+              : Array.isArray(owner.zone_decomposition)
+                ? owner.zone_decomposition
+                : []) as BespokeZoneDecomposition[]
+        }
+        specialistBadges={extractSpecialistReviewEntries(
+          Array.isArray(raw.specialist_review_badges)
+            ? raw.specialist_review_badges
+            : Array.isArray(raw.specialistReviewBadges)
+              ? raw.specialistReviewBadges
+              : owner.specialist_review_badges,
+          Array.isArray(eng.code_coverage_summary)
+            ? eng.code_coverage_summary
+            : eng.code_coverage,
+          Array.isArray(raw.zone_decomposition)
+            ? raw.zone_decomposition
+            : Array.isArray(raw.zoneDecomposition)
+              ? raw.zoneDecomposition
+              : owner.zone_decomposition,
+        )}
+      />
 
       {/* Assumed Inputs Warning */}
       {assumedInputs.length > 0 && (

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { documentFromGeometrySpec, estimateDocument } from "@/lib/editable-model";
+import {
+  documentFromGeometrySpec,
+  estimateDocument,
+  expandOccurrencePatterns,
+  findExpandedComponentById,
+} from "@/lib/editable-model";
 import type { Project } from "@/lib/types";
 
 const project: Project = {
@@ -85,4 +90,52 @@ it("handles missing universal.geometry and reports unknown_quantity_component_id
     doc.components[1].id,
     doc.components[2].id,
   ]);
+});
+
+it("resolves a single 50k-pattern occurrence via findExpandedComponentById in < 5 ms matching expandOccurrencePatterns", () => {
+  const doc = documentFromGeometrySpec(project, 12, {
+    objects: [{ kind: "box", name: "Deck", layer: "deck", size: [10, 5, 1], center: [0, 0, 0] }],
+  });
+  doc.type_definitions = {
+    bolt_m20: {
+      type_id: "bolt_m20",
+      name: "M20 Bolt",
+      category: "bolts_fasteners",
+      geometry: { kind: "cylinder", start: [0, 0, 0], end: [0, 0, 0.08], radius_m: 0.02 },
+      material: { name: "Steel", color: "#64748B", roughness: 0.4, metalness: 0.8 },
+    },
+  };
+  doc.occurrence_patterns = [
+    {
+      pattern_id: "pat_50k",
+      type_id: "bolt_m20",
+      kind: "grid",
+      count: 50000,
+      grid: { rows: 250, cols: 200, pitch_x_m: 0.2, pitch_y_m: 0.2 },
+      base_transform: { position: [0, 0, 1], rotation_deg: [0, 0, 0], scale: [1, 1, 1] },
+    },
+  ];
+  doc.overrides = {
+    "occ::pat_50k::34567": { locked: true, name: "Anchor Bolt 34567" },
+  };
+
+  const t0 = performance.now();
+  const single = findExpandedComponentById(doc, "occ::pat_50k::34567");
+  const dt = performance.now() - t0;
+
+  expect(single).not.toBeNull();
+  expect(single?.id).toBe("occ::pat_50k::34567");
+  expect(single?.name).toBe("Anchor Bolt 34567");
+  expect(single?.locked).toBe(true);
+  expect(dt).toBeLessThan(5);
+
+  const missing = findExpandedComponentById(doc, "occ::pat_50k::99999");
+  expect(missing).toBeNull();
+
+  // Parity with expandOccurrencePatterns on small count
+  doc.occurrence_patterns[0].count = 20;
+  const full = expandOccurrencePatterns(doc);
+  expect(findExpandedComponentById(doc, "occ::pat_50k::12")).toEqual(
+    full.find((c) => c.id === "occ::pat_50k::12"),
+  );
 });

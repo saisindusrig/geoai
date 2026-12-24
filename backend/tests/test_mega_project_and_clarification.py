@@ -368,3 +368,89 @@ def test_clarification_plan_catastrophic_fea_block_and_federated_mega_project(db
     assert persisted["revisionId"] is not None
     assert persisted["glbUrl"]
     assert persisted["zoneCount"] == 2
+
+
+def test_mega_project_composer_enforces_capability_admission_on_both_zone_kinds():
+    from app.domain.routing_errors import UnsupportedStructureTypeError
+    from app.services.design.mega_project_composer import compile_mega_project
+
+    # Promoted verified facilities (STRUC-05-021 Mining headframe + STRUC-13-004 LNG terminal) compose cleanly
+    promoted = compile_mega_project(
+        MegaProjectSpec(
+            project_title="Port & Mining Export Complex",
+            zones=[
+                MegaProjectZoneSpec(
+                    zone_id="z_mining",
+                    title="Mining Headframe",
+                    kind="master_structure",
+                    registry_id="STRUC-05-021",
+                    origin_m=(0.0, 0.0, 0.0),
+                ),
+                MegaProjectZoneSpec(
+                    zone_id="z_lng",
+                    title="LNG Marine Terminal",
+                    kind="master_structure",
+                    registry_id="STRUC-13-004",
+                    origin_m=(80.0, 0.0, 0.0),
+                ),
+            ],
+        )
+    )
+    assert promoted["qa_gate"]["passed"] is True
+    assert promoted["zone_summaries"][0]["masterRegistryId"] == "STRUC-05-021"
+    assert promoted["zone_summaries"][1]["masterRegistryId"] == "STRUC-13-004"
+    assert promoted["zone_summaries"][0]["governance"]["compliance_claim_allowed"] is False
+
+    # Composition-only, site-reference-only, unknown IDs, and invalid blueprint topologies fail closed
+    for blocked_id in ("COMP-C08-004", "ASSET-lamp_post", "STRUC-99-999"):
+        with pytest.raises(UnsupportedStructureTypeError):
+            compile_mega_project(
+                MegaProjectSpec(
+                    project_title=f"Blocked {blocked_id}",
+                    zones=[
+                        MegaProjectZoneSpec(
+                            zone_id="z_blocked",
+                            title=f"Blocked {blocked_id}",
+                            kind="master_structure",
+                            registry_id=blocked_id,
+                        )
+                    ],
+                )
+            )
+
+    invalid_bp = UniversalStructureBlueprint.model_construct(
+        title="Disconnected Single-Node Blueprint",
+        concept_summary="Zero members",
+        nodes=[
+            BlueprintNode(id="n1", xyz_m=(0.0, 0.0, 0.0), restraint="fixed"),
+        ],
+        members=[],
+        parametric_assemblies=[],
+    )
+    with pytest.raises(UnsupportedStructureTypeError):
+        compile_mega_project(
+            MegaProjectSpec.model_construct(
+                project_title="Invalid Blueprint Zone",
+                project_summary="",
+                jurisdiction="IN",
+                soil_bearing_kpa=200.0,
+                wind_speed_ms=39.0,
+                seismic_zone="III",
+                auto_separate_overlapping_zones=True,
+                zones=[
+                    MegaProjectZoneSpec.model_construct(
+                        zone_id="z_invalid_bp",
+                        title="Invalid Blueprint",
+                        kind="universal_blueprint",
+                        registry_id=None,
+                        brief_text="",
+                        params={},
+                        blueprint=invalid_bp,
+                        origin_m=(0.0, 0.0, 0.0),
+                        yaw_deg=0.0,
+                        fixed_origin=False,
+                        allow_overlap_with_zone_ids=[],
+                    )
+                ],
+            )
+        )

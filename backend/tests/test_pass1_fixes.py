@@ -62,14 +62,18 @@ def test_save_model_glb_export_and_exact_pdf_cors_headers(client, db_session):
     assert latest_est is not None
     assert len(latest_est.line_items_json) >= 3
 
-    # 2. GLB export returns 200 for generated/saved bridge (no 409 Conflict)
-    glb_res = client.get(f"/api/projects/951/exports/model.glb?revision_id={rev2_id}")
+    # 2. Unverified bridge revision blocks non-preview GLB (409), while ?draft_preview=true returns 200
+    glb_blk = client.get(f"/api/projects/951/exports/model.glb?revision_id={rev2_id}")
+    assert glb_blk.status_code == 409, glb_blk.text
+
+    glb_res = client.get(f"/api/projects/951/exports/model.glb?revision_id={rev2_id}&draft_preview=true")
     assert glb_res.status_code == 200, glb_res.text
     assert glb_res.headers["content-type"].startswith("model/gltf-binary")
+    assert glb_res.headers.get("X-Struvo-Report-Mode") == "preliminary_preview"
 
     # 3. Exact-revision PDF sets and exposes X-Struvo-* headers over CORS
     pdf_res = client.get(
-        f"/api/projects/951/exports/pdf?mode=exact_revision&scenario_id=952&revision_id={rev2_id}",
+        f"/api/projects/951/exports/pdf?mode=exact_revision&scenario_id=952&revision_id={rev2_id}&draft_preview=true",
         headers={"Origin": "http://127.0.0.1:3001"},
     )
     assert pdf_res.status_code == 200, pdf_res.text

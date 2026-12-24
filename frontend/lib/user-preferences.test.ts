@@ -29,11 +29,25 @@ describe("user-preferences", () => {
         steelGrade: "Fe999" as never,
         graphicsQuality: "low" as never,
         assistantDetail: "verbose" as never,
+        language: "fr" as never,
+        showDualUnits: "yes" as never,
+        bilingualDrawingLabels: 1 as never,
       }),
     ).toEqual({
       ...DEFAULT_USER_PREFERENCES,
       graphicsQuality: "performance",
     });
+  });
+
+  it("preserves valid multilingual and dual-unit preference fields", () => {
+    const next = normalizeUserPreferences({
+      language: "te",
+      showDualUnits: false,
+      bilingualDrawingLabels: true,
+    });
+    expect(next.language).toBe("te");
+    expect(next.showDualUnits).toBe(false);
+    expect(next.bilingualDrawingLabels).toBe(true);
   });
 
   it("persists preferences to localStorage and broadcasts custom update events", () => {

@@ -1,23 +1,41 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { Circle, Clock, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProjectError, ProjectLoading } from "@/components/layout/ProjectHeader";
 import MetricCard from "@/components/project-results/MetricCard";
 import ProjectResultShell from "@/components/project-results/ProjectResultShell";
+import ReadinessAndOwnerBanner from "@/components/project-results/ReadinessAndOwnerBanner";
 import ResultPageHeader from "@/components/project-results/ResultPageHeader";
 import { StatusPill } from "@/components/project-results/StatusPill";
+import ScenarioSelector from "@/components/scenarios/ScenarioSelector";
 import EmptyState from "@/components/ui/empty-state";
 import { GlassCard } from "@/components/ui/glass-card";
 import { useProjectData } from "@/hooks/useProjectData";
+import { toast } from "@/lib/toast";
+import { useUserPreferences } from "@/lib/user-preferences";
 import { cn } from "@/lib/utils";
 
 export default function TimelinePage() {
   const params = useParams<{ id: string }>();
   const projectId = Number(params.id);
-  const { project, design, calc, summaryStats, loading, error, load } = useProjectData(projectId);
+  const {
+    project,
+    scenarios,
+    scenarioSummaries,
+    scenario,
+    selectScenario,
+    design,
+    calc,
+    summaryStats,
+    loading,
+    error,
+    load,
+  } = useProjectData(projectId);
+  const { preferences } = useUserPreferences();
+  const [selecting, setSelecting] = useState(false);
 
   const sequence = useMemo(
     () => design?.construction_sequence ?? [],
@@ -28,19 +46,30 @@ export default function TimelinePage() {
   const months = timeline?.estimated_months_medium as number | undefined;
   const timelineNote = typeof timeline?.note === "string" ? timeline.note : null;
 
-  const phaseMonths = useMemo(() => {
-    if (!months || sequence.length === 0) return [];
-    const perPhase = months / sequence.length;
-    return sequence.map(() => Math.round(perPhase * 10) / 10);
+  const ganttPhases = useMemo(() => {
+    if (sequence.length === 0) return [];
+    const totalMonths = months && months > 0 ? months : sequence.length;
+    const perPhase = totalMonths / sequence.length;
+    return sequence.map((step, i) => {
+      const durationMonths = Math.round(perPhase * 10) / 10;
+      const startPct = Math.round((i / sequence.length) * 1000) / 10;
+      const widthPct = Math.max(8, Math.round((1 / sequence.length) * 1000) / 10);
+      return { step, durationMonths, startPct, widthPct };
+    });
   }, [months, sequence]);
 
   if (loading) return <ProjectLoading />;
   if (error || !project) return <ProjectError error={error || "Not found"} onRetry={load} />;
 
+  const revisionId = design?.editable_model_revision_id ?? null;
+  const revisionNumber = design?.editable_model_revision_number ?? null;
+
   const downloadTimeline = () => {
     if (!design) return;
     const payload = {
       project: project.name,
+      scenario_id: scenario?.id ?? null,
+      revision_id: revisionId,
       disclaimer: "Preliminary planning only — not for construction approval",
       timeline,
       construction_sequence: sequence,
@@ -71,6 +100,38 @@ export default function TimelinePage() {
         }
       />
 
+      <ReadinessAndOwnerBanner
+        scenarioId={scenario?.id ?? null}
+        scenarioName={scenario?.name ?? null}
+        revisionId={revisionId}
+        revisionNumber={revisionNumber}
+        codeStandard={preferences.codeStandard}
+        assumedInputs={scenario?.assumptions_json ?? design?.assumptions ?? null}
+        requiredEngineerReview={design?.required_engineer_review}
+      />
+
+      <div className="max-w-xs">
+        <ScenarioSelector
+          projectId={projectId}
+          scenarios={scenarios}
+          selectedId={scenario?.id ?? null}
+          disabled={selecting}
+          onSelect={(s) => {
+            const summary = scenarioSummaries.find((x) => x.scenario_id === s.id);
+            if (!summary) return;
+            setSelecting(true);
+            void selectScenario(summary)
+              .catch((reason) => {
+                toast(
+                  reason instanceof Error ? reason.message : "Scenario could not be opened.",
+                  { variant: "error" },
+                );
+              })
+              .finally(() => setSelecting(false));
+          }}
+        />
+      </div>
+
       {!design && (
         <GlassCard className="p-8">
           <EmptyState
@@ -98,7 +159,7 @@ export default function TimelinePage() {
             <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
               <div className="space-y-0">
                 {sequence.length === 0 && <p className="text-sm text-muted-foreground">Construction sequence has not been supplied.</p>}
-                {sequence.map((step, i) => (
+                {ganttPhases.map((phase, i) => (
                   <div key={i} className="flex gap-4">
                     <div className="flex flex-col items-center">
                       <div
@@ -109,49 +170,46 @@ export default function TimelinePage() {
                             : "border-border bg-background-secondary text-muted-foreground",
                         )}
                       >
-                        {i < sequence.length - 1 ? (
-                          <Circle className="h-4 w-4" />
-                        ) : (
-                          <Circle className="h-4 w-4" />
-                        )}
+                        <Circle className="h-4 w-4" />
                       </div>
                       {i < sequence.length - 1 && (
-                        <div className="w-px flex-1 bg-[rgba(148,163,184,0.2)] min-h-[20px]" />
+                        <div className="w-px flex-1 bg-border min-h-[20px]" />
                       )}
                     </div>
                     <div className="pb-5 pt-0.5 flex-1">
                       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Phase {i + 1}</p>
-                      <p className="text-sm font-medium text-foreground mt-0.5">{step}</p>
-                      {phaseMonths[i] != null && (
-                        <p className="text-[11px] text-muted-foreground mt-0.5 font-data">~{phaseMonths[i]} months</p>
+                      <p className="text-sm font-medium text-foreground mt-0.5">{phase.step}</p>
+                      {months != null && (
+                        <p className="text-[11px] text-muted-foreground mt-0.5 font-data">~{phase.durationMonths} months</p>
                       )}
                     </div>
                   </div>
                 ))}
               </div>
 
-              {sequence.length > 0 && <div className="hidden lg:block rounded-lg border border-border bg-background-secondary/80 p-4">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-3">Gantt preview</p>
-                <div className="space-y-2">
-                  {sequence.map((step, i) => {
-                    const widthPct = months
-                      ? Math.min(95, ((phaseMonths[i] ?? months / sequence.length) / months) * 100)
-                      : Math.min(95, 35 + (i + 1) * (55 / Math.max(sequence.length, 1)));
-                    return (
-                    <div key={i} className="flex items-center gap-2">
-                      <span className="text-[9px] text-muted-foreground w-4 shrink-0">{i + 1}</span>
-                      <div className="flex-1 h-5 rounded bg-[rgba(148,163,184,0.08)] overflow-hidden">
-                        <div
-                          className="h-full rounded bg-primary/70"
-                          style={{ width: `${widthPct}%` }}
-                          title={step}
-                        />
+              {ganttPhases.length > 0 && (
+                <div className="hidden lg:block rounded-lg border border-border bg-background-secondary/80 p-4">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-3">Gantt preview</p>
+                  <div className="space-y-2" data-testid="timeline-gantt-bars">
+                    {ganttPhases.map((phase, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <span className="text-[9px] text-muted-foreground w-4 shrink-0">{i + 1}</span>
+                        <div className="relative flex-1 h-5 rounded bg-muted overflow-hidden">
+                          <div
+                            data-testid={`gantt-bar-${i}`}
+                            className="h-full rounded bg-primary/80"
+                            style={{
+                              marginLeft: `${phase.startPct}%`,
+                              width: `${Math.min(phase.widthPct, 100 - phase.startPct)}%`,
+                            }}
+                            title={`${phase.step} (~${phase.durationMonths} mo)`}
+                          />
+                        </div>
                       </div>
-                    </div>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
-              </div>}
+              )}
             </div>
           </GlassCard>
 
@@ -162,7 +220,7 @@ export default function TimelinePage() {
               <ul className="space-y-2">
                 {permissions.map((p, i) => (
                   <li key={i} className="flex items-start gap-2 text-sm text-muted-foreground">
-                    <Circle aria-hidden="true" className="h-4 w-4 shrink-0 text-accent mt-0.5" />
+                    <Circle aria-hidden="true" className="h-4 w-4 shrink-0 text-primary mt-0.5" />
                     {p}
                   </li>
                 ))}
@@ -170,7 +228,7 @@ export default function TimelinePage() {
             </GlassCard>
           )}
 
-          <p className="text-[11px] leading-relaxed text-muted-foreground border-l-2 border-[rgba(245,158,11,0.4)] pl-3">
+          <p className="text-[11px] leading-relaxed text-muted-foreground border-l-2 border-warning pl-3">
             {timelineNote ??
               "Timeline excludes approval delays, monsoon impact, land acquisition, and utility shifting unless explicitly modeled."}
           </p>

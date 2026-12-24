@@ -186,8 +186,8 @@ def export_via_external_engine(
     dxf_bytes = export_to_dxf(doc, as_bytes=True)
     assert isinstance(dxf_bytes, bytes)
 
-    def _by_id(eid: str) -> dict[str, Any]:
-        return next(e for e in engines if e["engine_id"] == eid)
+    def _by_id(eid: str) -> dict[str, Any] | None:
+        return next((e for e in engines if e["engine_id"] == eid), None)
 
     candidates: list[str]
     if preferred_engine:
@@ -205,7 +205,7 @@ def export_via_external_engine(
 
     for eid in candidates:
         meta = _by_id(eid)
-        if not meta.get("available") or norm_ext not in (meta.get("supported_formats") or []):
+        if not meta or not meta.get("available") or norm_ext not in (meta.get("supported_formats") or []):
             continue
         if eid == CADCRAFT_ENGINE_ID:
             res = convert_with_cadcraft(dxf_bytes, input_filename="sheet.dxf", target_ext=norm_ext)

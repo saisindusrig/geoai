@@ -71,6 +71,7 @@ DEFAULT_FALLBACK_RATES: dict[str, tuple[str, float]] = {
     "ROOF-SHEET": ("sqm", 1450.0),
     "LIGHT-POLE": ("nos", 38000.0),
     "TIMBER-STRUCT": ("m3", 65000.0),
+    "TIMBER-GLT": ("m3", 82000.0),
 }
 
 
@@ -113,7 +114,8 @@ def resolve_universal_component_cost(
     u = component.get("universal") if isinstance(component.get("universal"), dict) else {}
     q = u.get("quantities") if isinstance(u.get("quantities"), dict) else {}
     m = u.get("material") if isinstance(u.get("material"), dict) else {}
-    fam = str(m.get("family") or component.get("material_family") or "concrete").lower()
+    raw_fam = m.get("family") or component.get("material_family")
+    fam = str(raw_fam).strip().lower() if raw_fam is not None and str(raw_fam).strip() else "concrete"
     cat = str(component.get("category") or "general").lower()
 
     cq = component.get("quantity") if isinstance(component.get("quantity"), dict) else {}
@@ -124,7 +126,18 @@ def resolve_universal_component_cost(
         or q.get("included") is False
         or meta.get("quantity_included") is False
     ):
-        return {"category": cat, "material_family": fam, "count": 0, "volume_m3": 0.0, "mass_kg": 0.0, "cost_usd": 0.0, "cost_local": 0.0, "currency": currency}
+        return {
+            "category": cat,
+            "material_family": fam,
+            "count": 0,
+            "volume_m3": 0.0,
+            "mass_kg": 0.0,
+            "rate_usd_m3": 0.0,
+            "cost_usd": 0.0,
+            "cost_local": 0.0,
+            "currency": currency,
+            "pricing_status": "excluded",
+        }
 
     vol = float(q.get("volume_m3") or 0.0)
     mass = float(q.get("mass_kg") or 0.0)
@@ -132,7 +145,37 @@ def resolve_universal_component_cost(
         vol = float(cq.get("volume_m3") or 0.0)
         mass = float(cq.get("mass_kg") or 0.0)
 
-    base_usd_rate = CANONICAL_MATERIAL_USD_M3.get(fam, 220.0)
+    override_rate_raw = (
+        component.get("rate_usd_m3")
+        if component.get("rate_usd_m3") is not None
+        else q.get("rate_usd_m3")
+    )
+    base_usd_rate: float | None = None
+    if (
+        override_rate_raw is not None
+        and not isinstance(override_rate_raw, bool)
+        and isinstance(override_rate_raw, (int, float))
+        and math.isfinite(float(override_rate_raw))
+        and float(override_rate_raw) >= 0.0
+    ):
+        base_usd_rate = float(override_rate_raw)
+    else:
+        base_usd_rate = CANONICAL_MATERIAL_USD_M3.get(fam)
+
+    if base_usd_rate is None:
+        return {
+            "category": str(component.get("category") or "general"),
+            "material_family": fam,
+            "count": int(q.get("count") or 1),
+            "volume_m3": vol,
+            "mass_kg": mass,
+            "rate_usd_m3": None,
+            "cost_usd": None,
+            "cost_local": None,
+            "currency": currency,
+            "pricing_status": "unknown",
+        }
+
     usd_rate = base_usd_rate * mult
     cost_usd = vol * usd_rate
     cost_local = cost_usd * fx
@@ -146,6 +189,7 @@ def resolve_universal_component_cost(
         "cost_usd": cost_usd,
         "cost_local": cost_local,
         "currency": currency,
+        "pricing_status": "priced",
     }
 
 
@@ -158,29 +202,60 @@ def compute_components_boq_summary(
     currency = str(jur["currency"])
 
     lines: dict[str, dict[str, Any]] = {}
+    row_has_priced: set[str] = set()
+    row_has_unpriced: set[str] = set()
     total_vol = 0.0
     total_mass = 0.0
     total_cost_usd = 0.0
     total_cost_local = 0.0
+    unpriced_codes: list[str] = []
+    unpriced_count = 0
 
-    for c in components:
+    for idx, c in enumerate(components):
         rc = resolve_universal_component_cost(c, jurisdiction=jurisdiction, apply_regional_multiplier=True)
         cat = rc["category"]
         fam = rc["material_family"]
         key = f"{cat}::{fam}"
         row = lines.setdefault(
             key,
-            {"category": cat, "material_family": fam, "count": 0, "volume_m3": 0.0, "mass_kg": 0.0, "cost_usd": 0.0, "cost_local": 0.0},
+            {
+                "category": cat,
+                "material_family": fam,
+                "count": 0,
+                "volume_m3": 0.0,
+                "mass_kg": 0.0,
+                "cost_usd": None,
+                "cost_local": None,
+                "pricing_status": "unknown",
+            },
         )
         row["count"] += rc["count"]
         row["volume_m3"] = round(row["volume_m3"] + rc["volume_m3"], 3)
         row["mass_kg"] = round(row["mass_kg"] + rc["mass_kg"], 2)
-        row["cost_usd"] = round(row["cost_usd"] + rc["cost_usd"], 2)
-        row["cost_local"] = round(row["cost_local"] + rc["cost_local"], 2)
         total_vol += rc["volume_m3"]
         total_mass += rc["mass_kg"]
-        total_cost_usd += rc["cost_usd"]
-        total_cost_local += rc["cost_local"]
+
+        rc_usd = rc.get("cost_usd")
+        rc_local = rc.get("cost_local")
+        if rc_usd is None or rc_local is None:
+            unpriced_count += 1
+            row_has_unpriced.add(key)
+            code = str(c.get("id") or c.get("name") or key or f"component_{idx}")
+            unpriced_codes.append(code)
+        else:
+            row_has_priced.add(key)
+            row["cost_usd"] = round((row["cost_usd"] or 0.0) + float(rc_usd), 2)
+            row["cost_local"] = round((row["cost_local"] or 0.0) + float(rc_local), 2)
+            total_cost_usd += float(rc_usd)
+            total_cost_local += float(rc_local)
+
+    for key, row in lines.items():
+        if key in row_has_priced and key in row_has_unpriced:
+            row["pricing_status"] = "partial"
+        elif key in row_has_priced:
+            row["pricing_status"] = "priced"
+        else:
+            row["pricing_status"] = "unknown"
 
     return {
         "jurisdiction": jurisdiction,
@@ -190,6 +265,9 @@ def compute_components_boq_summary(
         "total_mass_tons": round(total_mass / 1000.0, 3),
         "estimated_cost_usd": round(total_cost_usd, 2),
         "estimated_cost_local": round(total_cost_local, 2),
+        "unpriced_item_count": unpriced_count,
+        "unpriced_item_codes": unpriced_codes,
+        "total_status": "PARTIAL_EXCLUSIONS" if unpriced_count > 0 else "COMPLETE",
         "line_items": list(lines.values()),
     }
 
@@ -220,7 +298,9 @@ def money(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def line_amount(quantity: float, rate: float) -> float:
+def line_amount(quantity: float, rate: float | None) -> float | None:
+    if rate is None:
+        return None
     return float(money(decimal_value(quantity) * decimal_value(rate)))
 
 
@@ -242,16 +322,17 @@ def build_line_items(quantities: list[dict], rates: dict[str, RateItem]) -> list
         unit = normalized_unit(q["unit"])
         metadata = {}
         currency = rate_item.currency if rate_item else "INR"
-        rate = 0.0
+        rate: float | None = None
         source = "unpriced"
         if rate_item:
             if normalized_unit(rate_item.unit) == unit:
-                rate = rate_item.rate
-                source = "rate_library"
-                if rate_item.region:
-                    metadata["rate_region"] = rate_item.region
-                if rate_item.updated_at:
-                    metadata["rate_updated_at"] = rate_item.updated_at.isoformat()
+                if rate_item.rate is not None and math.isfinite(float(rate_item.rate)):
+                    rate = float(rate_item.rate)
+                    source = "rate_library"
+                    if rate_item.region:
+                        metadata["rate_region"] = rate_item.region
+                    if rate_item.updated_at:
+                        metadata["rate_updated_at"] = rate_item.updated_at.isoformat()
             else:
                 source = "unit_mismatch"
         elif fallback_rate:
@@ -262,6 +343,8 @@ def build_line_items(quantities: list[dict], rates: dict[str, RateItem]) -> list
             else:
                 source = "unit_mismatch"
         quantity = float(money(decimal_value(q["quantity"])))
+        amount = line_amount(quantity, rate)
+        pricing_status = "priced" if amount is not None else "unknown"
         line_items.append(
             {
                 **q,
@@ -269,8 +352,9 @@ def build_line_items(quantities: list[dict], rates: dict[str, RateItem]) -> list
                 "quantity": quantity,
                 "rate": rate,
                 "rate_source": source,
+                "pricing_status": pricing_status,
                 "currency": currency,
-                "amount": line_amount(quantity, rate),
+                "amount": amount,
             }
         )
     return line_items
@@ -287,10 +371,22 @@ def cost_summary(line_items: list[dict], *, contingency_percent: float | None = 
                 source = "USER"
         except (TypeError, ValueError):
             pass
-    direct = sum((money(decimal_value(li["amount"])) for li in line_items), Decimal(0))
+
+    direct = Decimal(0)
+    unpriced_codes: list[str] = []
+    for idx, li in enumerate(line_items):
+        amt = li.get("amount")
+        has_null_rate = "rate" in li and li["rate"] is None
+        is_unknown = li.get("pricing_status") == "unknown" or amt is None or has_null_rate
+        if is_unknown:
+            unpriced_codes.append(str(li.get("item_code") or li.get("item_name") or f"item_{idx}"))
+            continue
+        direct += money(decimal_value(amt))
+
     contingency = money(direct * decimal_value(pct) / 100)
     soft_costs = money(direct * decimal_value(DESIGN_SURVEY_APPROVAL_PERCENT) / 100)
     total = direct + contingency + soft_costs
+    unpriced_count = len(unpriced_codes)
     return {
         "direct_cost": float(direct),
         "contingency_percent": pct,
@@ -302,4 +398,7 @@ def cost_summary(line_items: list[dict], *, contingency_percent: float | None = 
         "total_low": float(money(total * decimal_value(RANGE_LOW_FACTOR))),
         "total_high": float(money(total * decimal_value(RANGE_HIGH_FACTOR))),
         "currency": (line_items[0].get("currency") or "INR") if line_items else "INR",
+        "unpriced_item_count": unpriced_count,
+        "unpriced_item_codes": unpriced_codes,
+        "total_status": "PARTIAL_EXCLUSIONS" if unpriced_count > 0 else "COMPLETE",
     }

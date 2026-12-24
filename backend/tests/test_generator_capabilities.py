@@ -1,7 +1,14 @@
 from collections import Counter
 
 from app.core.coverage_registry import load_coverage_registry
-from app.core.generator_capabilities import GENERATOR_CAPABILITY_MATRIX, REGISTRY_GENERATION_CONTRACTS
+from app.core.generator_capabilities import (
+    CATEGORY_EXAMPLE_IDS_17,
+    GATED_23_IDS,
+    GENERATOR_CAPABILITY_MATRIX,
+    PROMOTED_23_IDS,
+    REGISTRY_GENERATION_CONTRACTS,
+    REGISTRY_TEST_REFS,
+)
 
 
 def test_every_registry_entry_has_an_explicit_contract():
@@ -10,11 +17,18 @@ def test_every_registry_entry_has_an_explicit_contract():
     assert source_counts == {"master_structures": 476, "asset_catalog": 197,
                              "component_list": 87, "universal_compiler_archetypes": 15}
     assert len(REGISTRY_GENERATION_CONTRACTS) == 775
+    assert len(REGISTRY_TEST_REFS) == 775
+    assert [e["test_ref"] for e in registry["entries"]] == [f"REG-{i:03d}" for i in range(1, 776)]
+    assert len(CATEGORY_EXAMPLE_IDS_17) == 17
+    assert len(PROMOTED_23_IDS) == 23
+    assert len(GATED_23_IDS) == 0
     assert registry["summary"]["asset_catalog_supports_generation_count"] == 14
     assert not registry["summary"]["status_counts"].get("missing_component")
     aliases = []
     for entry in registry["entries"]:
         contract = REGISTRY_GENERATION_CONTRACTS[entry["registry_id"]]
+        assert entry["test_ref"] == contract.test_ref
+        assert entry["disposition"] == contract.disposition
         canonical = REGISTRY_GENERATION_CONTRACTS[contract.canonical_registry_id]
         assert canonical.capability_ids == contract.capability_ids
         assert canonical.registry_id == canonical.canonical_registry_id
@@ -88,3 +102,21 @@ def test_master_catalog_zero_generic_box_strict_cad_and_no_silent_clamping():
         ))
     emg = generate_emergency_structure(EmergencyStructureSpec(form="cyclone_shelter"))
     assert len(emg["components"]) > 0
+
+    # Optional[T] / T | None unwrapping in dimension_bounds for VerifiedFacilityAssemblySpec
+    from app.core.generator_capabilities import GENERATOR_CAPABILITY_MATRIX
+
+    tm_bounds = GENERATOR_CAPABILITY_MATRIX["textile_mill"].dimension_bounds
+    assert {"width_m", "length_m", "height_m", "floors"}.issubset(tm_bounds.keys())
+    assert tm_bounds["floors"].integral is True
+    assert tm_bounds["width_m"].integral is False
+    tm_prep = router.prepare(
+        site_proj,
+        StructureGenerationIntent(
+            master_registry_id="STRUC-05-016",
+            dimensions=DimensionSpecification(values={"width_m": 28.0, "height_m": 10.0, "floors": 2}),
+        ),
+    )
+    assert tm_prep.inputs["width_m"] == 28.0
+    assert tm_prep.inputs["height_m"] == 10.0
+    assert tm_prep.inputs["floors"] == 2

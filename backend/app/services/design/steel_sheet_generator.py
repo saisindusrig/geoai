@@ -410,19 +410,24 @@ def _generate_moment_eave_connection_svg(
     vu_kn: float,
     ep_ur: float,
     f_kink_kn: float,
+    bolt_rows: int = 4,
+    bolt_count: int = 8,
 ) -> dict[str, Any]:
     """Generate Tekla-Style Eave Moment Haunch + End Gable Connection Sheet matching Panel (3)."""
     vw, vh = 860.0, 480.0
+    n_rows = max(2, int(bolt_rows))
+    step_l = 168.0 / max(1, n_rows - 1)
+    step_g = 128.0 / max(1, n_rows - 1)
     # Left panel: Interior Moment Haunch Eave; Right panel: End Gable Moment Connection
     bolts_l = "".join(
-        f'<rect x="195" y="{105 + r * 42}" width="26" height="9" fill="#e2e8f0" stroke="#0f172a" stroke-width="1"/>'
-        f'<rect x="220" y="{103 + r * 42}" width="8" height="13" fill="#94a3b8" stroke="#0f172a" stroke-width="1"/>'
-        for r in range(5)
+        f'<rect x="195" y="{105 + r * step_l:.1f}" width="26" height="9" fill="#e2e8f0" stroke="#0f172a" stroke-width="1"/>'
+        f'<rect x="220" y="{103 + r * step_l:.1f}" width="8" height="13" fill="#94a3b8" stroke="#0f172a" stroke-width="1"/>'
+        for r in range(n_rows)
     )
     bolts_g = "".join(
-        f'<rect x="572" y="{120 + r * 36}" width="24" height="9" fill="#e2e8f0" stroke="#0f172a" stroke-width="1"/>'
-        f'<rect x="595" y="{118 + r * 36}" width="8" height="13" fill="#94a3b8" stroke="#0f172a" stroke-width="1"/>'
-        for r in range(4)
+        f'<rect x="572" y="{120 + r * step_g:.1f}" width="24" height="9" fill="#e2e8f0" stroke="#0f172a" stroke-width="1"/>'
+        f'<rect x="595" y="{118 + r * step_g:.1f}" width="8" height="13" fill="#94a3b8" stroke="#0f172a" stroke-width="1"/>'
+        for r in range(n_rows)
     )
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw:.0f} {vh:.0f}" width="100%" height="100%">
   <rect x="0" y="0" width="{vw:.0f}" height="{vh:.0f}" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
@@ -447,7 +452,7 @@ def _generate_moment_eave_connection_svg(
   {bolts_l}
 
   <text x="240" y="324" fill="#b45309" font-family="monospace" font-size="10" font-weight="bold">EXTENDED END PLATE {int(ep_w_mm)}x{int(ep_h_mm)}x{int(ep_thk_mm)}mm</text>
-  <text x="240" y="344" fill="#0f172a" font-family="monospace" font-size="10">BOLTS: 8x {escape(bolt_size)} ({escape(bolt_class)} HSFG)</text>
+  <text x="240" y="344" fill="#0f172a" font-family="monospace" font-size="10">BOLTS: {int(bolt_count)}x {escape(bolt_size)} ({escape(bolt_class)} HSFG)</text>
   <text x="240" y="362" fill="#0f172a" font-family="monospace" font-size="10">CONTINUITY STIFFENERS: 2x PL16mm</text>
   <text x="240" y="380" fill="#0f172a" font-family="monospace" font-size="10">HAUNCH KINK FORCE: {f_kink_kn:.1f} kN</text>
   <text x="240" y="398" fill="#1e4b85" font-family="monospace" font-size="10" font-weight="bold">Mu={mu_knm:.1f} kNm | Vu={vu_kn:.1f} kN | UR={ep_ur:.3f} (PASS)</text>
@@ -488,14 +493,18 @@ def _generate_ridge_splice_svg(
     tb_kn: float,
     tdb_kn: float,
     ridge_ur: float,
+    bolt_rows: int = 4,
+    bolt_count: int = 8,
 ) -> dict[str, Any]:
     """Generate Rigid Ridge Apex Splice Connection Detail SVG."""
     vw, vh = 760.0, 420.0
+    n_rows = max(2, int(bolt_rows))
+    step_r = 126.0 / max(1, n_rows - 1)
     bolts = "".join(
-        f'<rect x="358" y="{146 + r * 42}" width="44" height="9" fill="#e2e8f0" stroke="#0f172a" stroke-width="1"/>'
-        f'<rect x="354" y="{144 + r * 42}" width="8" height="13" fill="#94a3b8" stroke="#0f172a" stroke-width="1"/>'
-        f'<rect x="398" y="{144 + r * 42}" width="8" height="13" fill="#94a3b8" stroke="#0f172a" stroke-width="1"/>'
-        for r in range(4)
+        f'<rect x="358" y="{146 + r * step_r:.1f}" width="44" height="9" fill="#e2e8f0" stroke="#0f172a" stroke-width="1"/>'
+        f'<rect x="354" y="{144 + r * step_r:.1f}" width="8" height="13" fill="#94a3b8" stroke="#0f172a" stroke-width="1"/>'
+        f'<rect x="398" y="{144 + r * step_r:.1f}" width="8" height="13" fill="#94a3b8" stroke="#0f172a" stroke-width="1"/>'
+        for r in range(n_rows)
     )
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw:.0f} {vh:.0f}" width="100%" height="100%">
   <rect x="0" y="0" width="{vw:.0f}" height="{vh:.0f}" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
@@ -513,7 +522,7 @@ def _generate_ridge_splice_svg(
   <text x="380" y="78" fill="#dc2626" font-family="monospace" font-size="11" font-weight="bold" text-anchor="middle">RIDGE CL</text>
 
   <text x="380" y="364" fill="#0f172a" font-family="monospace" font-size="11" font-weight="bold" text-anchor="middle">SPLICE PLATE: {int(ep_w_mm)} x {int(raf_d_ridge_mm + 260)} x {int(ep_thk_mm)} mm (DOUBLE EXTENDED END PLATE)</text>
-  <text x="380" y="384" fill="#1e4b85" font-family="monospace" font-size="11" text-anchor="middle">FASTENERS: 8x {escape(bolt_size)} {escape(bolt_class)} HSFG | Tb={tb_kn:.1f} kN &lt;= Tdb={tdb_kn:.1f} kN | UR={ridge_ur:.3f} (PASS)</text>
+  <text x="380" y="384" fill="#1e4b85" font-family="monospace" font-size="11" text-anchor="middle">FASTENERS: {int(bolt_count)}x {escape(bolt_size)} {escape(bolt_class)} HSFG | Tb={tb_kn:.1f} kN &lt;= Tdb={tdb_kn:.1f} kN | UR={ridge_ur:.3f} (PASS)</text>
 </svg>"""
     return {
         "view_id": "steel-ridge-splice-detail",
@@ -538,9 +547,12 @@ def _generate_baseplate_anchor_detail_svg(
     bp_ur: float,
     lug_ur: float,
     gus_ur: float,
+    anchor_count: int = 4,
+    anchor_hole_dia_mm: float | None = None,
 ) -> dict[str, Any]:
     """Generate Base Connection, Foundation Anchor Bolt (4A) & Bracing Gusset Detail SVG."""
     vw, vh = 880.0, 480.0
+    hole_d = int(round(anchor_hole_dia_mm)) if anchor_hole_dia_mm is not None else int(anchor_dia_mm + 4)
     edge_mm = max(120.0, 0.5 * (ped_w_mm - lp_mm) + 55.0)
     bolt_span_mm = max(250.0, ped_w_mm - 2.0 * edge_mm)
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw:.0f} {vh:.0f}" width="100%" height="100%">
@@ -577,7 +589,7 @@ def _generate_baseplate_anchor_detail_svg(
   <text x="15" y="176" fill="#0f172a" font-family="monospace" font-size="9" font-weight="bold">BASE PLATE {int(ts_mm)}mm</text>
   <text x="15" y="212" fill="#475569" font-family="monospace" font-size="9">LEVELING NUTS + 40 GROUT</text>
   <text x="95" y="420" fill="#0f172a" font-family="monospace" font-size="10">{int(edge_mm)} | {int(bolt_span_mm)} | {int(edge_mm)} = PED {int(ped_w_mm)} mm | hef={int(hef_mm)} mm</text>
-  <text x="95" y="438" fill="#1e4b85" font-family="monospace" font-size="10" font-weight="bold">4-M{anchor_dia_mm} CAST-IN ANCHORS (Pu={pu_kn:.1f} kN | BP UR={bp_ur:.3f} | LUG UR={lug_ur:.3f})</text>
+  <text x="95" y="438" fill="#1e4b85" font-family="monospace" font-size="10" font-weight="bold">{int(anchor_count)}-M{anchor_dia_mm} CAST-IN ANCHORS (Pu={pu_kn:.1f} kN | BP UR={bp_ur:.3f} | LUG UR={lug_ur:.3f})</text>
 
   <!-- RIGHT TOP: BASEPLATE PLAN -->
   <line x1="425" y1="60" x2="425" y2="455" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
@@ -594,7 +606,7 @@ def _generate_baseplate_anchor_detail_svg(
   <circle cx="636" cy="114" r="6" fill="#0f172a"/>
   <circle cx="504" cy="196" r="6" fill="#0f172a"/>
   <circle cx="636" cy="196" r="6" fill="#0f172a"/>
-  <text x="675" y="138" fill="#0f172a" font-family="monospace" font-size="10">4x Ø{anchor_dia_mm + 4} HOLES</text>
+  <text x="675" y="138" fill="#0f172a" font-family="monospace" font-size="10">{int(anchor_count)}x Ø{hole_d} ANCHOR HOLES</text>
   <text x="675" y="156" fill="#dc2626" font-family="monospace" font-size="10">Ø50 GROUT VENT</text>
   <text x="675" y="174" fill="#0f172a" font-family="monospace" font-size="10">6mm FILLET ALL ROUND</text>
 
@@ -657,10 +669,16 @@ def generate_peb_warehouse_2d_sheets(
     bp_ur: float,
     lug_ur: float,
     gus_ur: float,
+    ep_bolt_rows: int = 4,
+    ep_bolt_count: int = 8,
+    ridge_ep_thk_mm: float | None = None,
+    anchor_count: int = 4,
+    anchor_hole_dia_mm: float | None = None,
 ) -> list[dict[str, Any]]:
     """Build all 6 Structural 2D Drawing Sheets matching Industrial Warehouse Engineering Drawings."""
     ep_label = f"MEP {int(ep_w_mm)}x{int(ep_h_mm)}x{int(ep_thk_mm)} ({bolt_size})"
-    bp_label = f"BP {int(fdn_design['lp_mm'])}x{int(fdn_design['bp_mm'])}x{int(fdn_design['ts_mm'])} (4-M{fdn_design['anchor_dia_mm']})"
+    bp_label = f"BP {int(fdn_design['lp_mm'])}x{int(fdn_design['bp_mm'])}x{int(fdn_design['ts_mm'])} ({int(anchor_count)}-M{fdn_design['anchor_dia_mm']})"
+    eff_ridge_thk = float(ridge_ep_thk_mm) if ridge_ep_thk_mm is not None else float(ep_thk_mm)
     return [
         _generate_framing_plan_view(
             width_m=width_m,
@@ -704,16 +722,20 @@ def generate_peb_warehouse_2d_sheets(
             vu_kn=vu_eave_kn,
             ep_ur=ep_ur,
             f_kink_kn=f_kink_kn,
+            bolt_rows=ep_bolt_rows,
+            bolt_count=ep_bolt_count,
         ),
         _generate_ridge_splice_svg(
             raf_d_ridge_mm=raf_d_ridge_mm,
             ep_w_mm=ep_w_mm,
-            ep_thk_mm=24.0,
+            ep_thk_mm=eff_ridge_thk,
             bolt_size=bolt_size,
             bolt_class=bolt_class,
             tb_kn=ridge_tb_kn,
             tdb_kn=ridge_tdb_kn,
             ridge_ur=ridge_ur,
+            bolt_rows=ep_bolt_rows,
+            bolt_count=ep_bolt_count,
         ),
         _generate_baseplate_anchor_detail_svg(
             lp_mm=float(fdn_design["lp_mm"]),
@@ -726,5 +748,7 @@ def generate_peb_warehouse_2d_sheets(
             bp_ur=bp_ur,
             lug_ur=lug_ur,
             gus_ur=gus_ur,
+            anchor_count=anchor_count,
+            anchor_hole_dia_mm=anchor_hole_dia_mm,
         ),
     ]

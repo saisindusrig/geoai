@@ -3,20 +3,24 @@ import fs from "node:fs";
 import path from "node:path";
 import * as THREE from "three";
 import {
+  applyOpsLocally,
   applyOptimisticPreview,
   applyOrthoOrPolar,
   arcToBulge,
   bulgeToArc,
+  compute2DCodeSummary,
   computeDimensionMeasurement,
   createDefaultCadDocument,
   createOptimisticState,
   findBestOsnap,
+  intersectEntities,
   parseCommandLine,
   resolvePlotPen,
   tessellateBulgeSegment,
 } from "./arch-cad-kernel";
 import { ArchSpatialIndex } from "./arch-cad-spatial";
 import { createArchCadWorkerClient } from "./arch-cad-worker";
+import { clearWorkerSpatialCache } from "./arch-cad-worker-core";
 import { sectionLineToThreePlane } from "./editor-clipping";
 import { cad2dApi, Cad2DApiError, type DesktopCad2DBridge } from "./cad2d-api";
 import {
@@ -272,5 +276,311 @@ describe("arch-cad-kernel conformance & geometry", () => {
       target.removeEventListener("geoai:assistant-context", listener);
       (globalThis as { window?: unknown }).window = prevWin;
     }
+  });
+
+  it("unifies OSNAP scoring (1.037 m fixture) and computes arc/circle/spline intersections", () => {
+    const doc = createDefaultCadDocument();
+    doc.entities.push(
+      { entity_id: "l_h", kind: "line", layer: "0", start: [0, 0], end: [2.074, 0] },
+      { entity_id: "l_v", kind: "line", layer: "0", start: [1.037, -1], end: [1.037, 1] },
+      { entity_id: "c_a", kind: "circle", layer: "0", center: [10, 0], radius_m: 2 },
+      { entity_id: "a_b", kind: "arc", layer: "0", center: [12, 0], radius_m: 2, start_deg: 90, end_deg: 270 },
+      {
+        entity_id: "sp_1",
+        kind: "bspline",
+        layer: "0",
+        degree: 3,
+        control_points: [
+          [20, -1],
+          [21, 2],
+          [23, 2],
+          [24, -1],
+        ],
+      },
+      { entity_id: "l_sp", kind: "line", layer: "0", start: [20, 0.5], end: [24, 0.5] },
+    );
+
+    // 1.037 m intersection wins over midpoint (0.01 vs 0.02 weight) and nearest (0.08)
+    const snap1037 = findBestOsnap([1.039, 0.004], doc, { toleranceM: 0.25 });
+    expect(snap1037?.mode).toBe("intersection");
+    expect(snap1037?.point[0]).toBeCloseTo(1.037, 6);
+    expect(snap1037?.point[1]).toBeCloseTo(0.0, 6);
+
+    // Endpoint at (0,0) beats closer nearest at (0.05, 0) because 0.05 + 0.0 < 0.002 + 0.08
+    const epVsNear = findBestOsnap([0.05, 0.002], doc, { toleranceM: 0.25 });
+    expect(epVsNear?.mode).toBe("endpoint");
+    expect(epVsNear?.point).toEqual([0, 0]);
+
+    // Circle vs Arc intersections at (11, ±sqrt(3))
+    const caHits = intersectEntities(doc.entities[2], doc.entities[3]);
+    expect(caHits).toHaveLength(2);
+    expect(caHits[0][0]).toBeCloseTo(11, 5);
+    expect(Math.abs(caHits[0][1])).toBeCloseTo(Math.sqrt(3), 5);
+
+    // Spline vs Line intersections
+    const spHits = intersectEntities(doc.entities[4], doc.entities[5]);
+    expect(spHits.length).toBeGreaterThanOrEqual(2);
+    const arcSnap = findBestOsnap([11.01, Math.sqrt(3) - 0.01], doc, {
+      toleranceM: 0.25,
+      modes: ["intersection"],
+    });
+    expect(arcSnap?.mode).toBe("intersection");
+    expect(arcSnap?.point[0]).toBeCloseTo(11, 5);
+  });
+
+  it("removes the 400-segment intersection cap and hits <= 8 ms median / <= 16 ms p95 OSNAP latency up to 25,000 segments", async () => {
+    const buildBenchmarkDoc = (segCount: number) => {
+      const doc = createDefaultCadDocument();
+      const cols = Math.ceil(Math.sqrt(segCount / 2));
+      let id = 0;
+      for (let r = 0; r < cols && id < segCount - 4; r++) {
+        for (let c = 0; c < cols && id < segCount - 4; c++) {
+          const x = c * 3.0;
+          const y = r * 3.0;
+          doc.entities.push({
+            entity_id: `seg_${id++}`,
+            kind: "line",
+            layer: "0",
+            start: [x, y],
+            end: [x + 2.0, y],
+          });
+          doc.entities.push({
+            entity_id: `seg_${id++}`,
+            kind: "line",
+            layer: "0",
+            start: [x + 1.0, y - 1.0],
+            end: [x + 1.0, y + 1.0],
+          });
+        }
+      }
+      // Include arc, circle, and bspline intersecting near (1000, 1000)
+      doc.entities.push(
+        { entity_id: "ix_line_a", kind: "line", layer: "0", start: [-5, 1.037], end: [5, 1.037] },
+        { entity_id: "ix_line_b", kind: "line", layer: "0", start: [1.037, -5], end: [1.037, 5] },
+        { entity_id: "ix_arc", kind: "arc", layer: "0", center: [500, 500], radius_m: 2, start_deg: 0, end_deg: 180 },
+        { entity_id: "ix_cir", kind: "circle", layer: "0", center: [502, 500], radius_m: 2 },
+        {
+          entity_id: "ix_spl",
+          kind: "bspline",
+          layer: "0",
+          degree: 3,
+          control_points: [
+            [700, 700],
+            [701, 702],
+            [703, 702],
+            [704, 700],
+          ],
+        },
+      );
+      return doc;
+    };
+
+    const percentile = (arr: number[], p: number) => {
+      const sorted = [...arr].sort((a, b) => a - b);
+      const idx = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
+      return sorted[idx];
+    };
+
+    const sizes = [400, 401, 5000, 25000];
+    const worker = createArchCadWorkerClient();
+    try {
+      for (const n of sizes) {
+        clearWorkerSpatialCache();
+        const doc = buildBenchmarkDoc(n);
+        const docKey = `bench-${n}`;
+        await worker.syncDoc(doc, docKey);
+
+        // Verify intersection OSNAP works above 400 segments!
+        const ixHit = await worker.queryOsnap([1.039, 1.039], undefined, { toleranceM: 0.25 }, docKey);
+        expect(ixHit?.mode).toBe("intersection");
+        expect(ixHit?.point[0]).toBeCloseTo(1.037, 6);
+        expect(ixHit?.point[1]).toBeCloseTo(1.037, 6);
+
+        // Verify arc-circle intersection
+        const arcHit = await worker.queryOsnap([501.01, 500 + Math.sqrt(3) - 0.01], undefined, {
+          toleranceM: 0.25,
+          modes: ["intersection"],
+        }, docKey);
+        expect(arcHit?.mode).toBe("intersection");
+
+        // Measure 25 cursor queries (persistent spatial index, zero doc re-clone)
+        const timings: number[] = [];
+        for (let q = 0; q < 25; q++) {
+          const cx = (q % 5) * 3.0 + 1.02;
+          const cy = Math.floor(q / 5) * 3.0 + 0.02;
+          const t0 = performance.now();
+          const h = await worker.queryOsnap([cx, cy], undefined, { toleranceM: 0.25 }, docKey);
+          const t1 = performance.now();
+          expect(h).not.toBeNull();
+          timings.push(t1 - t0);
+        }
+        const medianMs = percentile(timings, 50);
+        const p95Ms = percentile(timings, 95);
+        expect(medianMs).toBeLessThanOrEqual(8);
+        expect(p95Ms).toBeLessThanOrEqual(16);
+      }
+    } finally {
+      worker.terminate();
+      clearWorkerSpatialCache();
+    }
+  });
+
+  it("supports split middle trim retaining BOTH pieces, stretch_entities with 6,000 -> 7,200 mm live dim update, and CAD modify ops", () => {
+    const doc = createDefaultCadDocument();
+    doc.walls = [
+      {
+        entity_id: "w_south",
+        kind: "wall",
+        layer: "A-WALL",
+        start: [0, 0],
+        end: [6.0, 0],
+        thickness_m: 0.23,
+        height_m: 3.2,
+      },
+    ];
+    doc.entities.push(
+      {
+        entity_id: "dim_south",
+        kind: "dimension",
+        layer: "A-DIMS",
+        dim_kind: "aligned",
+        p1: [0, 0],
+        p2: [6.0, 0],
+        offset_m: 0.6,
+        measured_value: 6.0,
+        label_text: "6.00 m",
+        associated_entity_ids: ["w_south"],
+      },
+      { entity_id: "ln_target", kind: "line", layer: "0", start: [0, 0], end: [10, 0] },
+      { entity_id: "cut_a", kind: "line", layer: "0", start: [3, -2], end: [3, 2] },
+      { entity_id: "cut_b", kind: "line", layer: "0", start: [7, -2], end: [7, 2] },
+      { entity_id: "ln_short", kind: "line", layer: "0", start: [0, 1], end: [1, 1] },
+      { entity_id: "fa", kind: "line", layer: "0", start: [0, 5], end: [5, 5] },
+      { entity_id: "fb", kind: "line", layer: "0", start: [4, 5], end: [4, 9] },
+    );
+
+    // 1. Stretch w_south 6,000 mm -> 7,200 mm => immediate associative Dimension2D update!
+    const stretched = applyOpsLocally(doc, [
+      { op: "stretch_entities", entity_ids: ["w_south"], dx: 1.2, dy: 0, endpoint_mode: "end" },
+    ]);
+    expect(stretched.walls![0].end).toEqual([7.2, 0]);
+    const dimAfter = stretched.entities.find((e) => e.entity_id === "dim_south");
+    expect(dimAfter?.kind).toBe("dimension");
+    if (dimAfter?.kind === "dimension") {
+      expect(dimAfter.p2).toEqual([7.2, 0]);
+      expect(dimAfter.measured_value).toBeCloseTo(7.2, 6);
+      expect(dimAfter.label_text).toBe("7.20 m");
+    }
+
+    // 2. Split middle trim: Line2D(0,0 -> 10,0) cut at x=3 and x=7 with pick=(5,0) retains BOTH pieces
+    const trimmed = applyOpsLocally(stretched, [
+      { op: "trim_entity", target_id: "ln_target", cutting_ids: ["cut_a", "cut_b"], pick_point: [5, 0] },
+    ]);
+    const targetPieces = trimmed.entities.filter(
+      (e) => e.kind === "line" && Math.abs(e.start[1]) < 1e-6 && Math.abs(e.end[1]) < 1e-6,
+    );
+    expect(targetPieces).toHaveLength(2);
+    expect(targetPieces[0]).toMatchObject({ start: [0, 0], end: [3, 0] });
+    expect(targetPieces[1]).toMatchObject({ start: [7, 0], end: [10, 0] });
+
+    // 3. Extend + Offset + Fillet
+    const extended = applyOpsLocally(trimmed, [
+      { op: "extend_entity", target_id: "ln_short", boundary_ids: ["cut_a"], pick_point: [1, 1] },
+      { op: "offset_entity", entity_id: "cut_a", distance_m: 1.0, side_point: [4, 0] },
+      { op: "fillet_entities", entity_id_a: "fa", entity_id_b: "fb", radius_m: 0.5 },
+    ]);
+    const lnShort = extended.entities.find((e) => e.entity_id === "ln_short");
+    expect(lnShort?.kind === "line" && lnShort.end[0]).toBeCloseTo(3, 6);
+    expect(extended.entities.some((e) => e.kind === "arc")).toBe(true);
+
+    // 4. Parse STRETCH command alias (including inside_window + optional window bounds)
+    const parsedStretch = parseCommandLine("S w_south 1.2,0 end");
+    expect(parsedStretch.ops[0]).toMatchObject({
+      op: "stretch_entities",
+      entity_ids: ["w_south"],
+      dx: 1.2,
+      dy: 0,
+      endpoint_mode: "end",
+    });
+
+    const parsedStretchWin = parseCommandLine("S w_south 1.2,0 inside_window 4,-1 8,1");
+    expect(parsedStretchWin.ops[0]).toMatchObject({
+      op: "stretch_entities",
+      entity_ids: ["w_south"],
+      dx: 1.2,
+      dy: 0,
+      endpoint_mode: "inside_window",
+      window_min: [4, -1],
+      window_max: [8, 1],
+    });
+  });
+
+  it("computes walkable doorway/corridor egress paths in compute2DCodeSummary instead of straight-line shortcuts", () => {
+    const doc = createDefaultCadDocument();
+    // 12x6 outer perimeter with interior divider at x=6 having a doorway at y=5
+    doc.walls = [
+      { entity_id: "w_s", kind: "wall", layer: "A-WALL", start: [0, 0], end: [12, 0], thickness_m: 0.23 },
+      { entity_id: "w_e", kind: "wall", layer: "A-WALL", start: [12, 0], end: [12, 6], thickness_m: 0.23 },
+      { entity_id: "w_n", kind: "wall", layer: "A-WALL", start: [12, 6], end: [0, 6], thickness_m: 0.23 },
+      { entity_id: "w_w", kind: "wall", layer: "A-WALL", start: [0, 6], end: [0, 0], thickness_m: 0.23 },
+      { entity_id: "w_div", kind: "wall", layer: "A-WALL-INTR", start: [6, 0], end: [6, 6], thickness_m: 0.2 },
+    ];
+    doc.openings = [
+      {
+        entity_id: "d_int",
+        kind: "opening",
+        layer: "A-DOOR",
+        host_wall_id: "w_div",
+        opening_kind: "door",
+        offset_m: 5.0,
+        offset_reference: "start",
+        width_m: 1.0,
+        is_exit: false,
+      },
+      {
+        entity_id: "d_exit",
+        kind: "opening",
+        layer: "A-DOOR",
+        host_wall_id: "w_e",
+        opening_kind: "door",
+        offset_m: 1.5,
+        offset_reference: "start",
+        width_m: 1.2,
+        is_exit: true,
+      },
+    ];
+    doc.rooms = [
+      {
+        entity_id: "rm_west",
+        kind: "room",
+        layer: "A-AREA-IDEN",
+        room_id: "rm_west",
+        name: "West Office",
+        polygon_xy: [
+          [0, 0],
+          [6, 0],
+          [6, 6],
+          [0, 6],
+        ],
+        area_m2: 36,
+        perimeter_m: 20,
+        ada_circle_center: [2, 1.5],
+        ada_turning_circle_ok: true,
+      },
+    ];
+
+    const summary = compute2DCodeSummary(doc);
+    expect(summary.egressPaths).toHaveLength(1);
+    const eg = summary.egressPaths[0];
+    expect(eg.ok).toBe(true);
+    // Straight line from (2, 1.5) to (12, 1.5) is 10.0 m; walkable path MUST go up through doorway at y=5 (~12.2+ m)
+    expect(eg.length_m).toBeGreaterThan(11.2);
+    expect(eg.points.length).toBeGreaterThanOrEqual(3);
+
+    // Removing the interior doorway completely blocks the room -> egress ok=false
+    doc.openings = [doc.openings[1]];
+    const blockedSummary = compute2DCodeSummary(doc);
+    expect(blockedSummary.egressPaths[0].ok).toBe(false);
+    expect(blockedSummary.egressPaths[0].status).toBe("fail");
   });
 });

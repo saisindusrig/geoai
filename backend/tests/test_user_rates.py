@@ -140,3 +140,63 @@ def test_rates_reject_invalid_numbers(client, db_session, bad_rate):
         assert res.status_code == 422
     finally:
         app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_user_rates_with_unpriced_rows_emit_null_amounts(db_session):
+    from app.services.calculations.cost import build_line_items, cost_summary
+
+    _seed_default_rate(db_session, "CONC-M25", 7500.0)
+    rates = get_rates(db_session, "default")
+    rows = build_line_items(
+        [
+            {"item_code": "CONC-M25", "quantity": 2.0, "unit": "m3"},
+            {"item_code": "CUSTOM-UNKNOWN", "quantity": 4.0, "unit": "nos"},
+        ],
+        rates,
+    )
+    assert rows[0]["pricing_status"] == "priced"
+    assert rows[0]["amount"] == 15000.0
+    assert rows[1]["rate"] is None
+    assert rows[1]["amount"] is None
+    assert rows[1]["pricing_status"] == "unknown"
+    summary = cost_summary(rows)
+    assert summary["total_status"] == "PARTIAL_EXCLUSIONS"
+    assert summary["unpriced_item_count"] == 1
+    assert summary["unpriced_item_codes"] == ["CUSTOM-UNKNOWN"]
+
+
+def test_wave3_5node_dag_uses_user_regional_rate_override(db_session):
+    from app.services.cad_kernel.models import CadDocumentV1, Wall2D
+    from app.services.governance.dependency_graph import propagate_draft_mutation
+
+    user = _make_user(db_session, email="dag-rates@example.test")
+    _seed_default_rate(db_session, "CONC-M25", 7500.0)
+    db_session.add(
+        RateItem(
+            user_id=user.id,
+            region="default",
+            item_code="CONC-M25",
+            item_name="Concrete M25 (Custom)",
+            unit="m3",
+            rate=9200.0,
+            currency="INR",
+        )
+    )
+    db_session.commit()
+
+    doc = CadDocumentV1(
+        walls=[Wall2D(entity_id="w1", start=(0.0, 0.0), end=(5.0, 0.0), thickness_m=0.2, height_m=3.0)]
+    )
+    res = propagate_draft_mutation(
+        "drft_user_rate",
+        expected_draft_version=1,
+        state={
+            "cad_doc": doc,
+            "db": db_session,
+            "user_id": user.id,
+            "quantities": [
+                {"item_code": "CONC-M25", "item_name": "Wall Masonry", "unit": "m3", "quantity": 3.0},
+            ],
+        },
+    )
+    assert res["recalculation_summary"]["cost_summary"]["direct_cost"] == 27600.0

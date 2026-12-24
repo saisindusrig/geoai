@@ -5,10 +5,13 @@ from contextlib import aclosing
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
 from app.api.routes.site_assistant import enabled
 from app.core.security import get_current_user_id
-from app.services.assistant import site_provider, site_store
+from app.db.session import get_db
+from app.services.ai import billing
+from app.services.assistant import site_provider
 from app.services.assistant.accounting import DEFAULT_SITE_ASSISTANT_MODEL
 from app.services.assistant.conversations import reject_secrets
 from app.services.assistant.project_agent import Plan, PlannerRequest, checked_arguments, describe_tools
@@ -27,7 +30,11 @@ Do not claim engineering approval. Do not place or save anything. No tool may se
 
 
 @router.post("/project-plan", response_model=Plan)
-async def project_plan(request: Request, user: int = Depends(get_current_user_id)):
+async def project_plan(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: int = Depends(get_current_user_id),
+):
     raw = bytearray()
     async for chunk in request.stream():
         if len(raw) + len(chunk) > 24_000:
@@ -51,14 +58,21 @@ async def project_plan(request: Request, user: int = Depends(get_current_user_id
         }, ensure_ascii=False)},
     ]
     quote = site_provider.reservation(messages, model, [])
-    task = {
-        "request": {"purpose": "desktop_project_plan"},
-        "status": "RUNNING", "requests": [quote],
-    }
-    old = site_store.reserve(user, -1, payload.request_id, model, quote["reserved_usd"], quote["tokens"], task)
-    if old:
+    _, replayed = billing.reserve_spend(
+        db,
+        user,
+        request_id=payload.request_id,
+        round_index=0,
+        model=model,
+        reserved_usd=quote["reserved_usd"],
+        reserved_tokens=quote["tokens"],
+        project_id=None,
+        new_turn=True,
+    )
+    if replayed:
         raise HTTPException(409, "This planning request was already submitted. Start a new task to retry.")
     usage = None
+    interrupted = False
     try:
         completion = None
         async with aclosing(site_provider.stream(messages, model, [])) as stream:
@@ -72,16 +86,20 @@ async def project_plan(request: Request, user: int = Depends(get_current_user_id
         plan = Plan.model_validate_json(completion["content"] or "")
         for step in plan.steps:
             checked_arguments(step, project_id=1, revision_id=1)
-        task["status"] = "SUCCEEDED"
         return plan
     except asyncio.CancelledError:
-        task["status"] = "INTERRUPTED"
+        interrupted = True
         raise
     except (ValueError, TypeError, TimeoutError):
-        task["status"] = "FAILED"
         raise HTTPException(502, "Managed planning failed. Retry the task manually.") from None
     finally:
-        if task["status"] == "RUNNING":
-            task["status"] = "FAILED"
-        site_store.settle(user, payload.request_id, 0, usage, task)
-        site_store.finish(user, payload.request_id, task)
+        billing.settle_round(
+            db,
+            user,
+            request_id=payload.request_id,
+            round_index=0,
+            quote=quote,
+            usage=usage,
+            not_sent=False,
+        )
+        billing.finish_spend(db, user, request_id=payload.request_id, interrupted=interrupted)

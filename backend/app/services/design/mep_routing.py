@@ -15,7 +15,11 @@ from pydantic import BaseModel, Field
 
 from app.core.engineering_constants import STEEL_DENSITY_KG_M3
 from app.domain.universal_component import UniversalGeometryMeta, compute_hardware_volume_and_mass
-from app.services.design.bim_coordination import run_bim_clash_detection
+from app.services.design.bim_coordination import (
+    check_mepf_port_alignment_3d,
+    check_rotated_obb_maintenance_clearance,
+    run_bim_clash_detection,
+)
 from app.services.design.mep_catalog import build_mep_component
 
 
@@ -469,20 +473,17 @@ def verify_mepf_graph_reachability(components: list[dict[str, Any]]) -> dict[str
 
 
 def audit_mepf_coordination(components: list[dict[str, Any]]) -> dict[str, Any]:
-    """Run integrated 3D BIM clash detection + maintenance clearance + drainage slope + port audits."""
+    """Run integrated 3D BIM clash detection + rotated OBB maintenance clearance + drainage slope + 3D port audits."""
     proxy_list = _expand_mep_segments_for_clash(components)
     clash_report = run_bim_clash_detection(proxy_list, hard_tolerance_mm=10.0, clearance_mm=30.0)
 
-    # Check Equipment Maintenance Clearance Envelopes (vs all non-self physical items)
-    clearance_breaches: list[dict[str, Any]] = []
     slope_warnings: list[str] = []
     connected_ports = 0
-    equipment_nodes = []
 
     for c in components:
         u = c.get("universal") or {}
         geom = u.get("geometry") or {}
-        pts = geom.get("ports") or []
+        pts = c.get("ports") or geom.get("ports") or []
         for p in pts:
             if isinstance(p, dict) and p.get("connected_to"):
                 connected_ports += 1
@@ -491,56 +492,20 @@ def audit_mepf_coordination(components: list[dict[str, Any]]) -> dict[str, Any]:
             if float(geom["route_slope_pct"]) < 0.5:
                 slope_warnings.append(f"{c.get('id')}: sanitary slope {geom['route_slope_pct']}% < minimum 0.5% self-cleansing grade.")
 
-        mc = geom.get("maintenance_clearance_m")
-        if isinstance(mc, (list, tuple)) and len(mc) >= 3:
-            equipment_nodes.append((c, geom, [float(mc[0]), float(mc[1]), float(mc[2])]))
-
     # Build quick lookup of port-connected components per equipment so intentional nozzles don't flag breaches
     connected_to_eq: dict[str, set[str]] = {}
     for c in components:
         c_id = str(c.get("id"))
-        for p in ((c.get("universal") or {}).get("geometry") or {}).get("ports") or []:
+        u_geom = (c.get("universal") or {}).get("geometry") or {}
+        for p in (c.get("ports") or u_geom.get("ports") or []):
             if isinstance(p, dict) and p.get("connected_to"):
                 connected_to_eq.setdefault(str(p["connected_to"]), set()).add(c_id)
 
-    for eq, eq_geom, mc in equipment_nodes:
-        eq_id = str(eq.get("id"))
-        ep = (eq.get("transform") or {}).get("position") or [0.0, 0.0, 0.0]
-        eg = (eq.get("geometry") or {}).get("size") or [1.0, 1.0, 1.0]
-        # Front/side maintenance envelope (+mc around equipment box)
-        min_x = float(ep[0]) - float(eg[0]) * 0.5 - mc[0]
-        max_x = float(ep[0]) + float(eg[0]) * 0.5 + mc[0]
-        min_y = float(ep[1]) - float(eg[1]) * 0.5 - mc[1]
-        max_y = float(ep[1]) + float(eg[1]) * 0.5 + mc[1]
-        min_z = float(ep[2]) - float(eg[2]) * 0.5
-        max_z = float(ep[2]) + float(eg[2]) * 0.5 + mc[2]
-
-        seen_intruders: set[str] = set()
-        for other in proxy_list:
-            o_id = str(other.get("id"))
-            if o_id == eq_id or o_id in seen_intruders or o_id in connected_to_eq.get(eq_id, ()):
-                continue
-            og = other.get("geometry") or {}
-            if og.get("kind") == "cylinder" and og.get("start") and og.get("end"):
-                s0, s1 = og["start"], og["end"]
-                r = float(og.get("radius_m") or 0.05)
-                omin_x, omax_x = min(s0[0], s1[0]) - r, max(s0[0], s1[0]) + r
-                omin_y, omax_y = min(s0[1], s1[1]) - r, max(s0[1], s1[1]) + r
-                omin_z, omax_z = min(s0[2], s1[2]) - r, max(s0[2], s1[2]) + r
-            else:
-                op = (other.get("transform") or {}).get("position") or [0.0, 0.0, 0.0]
-                sz = og.get("size") or [0.5, 0.5, 0.5]
-                omin_x, omax_x = float(op[0]) - float(sz[0]) * 0.5, float(op[0]) + float(sz[0]) * 0.5
-                omin_y, omax_y = float(op[1]) - float(sz[1]) * 0.5, float(op[1]) + float(sz[1]) * 0.5
-                omin_z, omax_z = float(op[2]) - float(sz[2]) * 0.5, float(op[2]) + float(sz[2]) * 0.5
-            if (omin_x < max_x and omax_x > min_x) and (omin_y < max_y and omax_y > min_y) and (omin_z < max_z and omax_z > min_z):
-                seen_intruders.add(o_id)
-                clearance_breaches.append({
-                    "equipment_id": eq_id,
-                    "intruding_component_id": o_id,
-                    "required_clearance_m": mc,
-                    "reason": f"{o_id} encroaches into maintenance access envelope of {eq_id}",
-                })
+    clearance_breaches = check_rotated_obb_maintenance_clearance(
+        proxy_list,
+        connected_to_eq=connected_to_eq,
+    )
+    port_alignment_issues = check_mepf_port_alignment_3d(components)
 
     clashes = clash_report.get("clashes") or []
     hard_or_major = [cl for cl in clashes if cl.get("clash_type") in ("hard", "duplicate")]
@@ -549,6 +514,7 @@ def audit_mepf_coordination(components: list[dict[str, Any]]) -> dict[str, Any]:
         "passed": (
             len(hard_or_major) == 0
             and len(clearance_breaches) == 0
+            and len(port_alignment_issues) == 0
             and len(slope_warnings) == 0
             and bool(graph_reachability["passed"])
         ),
@@ -556,6 +522,7 @@ def audit_mepf_coordination(components: list[dict[str, Any]]) -> dict[str, Any]:
         "hard_clash_count": len(hard_or_major),
         "clashes": clashes,
         "clearance_breaches": clearance_breaches,
+        "port_alignment_issues": port_alignment_issues,
         "slope_warnings": slope_warnings,
         "connected_ports": connected_ports,
         "graph_reachability": graph_reachability,

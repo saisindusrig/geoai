@@ -9,8 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import get_owned_project  # noqa: F401 - re-exported for qualification scripts
 from app.core.config import settings
+from app.core.project_access import require_project_access
 from app.core.startup_security import is_secure_environment, staging_cloud_run_admitted
 from app.core.security import get_current_user, get_current_user_id
 from app.db.models import User
@@ -20,6 +20,10 @@ from app.services.rate_limit import enforce_rate_limit
 from app.services.usage import enforce_usage_limit, record_usage_event
 
 router = APIRouter(tags=["files"])
+
+def _authorize_project_viewer(project_id: int, db: Session, user_id: int):
+    return require_project_access(db, project_id, user_id, min_role="viewer")[0]
+
 
 def private_store():
     # Deliberately unavailable until protected runtime qualification. Tests may
@@ -31,7 +35,7 @@ def private_store():
         raise HTTPException(503,'Private storage runtime is not qualified')
     import os
     if os.name!='posix':raise HTTPException(503,'Linux private storage is not qualified on this runtime')
-    try:return PrivateLocal(settings.LOCAL_STORAGE_DIR,'struvocivil_private',get_owned_project)
+    try:return PrivateLocal(settings.LOCAL_STORAGE_DIR,'struvocivil_private',_authorize_project_viewer)
     except PrivateFileError:raise HTTPException(503,'Private storage unavailable') from None
 
 @router.post('/api/projects/{project_id}/files/private',status_code=201)
@@ -101,7 +105,12 @@ def serve_local_file(
 ):
     """Serve local storage files. Public in dev; JWT + project ownership in production."""
     _enforce_file_access(file_path, user.id, db)
-    if re.match(r'^projects/[0-9]+/private(?:/|$)',file_path.replace('\\','/')):
+    norm_path = file_path.replace("\\", "/")
+    path_match = _PROJECT_PREFIX.match(norm_path)
+    if path_match:
+        from app.services.assistant.artifact_outbox import assert_artifacts_published_or_409
+        assert_artifacts_published_or_409(db, int(path_match.group(1)), key=norm_path)
+    if re.match(r'^projects/[0-9]+/private(?:/|$)',norm_path):
         from app.services.private_publication import download
         if not settings.AUTH_REQUIRE_JWT:raise HTTPException(503,'Enforced identity required')
         if '\\' in file_path or '%' in file_path or '..' in file_path:raise HTTPException(400,'Invalid private object identity')

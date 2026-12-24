@@ -4,7 +4,7 @@ import type { AccuracyTier, EditableModelComponent, GeoJSONFeature, GeoJSONGeome
 import type { RenderResolution } from "@/lib/bim-lod-4d";
 import type { SiteSuggestion } from "@/lib/site-suggestions";
 import { extractDesignMeshLayers } from "@/lib/design-mesh-layers";
-import type { AnalysisClip, SectionClipLine } from "@/lib/editor-clipping";
+import type { AnalysisClip, NamedSectionPlane, SectionClipLine } from "@/lib/editor-clipping";
 import type { Scene3DObjectInfo, Scene3DLayerKey } from "@/lib/cesium-scene";
 import { defaultScene3DLayers } from "@/lib/cesium-scene";
 import { defaultCorridorWidth, geometryToVertices, type ToolHint } from "@/lib/map-draw";
@@ -21,6 +21,47 @@ import {
   INITIAL_STUDIO_COLLAB_STATE,
   type StudioCollaborationSlice,
 } from "@/stores/slices/studioCollaborationSlice";
+import {
+  createDraftWorkspaceSlice,
+  INITIAL_DRAFT_WORKSPACE_STATE,
+  type DraftWorkspaceSlice,
+} from "@/stores/slices/draftWorkspaceSlice";
+import {
+  createConflictAndStatusSlice,
+  INITIAL_CONFLICT_AND_STATUS_STATE,
+  INITIAL_UPDATING_BY_STUDIO,
+  type ConflictAndStatusSlice,
+} from "@/stores/slices/conflictAndStatusSlice";
+import {
+  createSelectionSlice,
+  INITIAL_SELECTION_STATE,
+  type SelectionSlice,
+} from "@/stores/slices/selectionSlice";
+import {
+  createViewportLodSlice,
+  INITIAL_VIEWPORT_LOD_STATE,
+  type ViewportLodSlice,
+} from "@/stores/slices/viewportLodSlice";
+import {
+  createProjectMemorySlice,
+  INITIAL_PROJECT_MEMORY_STATE,
+  type ProjectMemorySlice,
+} from "@/stores/slices/projectMemorySlice";
+import {
+  createCanonicalParamsSlice,
+  INITIAL_CANONICAL_PARAMS_STATE,
+  type CanonicalParamsSlice,
+} from "@/stores/slices/canonicalParamsSlice";
+import {
+  createStandardsUpdateSlice,
+  INITIAL_STANDARDS_UPDATE_STATE,
+  type StandardsUpdateSlice,
+} from "@/stores/slices/standardsUpdateSlice";
+import {
+  createCompareAndRepairSlice,
+  INITIAL_COMPARE_AND_REPAIR_STATE,
+  type CompareAndRepairSlice,
+} from "@/stores/slices/compareAndRepairSlice";
 
 export type MapTool =
   | "select"
@@ -258,7 +299,17 @@ function scene3dPatchToLayers(partial: Partial<Scene3DLayerVisibility>): Partial
   return patch;
 }
 
-interface ProjectState extends StudioWorkflowSlice, StudioCollaborationSlice {
+interface ProjectState
+  extends StudioWorkflowSlice,
+    StudioCollaborationSlice,
+    DraftWorkspaceSlice,
+    ConflictAndStatusSlice,
+    SelectionSlice,
+    ViewportLodSlice,
+    ProjectMemorySlice,
+    CanonicalParamsSlice,
+    StandardsUpdateSlice,
+    CompareAndRepairSlice {
   project: Project | null;
   setProject: (p: Project | null) => void;
   activeTool: MapTool;
@@ -455,8 +506,11 @@ interface ProjectState extends StudioWorkflowSlice, StudioCollaborationSlice {
   setViewportClip: (clip: AnalysisClip) => void;
   sectionClipLine: SectionClipLine | null;
   setSectionClipLine: (line: SectionClipLine | null) => void;
-  renderResolution: RenderResolution;
-  setRenderResolution: (resolution: RenderResolution) => void;
+  namedSectionPlanes: NamedSectionPlane[];
+  activeSectionId: string | null;
+  upsertNamedSectionPlane: (plane: NamedSectionPlane) => void;
+  setActiveSectionId: (id: string | null) => void;
+  toggleNamedSectionFlip: (id: string) => void;
   componentVisibilityOverrides: Record<string, boolean>;
   hiddenComponentIds: string[];
   setComponentVisibilityOverrides: (patch: Record<string, boolean>) => void;
@@ -520,10 +574,27 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       designMeshCatalog: [], designMeshVisibility: {},
       xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, groundOpacity: 1.0, context3dMode: "off", satelliteLayer: "none", satelliteOpacity: 0.75, terrainReliefEnabled: false, terrainReliefOpacity: 1.0, realityCapture: DEFAULT_REALITY_CAPTURE, surveyDemVisible: true, simMode: "none", constructionPhaseIndex: 5, isPlaying4D: false, flythroughPlaying: false, flythroughSpeedKmh: 60, flythroughProgress: 0, flythroughHud: null, floodEnabled: false, floodOffsetM: 2.5, floodFreeboardStatus: null, gradingPreviewEnabled: false, targetDatumOffsetM: 0, showCutFillHeatmap: true, gradingMetrics: null, vectorTilesEnabled: false, vectorLayers: { roads: true, railways: true, buildings: true, boundaries: true }, spatialHazardsEnabled: false, waterwayBufferM: 30, hazardLayers: { waterway_catchment: true, steep_slope: true, corridor_clash: true, building_setback: true }, spatialHazardSummary: null, ssaoEnabled: true, instancedTreesEnabled: false, viewportClip: DEFAULT_CLIP,
       sectionClipLine: null,
-      renderResolution: "detailed", componentVisibilityOverrides: {}, hiddenComponentIds: [],
+      namedSectionPlanes: [],
+      activeSectionId: null,
+      componentVisibilityOverrides: {}, hiddenComponentIds: [],
       siteHistoryUndo: [], siteHistoryRedo: [], activeClashFocus: null, federatedComponents: [],
       ...INITIAL_STUDIO_WORKFLOW_STATE,
       ...INITIAL_STUDIO_COLLAB_STATE,
+      ...INITIAL_DRAFT_WORKSPACE_STATE,
+      ...INITIAL_CONFLICT_AND_STATUS_STATE,
+      ...INITIAL_SELECTION_STATE,
+      ...INITIAL_VIEWPORT_LOD_STATE,
+      ...INITIAL_PROJECT_MEMORY_STATE,
+      ...INITIAL_CANONICAL_PARAMS_STATE,
+      ...INITIAL_STANDARDS_UPDATE_STATE,
+      ...INITIAL_COMPARE_AND_REPAIR_STATE,
+      paramsByStudio: {
+        architecture: {},
+        structural: {},
+        mepf: {},
+        civil: {},
+      },
+      updatingByStudio: { ...INITIAL_UPDATING_BY_STUDIO },
       activeStudio: nextStudio,
       viewportMode: preservePinned ? state.viewportMode : STUDIO_REGISTRY[nextStudio].defaultViewportEngine,
       active2dViewKind: preservePinned ? state.active2dViewKind : STUDIO_REGISTRY[nextStudio].default2DViewKind,
@@ -967,8 +1038,29 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   setViewportClip: (viewportClip) => set({ viewportClip }),
   sectionClipLine: null,
   setSectionClipLine: (sectionClipLine) => set({ sectionClipLine }),
-  renderResolution: "detailed",
-  setRenderResolution: (renderResolution) => set({ renderResolution }),
+  namedSectionPlanes: [],
+  activeSectionId: null,
+  upsertNamedSectionPlane: (plane) =>
+    set((s) => {
+      const idx = s.namedSectionPlanes.findIndex(
+        (p) => p.id === plane.id || p.label === plane.label,
+      );
+      const next =
+        idx >= 0
+          ? s.namedSectionPlanes.map((p, i) => (i === idx ? plane : p))
+          : [...s.namedSectionPlanes, plane];
+      return {
+        namedSectionPlanes: next,
+        activeSectionId: plane.active ? plane.id : s.activeSectionId,
+      };
+    }),
+  setActiveSectionId: (activeSectionId) => set({ activeSectionId }),
+  toggleNamedSectionFlip: (id) =>
+    set((s) => ({
+      namedSectionPlanes: s.namedSectionPlanes.map((p) =>
+        p.id === id ? { ...p, flipped: !p.flipped } : p,
+      ),
+    })),
   componentVisibilityOverrides: {},
   hiddenComponentIds: [],
   setComponentVisibilityOverrides: (patch) =>
@@ -990,10 +1082,18 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     }),
   clearComponentVisibilityOverrides: () =>
     set({ componentVisibilityOverrides: {}, hiddenComponentIds: [] }),
-  resetViewportInspection: () => set({ xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, activeClashFocus: null, undergroundView: false, groundOpacity: 1.0, viewportClip: DEFAULT_CLIP, sectionClipLine: null, renderResolution: "detailed", componentVisibilityOverrides: {}, hiddenComponentIds: [] }),
+  resetViewportInspection: () => set({ xrayMode: "off", heatmapMode: false, utilizationHeatmapEnabled: false, activeClashFocus: null, undergroundView: false, groundOpacity: 1.0, viewportClip: DEFAULT_CLIP, sectionClipLine: null, namedSectionPlanes: [], activeSectionId: null, ...INITIAL_VIEWPORT_LOD_STATE, componentVisibilityOverrides: {}, hiddenComponentIds: [] }),
   // Unified 4-Studio Workflow & Collaboration Slices
   ...createStudioWorkflowSlice<ProjectState>(set),
   ...createStudioCollaborationSlice<ProjectState>(set),
+  ...createDraftWorkspaceSlice<ProjectState>(set),
+  ...createConflictAndStatusSlice<ProjectState>(set),
+  ...createSelectionSlice<ProjectState>(set),
+  ...createViewportLodSlice<ProjectState>(set),
+  ...createProjectMemorySlice<ProjectState>(set),
+  ...createCanonicalParamsSlice<ProjectState>(set),
+  ...createStandardsUpdateSlice<ProjectState>(set),
+  ...createCompareAndRepairSlice<ProjectState>(set),
   // Collaborative Staged Project Pipeline Slice
   pipelineState: null,
   pipelineLoaded: false,

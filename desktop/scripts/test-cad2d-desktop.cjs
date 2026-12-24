@@ -21,20 +21,49 @@ function checkSyntax() {
 }
 
 function checkPackagers() {
+  const repoRoot = path.resolve(desktop, '..');
+  const fontsDir = path.join(repoRoot, 'backend/app/services/exports/assets/fonts');
+  const manifestPath = path.join(fontsDir, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const manifestFonts = (manifest.fonts || []).map(entry => entry.filename);
+  assert.equal(manifestFonts.length, 26, 'Expected 26 SIL OFL TTF entries in backend fonts manifest.json');
+  for (const filename of ['manifest.json', ...manifestFonts]) {
+    assert.ok(fs.existsSync(path.join(fontsDir, filename)), `Missing backend font asset ${filename}`);
+  }
+
   const stageBackend = fs.readFileSync(path.join(desktop, 'scripts/stage-backend.cjs'), 'utf8');
   assert.ok(stageBackend.includes("'Osifont.ttf'"), 'stage-backend.cjs must whitelist Osifont.ttf');
+  assert.ok(stageBackend.includes("'manifest.json'"), 'stage-backend.cjs must whitelist manifest.json');
+  for (const filename of manifestFonts) {
+    assert.ok(stageBackend.includes(`'${filename}'`), `stage-backend.cjs must whitelist ${filename}`);
+  }
 
   const stagePortable = fs.readFileSync(path.join(desktop, 'scripts/stage-portable-backend.cjs'), 'utf8');
   assert.ok(
     stagePortable.includes('services/exports/assets/fonts/Osifont.ttf'),
     'stage-portable-backend.cjs must conditionally whitelist Osifont.ttf',
   );
+  assert.ok(
+    stagePortable.includes('services/exports/assets/fonts/manifest.json'),
+    'stage-portable-backend.cjs must whitelist services/exports/assets/fonts/manifest.json',
+  );
+  for (const filename of manifestFonts) {
+    assert.ok(
+      stagePortable.includes(`services/exports/assets/fonts/${filename}`),
+      `stage-portable-backend.cjs must whitelist services/exports/assets/fonts/${filename}`,
+    );
+  }
 
   const buildPs1 = fs.readFileSync(path.join(desktop, 'scripts/build-backend.ps1'), 'utf8');
+  assert.ok(buildPs1.includes('"Osifont.ttf"'), 'build-backend.ps1 must whitelist Osifont.ttf for Nuitka standalone builds');
+  assert.ok(buildPs1.includes('"manifest.json"'), 'build-backend.ps1 must whitelist manifest.json for Nuitka standalone builds');
   assert.ok(
-    buildPs1.includes('app/services/exports/assets/fonts/Osifont.ttf=app/services/exports/assets/fonts/Osifont.ttf'),
-    'build-backend.ps1 must conditionally whitelist Osifont.ttf for Nuitka standalone builds',
+    buildPs1.includes('--include-data-files=$RelFontPath=$RelFontPath'),
+    'build-backend.ps1 must pass --include-data-files for whitelisted fonts',
   );
+  for (const filename of manifestFonts) {
+    assert.ok(buildPs1.includes(`"${filename}"`), `build-backend.ps1 must whitelist ${filename}`);
+  }
 }
 
 function checkSourceContracts() {
@@ -47,6 +76,10 @@ function checkSourceContracts() {
     mainSrc.includes('/^\\/projects\\/\\d+\\/(?:workspace|studios\\/(?:architecture|structural|mepf|civil))$/'),
     'main.cjs must lock cad2d:* IPC to /projects/\\d+/workspace or /projects/\\d+/studios/{architecture,structural,mepf,civil}',
   );
+  assert.ok(mainSrc.includes('#18191C'), 'main.cjs must use #18191C dark background');
+  assert.ok(mainSrc.includes('#FFFFFF'), 'main.cjs must use #FFFFFF light background');
+  assert.ok(mainSrc.includes("nativeTheme.themeSource = 'system'"), 'main.cjs must bind nativeTheme.themeSource to system');
+  assert.ok(mainSrc.includes("theme.on('updated'") || mainSrc.includes("nativeTheme.on('updated'"), 'main.cjs must update background on nativeTheme updated');
 
   const buildWorkspaceSrc = fs.readFileSync(path.join(desktop, 'scripts/build-workspace.cjs'), 'utf8');
   assert.ok(!buildWorkspaceSrc.includes('useDemoProjectId'), 'build-workspace.cjs must not patch removed useDemoProjectId');
@@ -97,6 +130,7 @@ function withStubbedElectron(tempDataDir, fn) {
       whenReady: () => new Promise(() => {}),
     },
     BrowserWindow: class {},
+    nativeTheme: Object.assign(new EventEmitter(), { shouldUseDarkColors: false, themeSource: 'system' }),
     dialog: {
       showOpenDialog: async () => dialogSelection,
       showErrorBox() {},
@@ -562,6 +596,29 @@ async function runBehavioralTests() {
       );
       assert.equal(batchJsonResp.status, 200);
       assert.equal(batchJsonResp.headers.get('x-struvo-cad2d-export-id'), null);
+
+      // 10. Electron dark-mode boot & live nativeTheme background sync
+      assert.equal(mainMod.DARK_BACKGROUND_COLOR, '#18191C');
+      assert.equal(mainMod.LIGHT_BACKGROUND_COLOR, '#FFFFFF');
+      const stubTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });
+      assert.equal(mainMod.getWindowBackgroundColor(stubTheme), '#18191C');
+      stubTheme.shouldUseDarkColors = false;
+      assert.equal(mainMod.getWindowBackgroundColor(stubTheme), '#FFFFFF');
+      const bgChanges = [];
+      const themeWin = Object.assign(new EventEmitter(), {
+        destroyed: false,
+        isDestroyed() { return this.destroyed; },
+        setBackgroundColor(color) { bgChanges.push(color); },
+      });
+      mainMod.attachThemeSync(themeWin, stubTheme);
+      stubTheme.shouldUseDarkColors = true;
+      stubTheme.emit('updated');
+      stubTheme.shouldUseDarkColors = false;
+      stubTheme.emit('updated');
+      themeWin.emit('closed');
+      stubTheme.shouldUseDarkColors = true;
+      stubTheme.emit('updated');
+      assert.deepEqual(bgChanges, ['#18191C', '#FFFFFF']);
     });
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));

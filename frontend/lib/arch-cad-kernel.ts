@@ -198,6 +198,12 @@ export interface SectionCutMarker2D extends EntityBase {
   end: Point2D;
   section_label: string;
   view_direction?: "left" | "right";
+  path_points?: Point2D[];
+  is_curved?: boolean;
+  pitch_deg?: number;
+  azimuth_deg?: number | null;
+  flipped?: boolean;
+  cut_depth_m?: number;
 }
 
 export interface UnderlayRef2D extends EntityBase {
@@ -374,10 +380,20 @@ export type CadCommandOp =
   | { op: "add_leader"; entity_id?: string; layer?: string; sheet_id?: string; points: Point2D[]; text: string }
   | { op: "add_revision_cloud"; entity_id?: string; layer?: string; sheet_id?: string; vertices: Point2D[]; arc_chord_m?: number; revision_tag?: string }
   | { op: "add_detail_callout"; entity_id?: string; layer?: string; sheet_id?: string; center: Point2D; radius_m: number; callout_id: string; target_sheet_id?: string; target_scale?: string }
-  | { op: "add_section_cut_marker"; entity_id?: string; layer?: string; sheet_id?: string; start: Point2D; end: Point2D; section_label: string; view_direction?: "left" | "right" }
+  | { op: "add_section_cut_marker"; entity_id?: string; layer?: string; sheet_id?: string; start: Point2D; end: Point2D; section_label: string; view_direction?: "left" | "right"; path_points?: Point2D[]; is_curved?: boolean; pitch_deg?: number; azimuth_deg?: number | null; flipped?: boolean; cut_depth_m?: number }
   | { op: "add_wall"; entity_id?: string; layer?: string; sheet_id?: string; storey_index?: number; start: Point2D; end: Point2D; thickness_m: number; height_m?: number; bulge?: number; is_exterior?: boolean; assembly_id?: string; wall_layers?: WallLayerSpec[] }
   | { op: "add_opening"; entity_id?: string; layer?: string; sheet_id?: string; host_wall_id: string; opening_kind: OpeningKind; offset_m: number; width_m: number; height_m?: number; sill_height_m?: number; swing_side?: "left" | "right"; swing_inward?: boolean; accessible?: boolean }
   | { op: "move_entities"; entity_ids: string[]; dx: number; dy: number }
+  | {
+      op: "stretch_entities";
+      entity_ids: string[];
+      dx: number;
+      dy: number;
+      window_min?: Point2D | null;
+      window_max?: Point2D | null;
+      endpoint_mode?: "all" | "start" | "end" | "inside_window";
+    }
+  | { op: "copy_entities"; entity_ids: string[]; dx: number; dy: number }
   | { op: "rotate_entities"; entity_ids: string[]; pivot: Point2D; angle_deg: number }
   | { op: "scale_entities"; entity_ids: string[]; pivot: Point2D; factor: number }
   | { op: "mirror_entities"; entity_ids: string[]; axis_p1: Point2D; axis_p2: Point2D; keep_original?: boolean }
@@ -425,6 +441,9 @@ export interface CadToolOpEnvelope {
   block_name?: string;
   dx?: number;
   dy?: number;
+  window_min?: Point2D | null;
+  window_max?: Point2D | null;
+  endpoint_mode?: "all" | "start" | "end" | "inside_window";
   angle_deg?: number;
   factor?: number;
   distance_m?: number;
@@ -665,6 +684,20 @@ export function computeDimensionMeasurement(dim: Pick<Dimension2D, "dim_kind" | 
       label: dim.override_text ?? `${deg.toFixed(1)} deg`,
     };
   }
+  if (dim.dim_kind === "radial" || dim.dim_kind === "radius") {
+    const val = dist2D(dim.p1, dim.p2);
+    return {
+      value: val,
+      label: dim.override_text ?? `R${val.toFixed(2)} m`,
+    };
+  }
+  if (dim.dim_kind === "diameter") {
+    const val = 2 * dist2D(dim.p1, dim.p2);
+    return {
+      value: val,
+      label: dim.override_text ?? `D${val.toFixed(2)} m`,
+    };
+  }
   const d =
     dim.dim_kind === "linear"
       ? Math.abs(dim.p2[0] - dim.p1[0]) >= Math.abs(dim.p2[1] - dim.p1[1])
@@ -675,6 +708,349 @@ export function computeDimensionMeasurement(dim: Pick<Dimension2D, "dim_kind" | 
     value: d,
     label: dim.override_text ?? `${d.toFixed(2)} m`,
   };
+}
+
+// ---------------------------------------------------------------------------
+// B-Spline / NURBS & Analytic Intersection Kernels (1:1 w/ geometry.py)
+// ---------------------------------------------------------------------------
+
+export function angleInArc(angleRad: number, startDeg: number, endDeg: number, tolRad = 1e-7): boolean {
+  const twoPi = 2.0 * Math.PI;
+  const a = normalizeAngle0To2Pi(angleRad);
+  const s = normalizeAngle0To2Pi((startDeg * Math.PI) / 180.0);
+  const e = normalizeAngle0To2Pi((endDeg * Math.PI) / 180.0);
+  let sweep = ((e - s) % twoPi + twoPi) % twoPi;
+  if (sweep <= tolRad) sweep = twoPi;
+  const rel = ((a - s) % twoPi + twoPi) % twoPi;
+  return rel <= sweep + tolRad || rel >= twoPi - tolRad;
+}
+
+function clampedUniformKnots(nCtrl: number, degree: number): number[] {
+  const p = Math.min(degree, nCtrl - 1);
+  const nKnots = nCtrl + p + 1;
+  const nInternal = nKnots - 2 * (p + 1);
+  if (nInternal <= 0) {
+    return [...new Array(p + 1).fill(0), ...new Array(p + 1).fill(1)];
+  }
+  const internal: number[] = [];
+  for (let i = 1; i <= nInternal; i++) {
+    internal.push(i / (nInternal + 1));
+  }
+  return [...new Array(p + 1).fill(0), ...internal, ...new Array(p + 1).fill(1)];
+}
+
+function deBoor(
+  k: number,
+  t: number,
+  knots: readonly number[],
+  ctrl: readonly [number, number, number][],
+  p: number,
+): [number, number, number] {
+  const d: [number, number, number][] = [];
+  for (let j = 0; j <= p; j++) {
+    d.push([...ctrl[j + k - p]]);
+  }
+  for (let r = 1; r <= p; r++) {
+    for (let j = p; j >= r; j--) {
+      const denom = knots[j + 1 + k - r] - knots[j + k - p];
+      const alpha = Math.abs(denom) > 1e-12 ? (t - knots[j + k - p]) / denom : 0.0;
+      d[j] = [
+        (1.0 - alpha) * d[j - 1][0] + alpha * d[j][0],
+        (1.0 - alpha) * d[j - 1][1] + alpha * d[j][1],
+        (1.0 - alpha) * d[j - 1][2] + alpha * d[j][2],
+      ];
+    }
+  }
+  return d[p];
+}
+
+export function evaluateBSpline(
+  controlPoints: readonly Point2D[],
+  degree = 3,
+  knots?: readonly number[] | null,
+  weights?: readonly number[] | null,
+  numSamples = 64,
+): Point2D[] {
+  const n = controlPoints.length;
+  if (n < 2) return controlPoints.map((p) => [p[0], p[1]]);
+  const p = Math.max(1, Math.min(Math.trunc(degree), n - 1));
+  let knotVec = knots && knots.length === n + p + 1 ? [...knots] : clampedUniformKnots(n, p);
+  if (knotVec.length !== n + p + 1) knotVec = clampedUniformKnots(n, p);
+  const wVec = weights && weights.length === n ? weights : new Array(n).fill(1.0);
+  const homog: [number, number, number][] = controlPoints.map((pt, i) => {
+    const w = wVec[i];
+    return [pt[0] * w, pt[1] * w, w];
+  });
+  const tMin = knotVec[p];
+  const tMax = knotVec[n];
+  const samples = Math.max(2, Math.trunc(numSamples));
+  const out: Point2D[] = [];
+  for (let i = 0; i < samples; i++) {
+    const u = tMin + (tMax - tMin) * (i / (samples - 1));
+    let k: number;
+    if (i === samples - 1) {
+      k = n - 1;
+    } else {
+      k = p;
+      while (k < n - 1 && !(knotVec[k] <= u && u < knotVec[k + 1])) {
+        k++;
+      }
+    }
+    const [hx, hy, hwRaw] = deBoor(k, u, knotVec, homog, p);
+    const hw = Math.abs(hwRaw) <= 1e-12 ? 1.0 : hwRaw;
+    out.push([hx / hw, hy / hw]);
+  }
+  return out;
+}
+
+export function evaluateEllipse(
+  center: Point2D,
+  majorAxis: Point2D,
+  ratio: number,
+  startParam = 0,
+  endParam = Math.PI * 2,
+  numSamples = 64,
+): Point2D[] {
+  const a = Math.hypot(majorAxis[0], majorAxis[1]);
+  if (a <= 1e-12) return [[center[0], center[1]]];
+  const r = Math.max(1e-4, Math.min(100, Number.isFinite(ratio) ? ratio : 0.5));
+  const ux = majorAxis[0] / a;
+  const uy = majorAxis[1] / a;
+  const vx = -uy;
+  const vy = ux;
+  const b = a * r;
+  const span = endParam - startParam;
+  const steps = Math.max(12, Math.trunc(numSamples));
+  const out: Point2D[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = startParam + (span * i) / steps;
+    const ct = Math.cos(t);
+    const st = Math.sin(t);
+    out.push([
+      center[0] + a * ct * ux + b * st * vx,
+      center[1] + a * ct * uy + b * st * vy,
+    ]);
+  }
+  return out;
+}
+
+export function intersectLines(
+  a0: Point2D,
+  a1: Point2D,
+  b0: Point2D,
+  b1: Point2D,
+  segmentA = true,
+  segmentB = true,
+  tol = LINEAR_TOL_M,
+): Point2D | null {
+  const ax = a1[0] - a0[0];
+  const ay = a1[1] - a0[1];
+  const bx = b1[0] - b0[0];
+  const by = b1[1] - b0[1];
+  const denom = ax * by - ay * bx;
+  if (Math.abs(denom) <= 1e-12) return null;
+  const dx = b0[0] - a0[0];
+  const dy = b0[1] - a0[1];
+  const t = (dx * by - dy * bx) / denom;
+  const u = (dx * ay - dy * ax) / denom;
+  const epsT = tol / Math.max(1e-9, Math.hypot(ax, ay));
+  const epsU = tol / Math.max(1e-9, Math.hypot(bx, by));
+  if (segmentA && (t < -epsT || t > 1.0 + epsT)) return null;
+  if (segmentB && (u < -epsU || u > 1.0 + epsU)) return null;
+  return [a0[0] + t * ax, a0[1] + t * ay];
+}
+
+export function intersectLineCircle(
+  p0: Point2D,
+  p1: Point2D,
+  center: Point2D,
+  radiusM: number,
+  segment = true,
+  tol = LINEAR_TOL_M,
+): Point2D[] {
+  const dx = p1[0] - p0[0];
+  const dy = p1[1] - p0[1];
+  const fx = p0[0] - center[0];
+  const fy = p0[1] - center[1];
+  const a = dx * dx + dy * dy;
+  if (a <= 1e-15) return [];
+  const b = 2.0 * (fx * dx + fy * dy);
+  const c = fx * fx + fy * fy - radiusM * radiusM;
+  let disc = b * b - 4.0 * a * c;
+  if (disc < -tol * a) return [];
+  disc = Math.max(0.0, disc);
+  const sqrtD = Math.sqrt(disc);
+  const tVals = [(-b - sqrtD) / (2.0 * a)];
+  if (sqrtD > 1e-12) tVals.push((-b + sqrtD) / (2.0 * a));
+  const epsT = tol / Math.max(1e-9, Math.sqrt(a));
+  const pts: Point2D[] = [];
+  for (const t of tVals) {
+    if (segment && (t < -epsT || t > 1.0 + epsT)) continue;
+    pts.push([p0[0] + t * dx, p0[1] + t * dy]);
+  }
+  return pts;
+}
+
+export function intersectCircles(
+  c1: Point2D,
+  r1: number,
+  c2: Point2D,
+  r2: number,
+  tol = LINEAR_TOL_M,
+): Point2D[] {
+  const dx = c2[0] - c1[0];
+  const dy = c2[1] - c1[1];
+  const d = Math.hypot(dx, dy);
+  if (d <= tol || d > r1 + r2 + tol || d < Math.abs(r1 - r2) - tol) return [];
+  const a = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
+  const h2 = Math.max(0.0, r1 * r1 - a * a);
+  const h = Math.sqrt(h2);
+  const px = c1[0] + (a * dx) / d;
+  const py = c1[1] + (a * dy) / d;
+  if (h <= tol) return [[px, py]];
+  const rx = -dy * (h / d);
+  const ry = dx * (h / d);
+  return [
+    [px + rx, py + ry],
+    [px - rx, py - ry],
+  ];
+}
+
+function getEntitySegmentsForIntersection(ent: CadEntity | Wall2D): Array<[Point2D, Point2D]> {
+  if (ent.kind === "line") {
+    return [[ent.start, ent.end]];
+  }
+  if (ent.kind === "section_cut_marker") {
+    if (ent.path_points && ent.path_points.length >= 2) {
+      const out: Array<[Point2D, Point2D]> = [];
+      for (let i = 0; i < ent.path_points.length - 1; i++) {
+        out.push([ent.path_points[i], ent.path_points[i + 1]]);
+      }
+      return out;
+    }
+    return [[ent.start, ent.end]];
+  }
+  if (ent.kind === "wall") {
+    if (Math.abs(ent.bulge ?? 0) > 1e-12) {
+      const pts = tessellateBulgeSegment(ent.start, ent.end, ent.bulge ?? 0, 0.01);
+      const out: Array<[Point2D, Point2D]> = [];
+      for (let i = 0; i < pts.length - 1; i++) out.push([pts[i], pts[i + 1]]);
+      return out;
+    }
+    return [[ent.start, ent.end]];
+  }
+  if (ent.kind === "polyline") {
+    const pts = tessellatePolyline(ent.vertices, Boolean(ent.closed), 0.01);
+    const out: Array<[Point2D, Point2D]> = [];
+    for (let i = 0; i < pts.length - 1; i++) out.push([pts[i], pts[i + 1]]);
+    return out;
+  }
+  if (ent.kind === "arc") {
+    const pts = tessellateArc(ent.center, ent.radius_m, ent.start_deg, ent.end_deg, 0.01);
+    const out: Array<[Point2D, Point2D]> = [];
+    for (let i = 0; i < pts.length - 1; i++) out.push([pts[i], pts[i + 1]]);
+    return out;
+  }
+  if (ent.kind === "ellipse") {
+    const pts = evaluateEllipse(
+      ent.center,
+      ent.major_axis,
+      ent.ratio,
+      ent.start_param ?? 0,
+      ent.end_param ?? Math.PI * 2,
+      64,
+    );
+    const out: Array<[Point2D, Point2D]> = [];
+    for (let i = 0; i < pts.length - 1; i++) out.push([pts[i], pts[i + 1]]);
+    return out;
+  }
+  if (ent.kind === "bspline") {
+    const pts = evaluateBSpline(ent.control_points, ent.degree ?? 3, ent.knots, ent.weights, 64);
+    const out: Array<[Point2D, Point2D]> = [];
+    for (let i = 0; i < pts.length - 1; i++) out.push([pts[i], pts[i + 1]]);
+    return out;
+  }
+  if (ent.kind === "hatch" && ent.outer_loop.length >= 2) {
+    const out: Array<[Point2D, Point2D]> = [];
+    for (let i = 0; i < ent.outer_loop.length; i++) {
+      out.push([ent.outer_loop[i], ent.outer_loop[(i + 1) % ent.outer_loop.length]]);
+    }
+    return out;
+  }
+  return [];
+}
+
+export function intersectEntities(entA: CadEntity | Wall2D, entB: CadEntity | Wall2D): Point2D[] {
+  const pts: Point2D[] = [];
+  const dedupPush = (p: Point2D) => {
+    if (pts.every((q) => dist2D(p, q) > 1e-5)) {
+      pts.push(p);
+    }
+  };
+
+  const isLinear = (e: CadEntity | Wall2D): e is Line2D | Wall2D =>
+    e.kind === "line" || (e.kind === "wall" && Math.abs(e.bulge ?? 0) <= 1e-12);
+
+  if (isLinear(entA) && isLinear(entB)) {
+    const hit = intersectLines(entA.start, entA.end, entB.start, entB.end);
+    return hit ? [hit] : [];
+  }
+
+  if (isLinear(entA) && (entB.kind === "circle" || entB.kind === "arc")) {
+    for (const p of intersectLineCircle(entA.start, entA.end, entB.center, entB.radius_m)) {
+      if (
+        entB.kind === "circle" ||
+        angleInArc(Math.atan2(p[1] - entB.center[1], p[0] - entB.center[0]), entB.start_deg, entB.end_deg)
+      ) {
+        dedupPush(p);
+      }
+    }
+    return pts;
+  }
+
+  if (isLinear(entB) && (entA.kind === "circle" || entA.kind === "arc")) {
+    return intersectEntities(entB, entA);
+  }
+
+  if ((entA.kind === "circle" || entA.kind === "arc") && (entB.kind === "circle" || entB.kind === "arc")) {
+    for (const p of intersectCircles(entA.center, entA.radius_m, entB.center, entB.radius_m)) {
+      const okA =
+        entA.kind === "circle" ||
+        angleInArc(Math.atan2(p[1] - entA.center[1], p[0] - entA.center[0]), entA.start_deg, entA.end_deg);
+      const okB =
+        entB.kind === "circle" ||
+        angleInArc(Math.atan2(p[1] - entB.center[1], p[0] - entB.center[0]), entB.start_deg, entB.end_deg);
+      if (okA && okB) dedupPush(p);
+    }
+    return pts;
+  }
+
+  const segsA = getEntitySegmentsForIntersection(entA);
+  if (entB.kind === "circle" || entB.kind === "arc") {
+    for (const [a0, a1] of segsA) {
+      for (const p of intersectLineCircle(a0, a1, entB.center, entB.radius_m)) {
+        if (
+          entB.kind === "circle" ||
+          angleInArc(Math.atan2(p[1] - entB.center[1], p[0] - entB.center[0]), entB.start_deg, entB.end_deg)
+        ) {
+          dedupPush(p);
+        }
+      }
+    }
+    return pts;
+  }
+  if (entA.kind === "circle" || entA.kind === "arc") {
+    return intersectEntities(entB, entA);
+  }
+
+  const segsB = getEntitySegmentsForIntersection(entB);
+  for (const [a0, a1] of segsA) {
+    for (const [b0, b1] of segsB) {
+      const hit = intersectLines(a0, a1, b0, b1);
+      if (hit) dedupPush(hit);
+    }
+  }
+  return pts;
 }
 
 // ---------------------------------------------------------------------------
@@ -754,7 +1130,37 @@ export function resolvePlotPen(
 // OSNAP & Ortho / Polar Tracking
 // ---------------------------------------------------------------------------
 
-export type OsnapMode = "endpoint" | "midpoint" | "center" | "intersection" | "perpendicular" | "nearest";
+export type OsnapMode =
+  | "endpoint"
+  | "midpoint"
+  | "center"
+  | "intersection"
+  | "perpendicular"
+  | "tangent"
+  | "node"
+  | "nearest";
+
+export const DEFAULT_OSNAP_MODES: readonly OsnapMode[] = [
+  "endpoint",
+  "center",
+  "intersection",
+  "midpoint",
+  "node",
+  "perpendicular",
+  "tangent",
+  "nearest",
+];
+
+export const OSNAP_MODE_WEIGHT: Record<OsnapMode, number> = {
+  endpoint: 0.0,
+  center: 0.01,
+  intersection: 0.01,
+  midpoint: 0.02,
+  node: 0.02,
+  perpendicular: 0.03,
+  tangent: 0.03,
+  nearest: 0.08,
+};
 
 export interface OsnapHit {
   point: Point2D;
@@ -769,21 +1175,12 @@ export interface OsnapOptions {
   fromPoint?: Point2D | null;
 }
 
-function segmentIntersection(a0: Point2D, a1: Point2D, b0: Point2D, b1: Point2D): Point2D | null {
-  const dax = a1[0] - a0[0];
-  const day = a1[1] - a0[1];
-  const dbx = b1[0] - b0[0];
-  const dby = b1[1] - b0[1];
-  const denom = dax * dby - day * dbx;
-  if (Math.abs(denom) <= 1e-12) return null;
-  const dx = b0[0] - a0[0];
-  const dy = b0[1] - a0[1];
-  const t = (dx * dby - dy * dbx) / denom;
-  const u = (dx * day - dy * dax) / denom;
-  if (t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) {
-    return [a0[0] + t * dax, a0[1] + t * day];
-  }
-  return null;
+export interface SpatialIndexQueryLike {
+  readonly count: number;
+  readonly entityIds: readonly string[];
+  readonly kinds: Uint32Array;
+  queryBoxIndices?: (minX: number, minY: number, maxX: number, maxY: number, encloseOnly?: boolean) => number[];
+  queryBox: (minX: number, minY: number, maxX: number, maxY: number, encloseOnly?: boolean) => string[];
 }
 
 function closestPointOnSegment(p: Point2D, a: Point2D, b: Point2D): { point: Point2D; t: number; dist: number } {
@@ -797,113 +1194,407 @@ function closestPointOnSegment(p: Point2D, a: Point2D, b: Point2D): { point: Poi
   return { point: pt, t, dist: dist2D(p, pt) };
 }
 
-function extractEntitySegments(doc: CadDocumentV1): Array<{ entity_id: string; a: Point2D; b: Point2D }> {
-  const segs: Array<{ entity_id: string; a: Point2D; b: Point2D }> = [];
-  for (const w of doc.walls ?? []) {
-    const pts = Math.abs(w.bulge ?? 0) > 1e-12 ? tessellateBulgeSegment(w.start, w.end, w.bulge ?? 0, 0.02) : [w.start, w.end];
-    for (let i = 0; i < pts.length - 1; i++) {
-      segs.push({ entity_id: w.entity_id, a: pts[i], b: pts[i + 1] });
-    }
+function fastEntityBoundsOverlap(
+  item: CadEntity | Wall2D,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): boolean {
+  if (item.kind === "wall") {
+    if (Math.abs(item.bulge ?? 0) > 1e-12) return true;
+    const x0 = Math.min(item.start[0], item.end[0]);
+    const x1 = Math.max(item.start[0], item.end[0]);
+    const y0 = Math.min(item.start[1], item.end[1]);
+    const y1 = Math.max(item.start[1], item.end[1]);
+    return x1 >= minX && x0 <= maxX && y1 >= minY && y0 <= maxY;
   }
-  for (const e of doc.entities) {
-    if (e.kind === "line" || e.kind === "section_cut_marker") {
-      segs.push({ entity_id: e.entity_id, a: e.start, b: e.end });
-    } else if (e.kind === "polyline") {
-      const pts = tessellatePolyline(e.vertices, Boolean(e.closed), 0.02);
-      for (let i = 0; i < pts.length - 1; i++) {
-        segs.push({ entity_id: e.entity_id, a: pts[i], b: pts[i + 1] });
+  switch (item.kind) {
+    case "line":
+    case "section_cut_marker": {
+      const x0 = Math.min(item.start[0], item.end[0]);
+      const x1 = Math.max(item.start[0], item.end[0]);
+      const y0 = Math.min(item.start[1], item.end[1]);
+      const y1 = Math.max(item.start[1], item.end[1]);
+      return x1 >= minX && x0 <= maxX && y1 >= minY && y0 <= maxY;
+    }
+    case "circle":
+    case "arc":
+    case "detail_callout":
+      return (
+        item.center[0] + item.radius_m >= minX &&
+        item.center[0] - item.radius_m <= maxX &&
+        item.center[1] + item.radius_m >= minY &&
+        item.center[1] - item.radius_m <= maxY
+      );
+    case "ellipse": {
+      const r = Math.hypot(item.major_axis[0], item.major_axis[1]);
+      return (
+        item.center[0] + r >= minX &&
+        item.center[0] - r <= maxX &&
+        item.center[1] + r >= minY &&
+        item.center[1] - r <= maxY
+      );
+    }
+    case "polyline": {
+      let bx0 = Infinity;
+      let by0 = Infinity;
+      let bx1 = -Infinity;
+      let by1 = -Infinity;
+      for (const v of item.vertices) {
+        if (v.x < bx0) bx0 = v.x;
+        if (v.y < by0) by0 = v.y;
+        if (v.x > bx1) bx1 = v.x;
+        if (v.y > by1) by1 = v.y;
       }
+      return bx1 >= minX && bx0 <= maxX && by1 >= minY && by0 <= maxY;
     }
+    case "bspline": {
+      let bx0 = Infinity;
+      let by0 = Infinity;
+      let bx1 = -Infinity;
+      let by1 = -Infinity;
+      for (const p of item.control_points) {
+        if (p[0] < bx0) bx0 = p[0];
+        if (p[1] < by0) by0 = p[1];
+        if (p[0] > bx1) bx1 = p[0];
+        if (p[1] > by1) by1 = p[1];
+      }
+      return bx1 >= minX && bx0 <= maxX && by1 >= minY && by0 <= maxY;
+    }
+    case "text":
+    case "mtext":
+      return item.position[0] >= minX && item.position[0] <= maxX && item.position[1] >= minY && item.position[1] <= maxY;
+    case "block_insert":
+      return item.insert[0] >= minX && item.insert[0] <= maxX && item.insert[1] >= minY && item.insert[1] <= maxY;
+    default:
+      return true;
   }
-  return segs;
 }
 
 export function findBestOsnap(
   cursor: Point2D,
   doc: CadDocumentV1,
   options: OsnapOptions = {},
+  spatialIndex?: SpatialIndexQueryLike | null,
 ): OsnapHit | null {
-  const modes = new Set<OsnapMode>(
-    options.modes ?? ["endpoint", "midpoint", "center", "intersection", "perpendicular", "nearest"],
-  );
-  const tol = options.toleranceM ?? 0.35;
-  const candidates: OsnapHit[] = [];
+  const activeModes = options.modes ?? DEFAULT_OSNAP_MODES;
+  const priority = new Map<OsnapMode, number>();
+  activeModes.forEach((m, idx) => priority.set(m, idx));
+
+  const tol = Math.max(1e-6, options.toleranceM ?? 0.35);
+  const candidates: Array<{ prio: number; hit: OsnapHit }> = [];
 
   const pushHit = (point: Point2D, mode: OsnapMode, entityId: string) => {
+    const prio = priority.get(mode);
+    if (prio === undefined) return;
     const d = dist2D(cursor, point);
     if (d <= tol) {
-      candidates.push({ point, mode, entity_id: entityId, distance_m: d });
+      candidates.push({ prio, hit: { point, mode, entity_id: entityId, distance_m: d } });
     }
   };
 
-  const segments = extractEntitySegments(doc);
+  const minX = cursor[0] - tol;
+  const minY = cursor[1] - tol;
+  const maxX = cursor[0] + tol;
+  const maxY = cursor[1] + tol;
 
-  for (const seg of segments) {
-    if (modes.has("endpoint")) {
-      pushHit(seg.a, "endpoint", seg.entity_id);
-      pushHit(seg.b, "endpoint", seg.entity_id);
+  const wallsList = doc.walls ?? [];
+  const entitiesList = doc.entities ?? [];
+  const candidateItems: Array<CadEntity | Wall2D> = [];
+
+  let usedSpatial = false;
+  if (
+    spatialIndex &&
+    typeof spatialIndex.queryBoxIndices === "function" &&
+    spatialIndex.count >= wallsList.length + entitiesList.length
+  ) {
+    const indices = spatialIndex.queryBoxIndices(minX, minY, maxX, maxY, false);
+    let valid = true;
+    for (let i = 0; i < indices.length; i++) {
+      const idx = indices[i];
+      const kindCode = spatialIndex.kinds[idx];
+      if (kindCode === 1 && idx < wallsList.length) {
+        const w = wallsList[idx];
+        if (w.entity_id !== spatialIndex.entityIds[idx]) {
+          valid = false;
+          break;
+        }
+        candidateItems.push(w);
+      } else if (kindCode === 0) {
+        const eIdx = idx - wallsList.length;
+        if (eIdx < 0 || eIdx >= entitiesList.length || entitiesList[eIdx].entity_id !== spatialIndex.entityIds[idx]) {
+          valid = false;
+          break;
+        }
+        candidateItems.push(entitiesList[eIdx]);
+      }
     }
-    if (modes.has("midpoint")) {
-      pushHit([0.5 * (seg.a[0] + seg.b[0]), 0.5 * (seg.a[1] + seg.b[1])], "midpoint", seg.entity_id);
+    if (valid) {
+      usedSpatial = true;
+    } else {
+      candidateItems.length = 0;
     }
-    if (modes.has("perpendicular") && options.fromPoint) {
-      const dx = seg.b[0] - seg.a[0];
-      const dy = seg.b[1] - seg.a[1];
+  }
+
+  if (!usedSpatial) {
+    for (let i = 0; i < wallsList.length; i++) {
+      const w = wallsList[i];
+      if (fastEntityBoundsOverlap(w, minX, minY, maxX, maxY)) {
+        candidateItems.push(w);
+      }
+    }
+    for (let i = 0; i < entitiesList.length; i++) {
+      const e = entitiesList[i];
+      if (fastEntityBoundsOverlap(e, minX, minY, maxX, maxY)) {
+        candidateItems.push(e);
+      }
+    }
+  }
+
+  const nearbyForInter: Array<CadEntity | Wall2D> = [];
+  const checkSeg = (a: Point2D, b: Point2D, eid: string): number => {
+    if (priority.has("perpendicular") && options.fromPoint) {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
       const lenSq = dx * dx + dy * dy;
       if (lenSq > 1e-12) {
-        const t = ((options.fromPoint[0] - seg.a[0]) * dx + (options.fromPoint[1] - seg.a[1]) * dy) / lenSq;
+        const t = ((options.fromPoint[0] - a[0]) * dx + (options.fromPoint[1] - a[1]) * dy) / lenSq;
         if (t >= 0 && t <= 1) {
-          pushHit([seg.a[0] + t * dx, seg.a[1] + t * dy], "perpendicular", seg.entity_id);
+          pushHit([a[0] + t * dx, a[1] + t * dy], "perpendicular", eid);
         }
       }
     }
-    if (modes.has("nearest")) {
-      const cp = closestPointOnSegment(cursor, seg.a, seg.b);
-      pushHit(cp.point, "nearest", seg.entity_id);
+    const cp = closestPointOnSegment(cursor, a, b);
+    if (priority.has("nearest")) {
+      pushHit(cp.point, "nearest", eid);
     }
-  }
+    return cp.dist;
+  };
 
-  if (modes.has("center")) {
-    for (const e of doc.entities) {
-      if (e.kind === "circle" || e.kind === "arc" || e.kind === "ellipse" || e.kind === "detail_callout") {
-        pushHit(e.center, "center", e.entity_id);
-      }
-    }
-    for (const w of doc.walls ?? []) {
-      if (Math.abs(w.bulge ?? 0) > 1e-12) {
+  for (const item of candidateItems) {
+    const eid = item.entity_id;
+    if (item.kind === "wall") {
+      if (Math.abs(item.bulge ?? 0) > 1e-12) {
+        pushHit(item.start, "endpoint", eid);
+        pushHit(item.end, "endpoint", eid);
         try {
-          const arc = bulgeToArc(w.start, w.end, w.bulge ?? 0);
-          pushHit(arc.center, "center", w.entity_id);
+          const arc = bulgeToArc(item.start, item.end, item.bulge ?? 0);
+          pushHit(arc.center, "center", eid);
+          const midAng = arc.start_rad + 0.5 * arc.sweep_rad;
+          pushHit(
+            [arc.center[0] + arc.radius_m * Math.cos(midAng), arc.center[1] + arc.radius_m * Math.sin(midAng)],
+            "midpoint",
+            eid,
+          );
         } catch {
-          // ignore degenerate wall
+          // ignore degenerate bulge
+        }
+        const pts = tessellateBulgeSegment(item.start, item.end, item.bulge ?? 0, 0.02);
+        let minD = Infinity;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const d = checkSeg(pts[i], pts[i + 1], eid);
+          if (d < minD) minD = d;
+        }
+        if (minD <= tol) nearbyForInter.push(item);
+      } else {
+        pushHit(item.start, "endpoint", eid);
+        pushHit(item.end, "endpoint", eid);
+        pushHit([0.5 * (item.start[0] + item.end[0]), 0.5 * (item.start[1] + item.end[1])], "midpoint", eid);
+        if (checkSeg(item.start, item.end, eid) <= tol) {
+          nearbyForInter.push(item);
         }
       }
+      continue;
+    }
+
+    if (item.kind === "line" || item.kind === "section_cut_marker") {
+      pushHit(item.start, "endpoint", eid);
+      pushHit(item.end, "endpoint", eid);
+      pushHit([0.5 * (item.start[0] + item.end[0]), 0.5 * (item.start[1] + item.end[1])], "midpoint", eid);
+      if (checkSeg(item.start, item.end, eid) <= tol) {
+        nearbyForInter.push(item);
+      }
+    } else if (item.kind === "polyline") {
+      let minD = Infinity;
+      const n = item.vertices.length;
+      const segCount = item.closed ? n : n - 1;
+      for (let i = 0; i < n; i++) {
+        const v = item.vertices[i];
+        pushHit([v.x, v.y], "endpoint", eid);
+      }
+      for (let i = 0; i < segCount; i++) {
+        const v0 = item.vertices[i];
+        const v1 = item.vertices[(i + 1) % n];
+        if (Math.abs(v0.bulge ?? 0) > 1e-12) {
+          const pts = tessellateBulgeSegment([v0.x, v0.y], [v1.x, v1.y], v0.bulge ?? 0, 0.02);
+          for (let k = 0; k < pts.length - 1; k++) {
+            const d = checkSeg(pts[k], pts[k + 1], eid);
+            if (d < minD) minD = d;
+          }
+        } else {
+          pushHit([0.5 * (v0.x + v1.x), 0.5 * (v0.y + v1.y)], "midpoint", eid);
+          const d = checkSeg([v0.x, v0.y], [v1.x, v1.y], eid);
+          if (d < minD) minD = d;
+        }
+      }
+      if (minD <= tol) nearbyForInter.push(item);
+    } else if (item.kind === "circle" || item.kind === "arc" || item.kind === "detail_callout") {
+      pushHit(item.center, "center", eid);
+      const dc = dist2D(cursor, item.center);
+      if (Math.abs(dc - item.radius_m) <= tol) {
+        nearbyForInter.push(item);
+        if (dc > 1e-9 && priority.has("nearest")) {
+          const ux = (cursor[0] - item.center[0]) / dc;
+          const uy = (cursor[1] - item.center[1]) / dc;
+          const nearPt: Point2D = [item.center[0] + item.radius_m * ux, item.center[1] + item.radius_m * uy];
+          if (item.kind !== "arc" || angleInArc(Math.atan2(uy, ux), item.start_deg, item.end_deg)) {
+            pushHit(nearPt, "nearest", eid);
+          }
+        }
+      }
+      if (priority.has("tangent") && options.fromPoint && dc > 1e-9) {
+        const dFrom = dist2D(options.fromPoint, item.center);
+        if (dFrom > item.radius_m + 1e-6) {
+          const baseAng = Math.atan2(options.fromPoint[1] - item.center[1], options.fromPoint[0] - item.center[0]);
+          const alpha = Math.acos(Math.max(-1, Math.min(1, item.radius_m / dFrom)));
+          for (const ang of [baseAng + alpha, baseAng - alpha]) {
+            if (item.kind !== "arc" || angleInArc(ang, item.start_deg, item.end_deg)) {
+              pushHit(
+                [item.center[0] + item.radius_m * Math.cos(ang), item.center[1] + item.radius_m * Math.sin(ang)],
+                "tangent",
+                eid,
+              );
+            }
+          }
+        }
+      }
+      if (item.kind === "arc") {
+        const sRad = (item.start_deg * Math.PI) / 180.0;
+        const eRad = (item.end_deg * Math.PI) / 180.0;
+        let sweep = ((normalizeAngle0To2Pi(eRad) - normalizeAngle0To2Pi(sRad)) % (2.0 * Math.PI) + 2.0 * Math.PI) % (2.0 * Math.PI);
+        if (sweep <= ANGLE_TOL_RAD) sweep = 2.0 * Math.PI;
+        const mRad = sRad + 0.5 * sweep;
+        pushHit(
+          [item.center[0] + item.radius_m * Math.cos(sRad), item.center[1] + item.radius_m * Math.sin(sRad)],
+          "endpoint",
+          eid,
+        );
+        pushHit(
+          [item.center[0] + item.radius_m * Math.cos(eRad), item.center[1] + item.radius_m * Math.sin(eRad)],
+          "endpoint",
+          eid,
+        );
+        pushHit(
+          [item.center[0] + item.radius_m * Math.cos(mRad), item.center[1] + item.radius_m * Math.sin(mRad)],
+          "midpoint",
+          eid,
+        );
+      }
+    } else if (item.kind === "ellipse") {
+      pushHit(item.center, "center", eid);
+      const startParam = item.start_param ?? 0;
+      const endParam = item.end_param ?? Math.PI * 2;
+      const isClosed = Math.abs(Math.abs(endParam - startParam) - Math.PI * 2) <= 1e-4;
+      const pts = evaluateEllipse(item.center, item.major_axis, item.ratio, startParam, endParam, 72);
+      if (pts.length >= 2) {
+        if (isClosed) {
+          pushHit(pts[0], "endpoint", eid);
+          pushHit(pts[Math.floor(pts.length / 4)], "endpoint", eid);
+          pushHit(pts[Math.floor(pts.length / 2)], "endpoint", eid);
+          pushHit(pts[Math.floor((pts.length * 3) / 4)], "endpoint", eid);
+        } else {
+          pushHit(pts[0], "endpoint", eid);
+          pushHit(pts[pts.length - 1], "endpoint", eid);
+          pushHit(pts[Math.floor(pts.length / 2)], "midpoint", eid);
+        }
+        let minD = Infinity;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const d = checkSeg(pts[i], pts[i + 1], eid);
+          if (d < minD) minD = d;
+          if (priority.has("tangent") && options.fromPoint) {
+            const tx = pts[i + 1][0] - pts[i][0];
+            const ty = pts[i + 1][1] - pts[i][1];
+            const tLen = Math.hypot(tx, ty);
+            const mid: Point2D = [0.5 * (pts[i][0] + pts[i + 1][0]), 0.5 * (pts[i][1] + pts[i + 1][1])];
+            const vx = mid[0] - options.fromPoint[0];
+            const vy = mid[1] - options.fromPoint[1];
+            const vLen = Math.hypot(vx, vy);
+            if (tLen > 1e-9 && vLen > 1e-9) {
+              const crossNorm = Math.abs((tx * vy - ty * vx) / (tLen * vLen));
+              if (crossNorm <= 0.17) {
+                pushHit(mid, "tangent", eid);
+              }
+            }
+          }
+        }
+        if (minD <= tol) nearbyForInter.push(item);
+      }
+    } else if (item.kind === "bspline") {
+      const pts = evaluateBSpline(item.control_points, item.degree ?? 3, item.knots, item.weights, 64);
+      if (pts.length >= 2) {
+        pushHit(pts[0], "endpoint", eid);
+        pushHit(pts[pts.length - 1], "endpoint", eid);
+        pushHit(pts[Math.floor(pts.length / 2)], "midpoint", eid);
+        let minD = Infinity;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const d = checkSeg(pts[i], pts[i + 1], eid);
+          if (d < minD) minD = d;
+          if (priority.has("tangent") && options.fromPoint) {
+            const tx = pts[i + 1][0] - pts[i][0];
+            const ty = pts[i + 1][1] - pts[i][1];
+            const tLen = Math.hypot(tx, ty);
+            const mid: Point2D = [0.5 * (pts[i][0] + pts[i + 1][0]), 0.5 * (pts[i][1] + pts[i + 1][1])];
+            const vx = mid[0] - options.fromPoint[0];
+            const vy = mid[1] - options.fromPoint[1];
+            const vLen = Math.hypot(vx, vy);
+            if (tLen > 1e-9 && vLen > 1e-9) {
+              const crossNorm = Math.abs((tx * vy - ty * vx) / (tLen * vLen));
+              if (crossNorm <= 0.17) {
+                pushHit(mid, "tangent", eid);
+              }
+            }
+          }
+        }
+        if (minD <= tol) nearbyForInter.push(item);
+      }
+    } else if (item.kind === "text" || item.kind === "mtext") {
+      pushHit(item.position, "node", eid);
+    } else if (item.kind === "block_insert") {
+      pushHit(item.insert, "node", eid);
     }
   }
 
-  if (modes.has("intersection") && segments.length <= 400) {
-    for (let i = 0; i < segments.length; i++) {
-      for (let j = i + 1; j < segments.length; j++) {
-        if (segments[i].entity_id === segments[j].entity_id) continue;
-        const ix = segmentIntersection(segments[i].a, segments[i].b, segments[j].a, segments[j].b);
-        if (ix) pushHit(ix, "intersection", segments[i].entity_id);
+  if (priority.has("intersection") && nearbyForInter.length >= 2) {
+    for (let i = 0; i < nearbyForInter.length; i++) {
+      for (let j = i + 1; j < nearbyForInter.length; j++) {
+        const ea = nearbyForInter[i];
+        const eb = nearbyForInter[j];
+        if (ea.entity_id === eb.entity_id) continue;
+        for (const pt of intersectEntities(ea, eb)) {
+          pushHit(pt, "intersection", `${ea.entity_id}+${eb.entity_id}`);
+        }
       }
     }
   }
 
   if (candidates.length === 0) return null;
 
-  // Priority order: endpoint/center/intersection > midpoint/perpendicular > nearest
-  const modeWeight: Record<OsnapMode, number> = {
-    endpoint: 0,
-    center: 0.01,
-    intersection: 0.01,
-    midpoint: 0.02,
-    perpendicular: 0.03,
-    nearest: 0.08,
-  };
-  candidates.sort((a, b) => a.distance_m + modeWeight[a.mode] - (b.distance_m + modeWeight[b.mode]));
-  return candidates[0];
+  candidates.sort((a, b) => {
+    const scoreA = a.hit.distance_m + OSNAP_MODE_WEIGHT[a.hit.mode];
+    const scoreB = b.hit.distance_m + OSNAP_MODE_WEIGHT[b.hit.mode];
+    const ds = scoreA - scoreB;
+    if (Math.abs(ds) > 1e-12) return ds;
+    if (a.prio !== b.prio) return a.prio - b.prio;
+    const dd = a.hit.distance_m - b.hit.distance_m;
+    if (Math.abs(dd) > 1e-12) return dd;
+    const dx = a.hit.point[0] - b.hit.point[0];
+    if (Math.abs(dx) > 1e-12) return dx;
+    const dy = a.hit.point[1] - b.hit.point[1];
+    if (Math.abs(dy) > 1e-12) return dy;
+    return a.hit.entity_id.localeCompare(b.hit.entity_id);
+  });
+  return candidates[0].hit;
 }
 
 export function applyOrthoOrPolar(
@@ -956,6 +1647,10 @@ export const COMMAND_ALIASES: Record<string, string> = {
   PL: "PLINE",
   PLINE: "PLINE",
   POLYLINE: "PLINE",
+  SPL: "SPLINE",
+  SPLINE: "SPLINE",
+  EL: "ELLIPSE",
+  ELLIPSE: "ELLIPSE",
   A: "ARC",
   ARC: "ARC",
   C: "CIRCLE",
@@ -992,6 +1687,8 @@ export const COMMAND_ALIASES: Record<string, string> = {
   CHAMFER: "CHAMFER",
   M: "MOVE",
   MOVE: "MOVE",
+  S: "STRETCH",
+  STRETCH: "STRETCH",
   CO: "COPY",
   CP: "COPY",
   COPY: "COPY",
@@ -1152,6 +1849,29 @@ export function parseCommandLine(
       return { x: curPt[0], y: curPt[1], bulge: 0 };
     });
     ops.push({ op: "add_polyline", layer: activeLayer, sheet_id: activeSheetId, vertices, closed });
+  } else if (canonical === "SPLINE") {
+    if (args.length < 2) throw new Error("SPLINE requires at least 2 control points: SPL x1,y1 x2,y2 ...");
+    const control_points: Point2D[] = args.map((tok) => {
+      curPt = parseCoordToken(tok, curPt);
+      return curPt;
+    });
+    ops.push({ op: "add_bspline", layer: activeLayer, sheet_id: activeSheetId, control_points, degree: Math.min(3, control_points.length - 1) });
+  } else if (canonical === "ELLIPSE") {
+    if (args.length < 2 || args.length > 3) {
+      throw new Error("ELLIPSE requires center, major_axis endpoint, and optional ratio: EL cx,cy mx,my [ratio]");
+    }
+    const center = parseCoordToken(args[0], curPt);
+    const majPt = parseCoordToken(args[1], center);
+    const ratio = args.length >= 3 ? parseFiniteFloat(args[2], "ratio") : 0.5;
+    curPt = center;
+    ops.push({
+      op: "add_ellipse",
+      layer: activeLayer,
+      sheet_id: activeSheetId,
+      center,
+      major_axis: [majPt[0] - center[0], majPt[1] - center[1]],
+      ratio,
+    });
   } else if (canonical === "RECTANG") {
     if (args.length !== 2) throw new Error("RECTANG requires 2 corner points: REC x1,y1 x2,y2");
     const p1 = parseCoordToken(args[0], curPt);
@@ -1291,9 +2011,59 @@ export function parseCommandLine(
     if (canonical === "MOVE") {
       ops.push({ op: "move_entities", entity_ids: eids, dx, dy });
     } else {
-      // Client-side command dispatch sends translate/copy; backend supports copy_entities
-      ops.push({ op: "move_entities", entity_ids: eids, dx, dy });
+      ops.push({ op: "copy_entities", entity_ids: eids, dx, dy });
     }
+  } else if (canonical === "STRETCH") {
+    if (args.length < 2 || args.length > 6) {
+      throw new Error(
+        "STRETCH requires entity_ids dx,dy [all|start|end|inside_window [win_min win_max]] OR entity_ids base_pt dest_pt [all|start|end|inside_window [win_min win_max]]",
+      );
+    }
+    const eids = parseEntityIds(args[0] ?? "");
+    let dx = 0;
+    let dy = 0;
+    let endpointMode: "all" | "start" | "end" | "inside_window" = "end";
+    let windowMin: Point2D | null = null;
+    let windowMax: Point2D | null = null;
+
+    const modeIdx = args.findIndex((tok, i) => {
+      if (i === 0) return false;
+      const lower = tok.toLowerCase();
+      return lower === "all" || lower === "start" || lower === "end" || lower === "inside_window";
+    });
+    const coordCount = modeIdx >= 0 ? modeIdx : args.length;
+    if (modeIdx >= 0) {
+      endpointMode = args[modeIdx].toLowerCase() as "all" | "start" | "end" | "inside_window";
+      const trailing = args.slice(modeIdx + 1);
+      if (trailing.length === 2) {
+        windowMin = parseCoordToken(trailing[0], curPt);
+        windowMax = parseCoordToken(trailing[1], curPt);
+      } else if (trailing.length !== 0) {
+        throw new Error("STRETCH optional crossing window requires both win_min and win_max.");
+      }
+    }
+    if (coordCount === 2) {
+      const delta = parseCoordToken(args[1], [0, 0]);
+      dx = delta[0];
+      dy = delta[1];
+    } else if (coordCount === 3) {
+      const p1 = parseCoordToken(args[1], curPt);
+      const p2 = parseCoordToken(args[2], p1);
+      dx = p2[0] - p1[0];
+      dy = p2[1] - p1[1];
+      curPt = p2;
+    } else {
+      throw new Error("STRETCH requires entity_ids dx,dy OR entity_ids base_pt dest_pt");
+    }
+    ops.push({
+      op: "stretch_entities",
+      entity_ids: eids,
+      dx,
+      dy,
+      ...(windowMin ? { window_min: windowMin } : {}),
+      ...(windowMax ? { window_max: windowMax } : {}),
+      endpoint_mode: endpointMode,
+    });
   } else if (canonical === "ROTATE") {
     if (args.length !== 3) throw new Error("ROTATE requires entity_ids pivot_x,pivot_y angle_deg");
     ops.push({
@@ -1353,6 +2123,9 @@ export interface GhostProposalOverlay {
   ops: CadCommandOp[];
   previewDoc: CadDocumentV1;
   createdAt: string;
+  addedIds?: string[];
+  modifiedIds?: string[];
+  removedIds?: string[];
 }
 
 export interface OptimisticCadState {
@@ -1395,12 +2168,489 @@ function rotatePoint(pt: Point2D, pivot: Point2D, angleDeg: number): Point2D {
   return [pivot[0] + rx * c - ry * s, pivot[1] + rx * s + ry * c];
 }
 
+function scalePoint(pt: Point2D, pivot: Point2D, factor: number): Point2D {
+  return [pivot[0] + (pt[0] - pivot[0]) * factor, pivot[1] + (pt[1] - pivot[1]) * factor];
+}
+
+function mirrorPoint(pt: Point2D, p1: Point2D, p2: Point2D): Point2D {
+  const dx = p2[0] - p1[0];
+  const dy = p2[1] - p1[1];
+  const l2 = dx * dx + dy * dy;
+  if (l2 <= 1e-15) return [pt[0], pt[1]];
+  const l = Math.sqrt(l2);
+  const ux = dx / l;
+  const uy = dy / l;
+  const vx = pt[0] - p1[0];
+  const vy = pt[1] - p1[1];
+  const proj = vx * ux + vy * uy;
+  const fx = p1[0] + proj * ux;
+  const fy = p1[1] + proj * uy;
+  return [2 * fx - pt[0], 2 * fy - pt[1]];
+}
+
+function mapEntityPoints(
+  ent: CadEntity | Wall2D,
+  fn: (pt: Point2D) => Point2D,
+  extra?: "rotate" | "scale" | "mirror",
+  param?: number,
+): CadEntity | Wall2D {
+  const cloned = structuredClone(ent);
+  if (cloned.kind === "line" || cloned.kind === "wall" || cloned.kind === "section_cut_marker") {
+    cloned.start = fn(cloned.start);
+    cloned.end = fn(cloned.end);
+    if (cloned.kind === "section_cut_marker" && cloned.path_points) {
+      cloned.path_points = cloned.path_points.map(fn);
+    }
+    if (cloned.kind === "wall" && extra === "mirror") {
+      cloned.bulge = -(cloned.bulge ?? 0);
+    }
+  } else if (cloned.kind === "arc") {
+    if (extra === "mirror") {
+      const sPt: Point2D = [
+        cloned.center[0] + cloned.radius_m * Math.cos((cloned.start_deg * Math.PI) / 180),
+        cloned.center[1] + cloned.radius_m * Math.sin((cloned.start_deg * Math.PI) / 180),
+      ];
+      const ePt: Point2D = [
+        cloned.center[0] + cloned.radius_m * Math.cos((cloned.end_deg * Math.PI) / 180),
+        cloned.center[1] + cloned.radius_m * Math.sin((cloned.end_deg * Math.PI) / 180),
+      ];
+      cloned.center = fn(cloned.center);
+      const ms = fn(sPt);
+      const me = fn(ePt);
+      cloned.start_deg = (Math.atan2(me[1] - cloned.center[1], me[0] - cloned.center[0]) * 180) / Math.PI;
+      cloned.end_deg = (Math.atan2(ms[1] - cloned.center[1], ms[0] - cloned.center[0]) * 180) / Math.PI;
+    } else {
+      cloned.center = fn(cloned.center);
+      if (extra === "rotate" && param !== undefined) {
+        cloned.start_deg += param;
+        cloned.end_deg += param;
+      } else if (extra === "scale" && param !== undefined) {
+        cloned.radius_m *= param;
+      }
+    }
+  } else if (cloned.kind === "circle" || cloned.kind === "detail_callout") {
+    cloned.center = fn(cloned.center);
+    if (extra === "scale" && param !== undefined) cloned.radius_m *= param;
+  } else if (cloned.kind === "ellipse") {
+    cloned.center = fn(cloned.center);
+    if (extra === "rotate" && param !== undefined) {
+      cloned.major_axis = rotatePoint(cloned.major_axis, [0, 0], param);
+    } else if (extra === "scale" && param !== undefined) {
+      cloned.major_axis = [cloned.major_axis[0] * param, cloned.major_axis[1] * param];
+    }
+  } else if (cloned.kind === "polyline") {
+    cloned.vertices = cloned.vertices.map((v) => {
+      const [nx, ny] = fn([v.x, v.y]);
+      return {
+        ...v,
+        x: nx,
+        y: ny,
+        bulge: extra === "mirror" ? -(v.bulge ?? 0) : v.bulge,
+      };
+    });
+  } else if (cloned.kind === "bspline") {
+    cloned.control_points = cloned.control_points.map(fn);
+  } else if (cloned.kind === "hatch") {
+    cloned.outer_loop = cloned.outer_loop.map(fn);
+    if (cloned.islands) cloned.islands = cloned.islands.map((isl) => isl.map(fn));
+  } else if (cloned.kind === "text" || cloned.kind === "mtext") {
+    cloned.position = fn(cloned.position);
+    if (extra === "rotate" && param !== undefined) cloned.rotation_deg = (cloned.rotation_deg ?? 0) + param;
+    else if (extra === "scale" && param !== undefined) cloned.height_m = (cloned.height_m ?? 0.25) * param;
+  } else if (cloned.kind === "block_insert") {
+    cloned.insert = fn(cloned.insert);
+    if (extra === "rotate" && param !== undefined) cloned.rotation_deg = (cloned.rotation_deg ?? 0) + param;
+    else if (extra === "scale" && param !== undefined) {
+      cloned.scale_x = (cloned.scale_x ?? 1) * param;
+      cloned.scale_y = (cloned.scale_y ?? 1) * param;
+    }
+  } else if (cloned.kind === "dimension") {
+    cloned.p1 = fn(cloned.p1);
+    cloned.p2 = fn(cloned.p2);
+    if (cloned.p3) cloned.p3 = fn(cloned.p3);
+    if (extra === "scale" && param !== undefined) cloned.offset_m = (cloned.offset_m ?? 0.6) * param;
+  } else if (cloned.kind === "leader") {
+    cloned.points = cloned.points.map(fn);
+  } else if (cloned.kind === "revision_cloud") {
+    cloned.vertices = cloned.vertices.map(fn);
+  }
+  return cloned;
+}
+
+function offsetPolylineLocal(
+  points: readonly Point2D[],
+  distanceM: number,
+  sidePoint?: Point2D | null,
+  closed = false,
+): Point2D[] {
+  if (points.length < 2) return points.map((p) => [p[0], p[1]]);
+  const dist = Math.abs(distanceM);
+  if (dist <= LINEAR_TOL_M) return points.map((p) => [p[0], p[1]]);
+
+  let sign = 1.0;
+  if (sidePoint) {
+    let bestD2 = Infinity;
+    for (let i = 0; i < (closed ? points.length : points.length - 1); i++) {
+      const p0 = points[i];
+      const p1 = points[(i + 1) % points.length];
+      const dx = p1[0] - p0[0];
+      const dy = p1[1] - p0[1];
+      const l2 = dx * dx + dy * dy;
+      if (l2 <= 1e-12) continue;
+      const t = Math.max(0, Math.min(1, ((sidePoint[0] - p0[0]) * dx + (sidePoint[1] - p0[1]) * dy) / l2));
+      const px = p0[0] + t * dx;
+      const py = p0[1] + t * dy;
+      const d2 = (sidePoint[0] - px) ** 2 + (sidePoint[1] - py) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        const cross = dx * (sidePoint[1] - p0[1]) - dy * (sidePoint[0] - p0[0]);
+        sign = cross >= 0 ? 1.0 : -1.0;
+      }
+    }
+  }
+
+  const segs: Array<[Point2D, Point2D]> = [];
+  const count = closed ? points.length : points.length - 1;
+  for (let i = 0; i < count; i++) {
+    const p0 = points[i];
+    const p1 = points[(i + 1) % points.length];
+    const dx = p1[0] - p0[0];
+    const dy = p1[1] - p0[1];
+    const L = Math.hypot(dx, dy);
+    if (L <= LINEAR_TOL_M) continue;
+    const nx = (-dy / L) * sign * dist;
+    const ny = (dx / L) * sign * dist;
+    segs.push([
+      [p0[0] + nx, p0[1] + ny],
+      [p1[0] + nx, p1[1] + ny],
+    ]);
+  }
+  if (segs.length === 0) return points.map((p) => [p[0], p[1]]);
+
+  const out: Point2D[] = [];
+  if (closed && segs.length >= 2) {
+    for (let i = 0; i < segs.length; i++) {
+      const a = segs[(i - 1 + segs.length) % segs.length];
+      const b = segs[i];
+      const inter = intersectLines(a[0], a[1], b[0], b[1], false, false);
+      if (inter && dist2D(a[1], inter) < 10 * dist) {
+        out.push(inter);
+      } else {
+        out.push(b[0]);
+      }
+    }
+    return out;
+  }
+
+  out.push(segs[0][0]);
+  for (let i = 0; i < segs.length - 1; i++) {
+    const a = segs[i];
+    const b = segs[i + 1];
+    const inter = intersectLines(a[0], a[1], b[0], b[1], false, false);
+    if (inter && dist2D(a[1], inter) < 10 * dist) {
+      out.push(inter);
+    } else {
+      out.push(a[1]);
+      out.push(b[0]);
+    }
+  }
+  out.push(segs[segs.length - 1][1]);
+  return out;
+}
+
+function trimLineToPoint(line: Line2D, corner: Point2D, trimPt: Point2D): Line2D {
+  const out = structuredClone(line);
+  if (dist2D(line.start, corner) <= dist2D(line.end, corner)) {
+    out.start = [...trimPt];
+  } else {
+    out.end = [...trimPt];
+  }
+  return out;
+}
+
+function filletLinesLocal(
+  lineA: Line2D,
+  lineB: Line2D,
+  radiusM: number,
+): [Line2D, Line2D, Arc2D | null] {
+  const corner = intersectLines(lineA.start, lineA.end, lineB.start, lineB.end, false, false);
+  if (!corner) throw new Error("Cannot fillet parallel or collinear lines.");
+  if (radiusM <= LINEAR_TOL_M) {
+    return [trimLineToPoint(lineA, corner, corner), trimLineToPoint(lineB, corner, corner), null];
+  }
+  const farA = dist2D(lineA.end, corner) >= dist2D(lineA.start, corner) ? lineA.end : lineA.start;
+  const farB = dist2D(lineB.end, corner) >= dist2D(lineB.start, corner) ? lineB.end : lineB.start;
+  const la = Math.max(1e-9, dist2D(corner, farA));
+  const lb = Math.max(1e-9, dist2D(corner, farB));
+  const ua: Point2D = [(farA[0] - corner[0]) / la, (farA[1] - corner[1]) / la];
+  const ub: Point2D = [(farB[0] - corner[0]) / lb, (farB[1] - corner[1]) / lb];
+  const cosAng = Math.max(-0.999999, Math.min(0.999999, ua[0] * ub[0] + ua[1] * ub[1]));
+  const halfTheta = 0.5 * Math.acos(cosAng);
+  const tanDist = radiusM / Math.tan(halfTheta);
+  const tA: Point2D = [corner[0] + tanDist * ua[0], corner[1] + tanDist * ua[1]];
+  const tB: Point2D = [corner[0] + tanDist * ub[0], corner[1] + tanDist * ub[1]];
+  const bisX = ua[0] + ub[0];
+  const bisY = ua[1] + ub[1];
+  const bisLen = Math.max(1e-9, Math.hypot(bisX, bisY));
+  const centerDist = radiusM / Math.sin(halfTheta);
+  const center: Point2D = [corner[0] + centerDist * (bisX / bisLen), corner[1] + centerDist * (bisY / bisLen)];
+  const angA = (Math.atan2(tA[1] - center[1], tA[0] - center[0]) * 180) / Math.PI;
+  const angB = (Math.atan2(tB[1] - center[1], tB[0] - center[0]) * 180) / Math.PI;
+  const ccwAB = ((angB - angA) % 360 + 360) % 360;
+  const [startDeg, endDeg] = ccwAB <= 180 ? [angA, angB] : [angB, angA];
+  const filletArc: Arc2D = {
+    entity_id: newEntityId("arc"),
+    kind: "arc",
+    layer: lineA.layer,
+    sheet_id: lineA.sheet_id,
+    center,
+    radius_m: radiusM,
+    start_deg: startDeg,
+    end_deg: endDeg,
+  };
+  return [trimLineToPoint(lineA, corner, tA), trimLineToPoint(lineB, corner, tB), filletArc];
+}
+
+function chamferLinesLocal(
+  lineA: Line2D,
+  lineB: Line2D,
+  distA: number,
+  distB?: number,
+): [Line2D, Line2D, Line2D] {
+  const db = distB ?? distA;
+  const corner = intersectLines(lineA.start, lineA.end, lineB.start, lineB.end, false, false);
+  if (!corner) throw new Error("Cannot chamfer parallel or collinear lines.");
+  const farA = dist2D(lineA.end, corner) >= dist2D(lineA.start, corner) ? lineA.end : lineA.start;
+  const farB = dist2D(lineB.end, corner) >= dist2D(lineB.start, corner) ? lineB.end : lineB.start;
+  const la = Math.max(1e-9, dist2D(corner, farA));
+  const lb = Math.max(1e-9, dist2D(corner, farB));
+  const ua: Point2D = [(farA[0] - corner[0]) / la, (farA[1] - corner[1]) / la];
+  const ub: Point2D = [(farB[0] - corner[0]) / lb, (farB[1] - corner[1]) / lb];
+  const pA: Point2D = [corner[0] + distA * ua[0], corner[1] + distA * ua[1]];
+  const pB: Point2D = [corner[0] + db * ub[0], corner[1] + db * ub[1]];
+  const chamferSeg: Line2D = {
+    entity_id: newEntityId("ln"),
+    kind: "line",
+    layer: lineA.layer,
+    sheet_id: lineA.sheet_id,
+    start: pA,
+    end: pB,
+  };
+  return [trimLineToPoint(lineA, corner, pA), trimLineToPoint(lineB, corner, pB), chamferSeg];
+}
+
+function trimEntityLocal(
+  target: CadEntity,
+  cutters: readonly (CadEntity | Wall2D)[],
+  pickPoint: Point2D,
+): CadEntity[] {
+  const hits: Point2D[] = [];
+  for (const cutter of cutters) {
+    if (cutter.entity_id === target.entity_id) continue;
+    hits.push(...intersectEntities(target, cutter));
+  }
+  if (hits.length === 0) return [structuredClone(target)];
+
+  if (target.kind === "line") {
+    const dx = target.end[0] - target.start[0];
+    const dy = target.end[1] - target.start[1];
+    const l2 = dx * dx + dy * dy;
+    if (l2 <= 1e-15) return [structuredClone(target)];
+
+    const param = (pt: Point2D) =>
+      Math.max(0, Math.min(1, ((pt[0] - target.start[0]) * dx + (pt[1] - target.start[1]) * dy) / l2));
+
+    const rawTs = [0, 1, ...hits.map(param)].sort((a, b) => a - b);
+    const ts: number[] = [];
+    for (const t of rawTs) {
+      if (ts.length === 0 || t - ts[ts.length - 1] > 1e-7) {
+        ts.push(t);
+      }
+    }
+    if (ts.length < 2) return [structuredClone(target)];
+
+    const tPick = param(pickPoint);
+    let chosenIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < ts.length - 1; i++) {
+      const mid = 0.5 * (ts[i] + ts[i + 1]);
+      const d = Math.abs(tPick - mid);
+      if (d < bestDist) {
+        bestDist = d;
+        chosenIdx = i;
+      }
+    }
+
+    const ptAt = (t: number): Point2D => [target.start[0] + t * dx, target.start[1] + t * dy];
+    if (chosenIdx === 0 && ts.length >= 3) {
+      const out = structuredClone(target);
+      out.start = ptAt(ts[1]);
+      return [out];
+    }
+    if (chosenIdx === ts.length - 2 && ts.length >= 3) {
+      const out = structuredClone(target);
+      out.end = ptAt(ts[ts.length - 2]);
+      return [out];
+    }
+    if (ts.length >= 3) {
+      // Split middle trim: retain BOTH left [0..t_a] and right [t_b..1] pieces
+      const tA = ts[chosenIdx];
+      const tB = ts[chosenIdx + 1];
+      const left = structuredClone(target);
+      left.end = ptAt(tA);
+      const right = structuredClone(target);
+      right.entity_id = newEntityId("ln");
+      right.dxf_handle = null;
+      right.start = ptAt(tB);
+      return [left, right];
+    }
+    return [structuredClone(target)];
+  }
+
+  if (target.kind === "arc") {
+    const sRad = (target.start_deg * Math.PI) / 180;
+    const eRad = (target.end_deg * Math.PI) / 180;
+    const twoPi = 2 * Math.PI;
+    let sweep = ((normalizeAngle0To2Pi(eRad) - normalizeAngle0To2Pi(sRad)) % twoPi + twoPi) % twoPi;
+    if (sweep <= ANGLE_TOL_RAD) sweep = twoPi;
+    const arcRel = (pt: Point2D) => {
+      const ang = Math.atan2(pt[1] - target.center[1], pt[0] - target.center[0]);
+      return ((normalizeAngle0To2Pi(ang) - normalizeAngle0To2Pi(sRad)) % twoPi + twoPi) % twoPi;
+    };
+    const rawRels = [0, sweep, ...hits.map(arcRel).filter((r) => r <= sweep + 1e-6)].sort((a, b) => a - b);
+    const rels: number[] = [];
+    for (const r of rawRels) {
+      if (rels.length === 0 || r - rels[rels.length - 1] > 1e-7) rels.push(r);
+    }
+    if (rels.length < 3) return [structuredClone(target)];
+    const rPick = arcRel(pickPoint);
+    let chosenIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < rels.length - 1; i++) {
+      const d = Math.abs(rPick - 0.5 * (rels[i] + rels[i + 1]));
+      if (d < bestDist) {
+        bestDist = d;
+        chosenIdx = i;
+      }
+    }
+    if (chosenIdx === 0) {
+      const out = structuredClone(target);
+      out.start_deg = ((sRad + rels[1]) * 180) / Math.PI;
+      return [out];
+    }
+    if (chosenIdx === rels.length - 2) {
+      const out = structuredClone(target);
+      out.end_deg = ((sRad + rels[rels.length - 2]) * 180) / Math.PI;
+      return [out];
+    }
+    const left = structuredClone(target);
+    left.end_deg = ((sRad + rels[chosenIdx]) * 180) / Math.PI;
+    const right = structuredClone(target);
+    right.entity_id = newEntityId("arc");
+    right.dxf_handle = null;
+    right.start_deg = ((sRad + rels[chosenIdx + 1]) * 180) / Math.PI;
+    return [left, right];
+  }
+
+  return [structuredClone(target)];
+}
+
+function extendEntityLocal(
+  target: CadEntity,
+  boundaries: readonly (CadEntity | Wall2D)[],
+  pickPoint: Point2D,
+): CadEntity {
+  if (target.kind !== "line") return structuredClone(target);
+  const dx = target.end[0] - target.start[0];
+  const dy = target.end[1] - target.start[1];
+  const L = Math.hypot(dx, dy);
+  if (L <= LINEAR_TOL_M) return structuredClone(target);
+
+  const extendEnd = dist2D(pickPoint, target.end) <= dist2D(pickPoint, target.start);
+  const candidates: Array<{ distParam: number; pt: Point2D }> = [];
+
+  for (const bnd of boundaries) {
+    if (bnd.entity_id === target.entity_id) continue;
+    if (bnd.kind === "circle") {
+      for (const hit of intersectLineCircle(target.start, target.end, bnd.center, bnd.radius_m, false)) {
+        const t = ((hit[0] - target.start[0]) * dx + (hit[1] - target.start[1]) * dy) / (L * L);
+        if (extendEnd && t > 1 + 1e-6) candidates.push({ distParam: t - 1, pt: hit });
+        else if (!extendEnd && t < -1e-6) candidates.push({ distParam: -t, pt: hit });
+      }
+    } else {
+      for (const [b0, b1] of getEntitySegmentsForIntersection(bnd)) {
+        const hit = intersectLines(target.start, target.end, b0, b1, false, true);
+        if (hit) {
+          const t = ((hit[0] - target.start[0]) * dx + (hit[1] - target.start[1]) * dy) / (L * L);
+          if (extendEnd && t > 1 + 1e-6) candidates.push({ distParam: t - 1, pt: hit });
+          else if (!extendEnd && t < -1e-6) candidates.push({ distParam: -t, pt: hit });
+        }
+      }
+    }
+  }
+
+  const out = structuredClone(target);
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => a.distParam - b.distParam);
+    if (extendEnd) out.end = candidates[0].pt;
+    else out.start = candidates[0].pt;
+  }
+  return out;
+}
+
+function recomputeAssociativeDimensionsLocally(doc: CadDocumentV1, dirtyIds: Set<string>): void {
+  if (dirtyIds.size === 0) return;
+  const byId = new Map<string, CadEntity | Wall2D>();
+  for (const w of doc.walls ?? []) byId.set(w.entity_id, w);
+  for (const e of doc.entities) byId.set(e.entity_id, e);
+
+  for (const e of doc.entities) {
+    if (e.kind !== "dimension") continue;
+    const assoc = e.associated_entity_ids ?? [];
+    const touched = dirtyIds.has(e.entity_id) || assoc.some((hid) => dirtyIds.has(hid));
+    if (!touched) continue;
+
+    const hosts = assoc.map((hid) => byId.get(hid)).filter((h): h is CadEntity | Wall2D => Boolean(h));
+    if (hosts.length === 1) {
+      const h = hosts[0];
+      if ((h.kind === "line" || h.kind === "wall") && (e.dim_kind === "aligned" || e.dim_kind === "linear")) {
+        e.p1 = [...h.start];
+        e.p2 = [...h.end];
+      } else if (
+        (h.kind === "circle" || h.kind === "arc") &&
+        (e.dim_kind === "radial" || e.dim_kind === "radius" || e.dim_kind === "diameter")
+      ) {
+        e.p1 = [...h.center];
+        e.p2 = [h.center[0] + h.radius_m, h.center[1]];
+      }
+    } else if (hosts.length >= 2) {
+      const ha = hosts[0];
+      const hb = hosts[1];
+      if ((ha.kind === "line" || ha.kind === "wall") && (hb.kind === "line" || hb.kind === "wall")) {
+        if (e.dim_kind === "angular") {
+          e.p1 = [...ha.end];
+          e.p2 = [...ha.start];
+          e.p3 = [...hb.end];
+        } else {
+          e.p1 = [...ha.start];
+          e.p2 = [...hb.start];
+        }
+      }
+    }
+
+    const meas = computeDimensionMeasurement(e);
+    e.measured_value = Number(meas.value.toFixed(6));
+    e.label_text = meas.label;
+  }
+}
+
 export function applyOpsLocally(doc: CadDocumentV1, ops: readonly CadCommandOp[]): CadDocumentV1 {
   const next = structuredClone(doc);
   const walls = (next.walls = next.walls ?? []);
   const openings = (next.openings = next.openings ?? []);
   next.rooms = next.rooms ?? [];
   const constraints = (next.constraints = next.constraints ?? []);
+  const dirtyIds = new Set<string>();
 
   for (const op of ops) {
     switch (op.op) {
@@ -1444,6 +2694,29 @@ export function applyOpsLocally(doc: CadDocumentV1, ops: readonly CadCommandOp[]
           sheet_id: op.sheet_id ?? next.active_sheet_id,
           center: [...op.center],
           radius_m: op.radius_m,
+        });
+        break;
+      case "add_ellipse":
+        next.entities.push({
+          entity_id: op.entity_id ?? newEntityId("ell"),
+          kind: "ellipse",
+          layer: op.layer ?? "0",
+          sheet_id: op.sheet_id ?? next.active_sheet_id,
+          center: [...op.center],
+          major_axis: [...op.major_axis],
+          ratio: op.ratio,
+          start_param: op.start_param ?? 0,
+          end_param: op.end_param ?? 2 * Math.PI,
+        });
+        break;
+      case "add_bspline":
+        next.entities.push({
+          entity_id: op.entity_id ?? newEntityId("spl"),
+          kind: "bspline",
+          layer: op.layer ?? "0",
+          sheet_id: op.sheet_id ?? next.active_sheet_id,
+          control_points: op.control_points.map((p) => [...p]),
+          degree: op.degree ?? 3,
         });
         break;
       case "add_text":
@@ -1536,6 +2809,12 @@ export function applyOpsLocally(doc: CadDocumentV1, ops: readonly CadCommandOp[]
           end: [...op.end],
           section_label: op.section_label,
           view_direction: op.view_direction ?? "left",
+          ...(op.path_points ? { path_points: op.path_points.map((p) => [...p] as Point2D) } : {}),
+          ...(op.is_curved !== undefined ? { is_curved: op.is_curved } : {}),
+          ...(op.pitch_deg !== undefined ? { pitch_deg: op.pitch_deg } : {}),
+          ...(op.azimuth_deg !== undefined ? { azimuth_deg: op.azimuth_deg } : {}),
+          ...(op.flipped !== undefined ? { flipped: op.flipped } : {}),
+          ...(op.cut_depth_m !== undefined ? { cut_depth_m: op.cut_depth_m } : {}),
         });
         break;
       case "add_wall":
@@ -1575,50 +2854,332 @@ export function applyOpsLocally(doc: CadDocumentV1, ops: readonly CadCommandOp[]
         break;
       case "move_entities": {
         const idSet = new Set(op.entity_ids);
+        for (let i = 0; i < walls.length; i++) {
+          if (!idSet.has(walls[i].entity_id)) continue;
+          walls[i] = mapEntityPoints(walls[i], (p) => translatePoint(p, op.dx, op.dy)) as Wall2D;
+          dirtyIds.add(walls[i].entity_id);
+        }
+        for (let i = 0; i < next.entities.length; i++) {
+          if (!idSet.has(next.entities[i].entity_id)) continue;
+          next.entities[i] = mapEntityPoints(next.entities[i], (p) => translatePoint(p, op.dx, op.dy)) as CadEntity;
+          dirtyIds.add(next.entities[i].entity_id);
+        }
+        break;
+      }
+      case "stretch_entities": {
+        const idSet = new Set(op.entity_ids);
+        const mode = op.endpoint_mode ?? (op.window_min && op.window_max ? "inside_window" : "end");
+        const hasWin = Boolean(op.window_min && op.window_max);
+        const wMinX = hasWin ? Math.min(op.window_min![0], op.window_max![0]) : 0;
+        const wMaxX = hasWin ? Math.max(op.window_min![0], op.window_max![0]) : 0;
+        const wMinY = hasWin ? Math.min(op.window_min![1], op.window_max![1]) : 0;
+        const wMaxY = hasWin ? Math.max(op.window_min![1], op.window_max![1]) : 0;
+        const inWin = (pt: Point2D) =>
+          hasWin && pt[0] >= wMinX - 1e-9 && pt[0] <= wMaxX + 1e-9 && pt[1] >= wMinY - 1e-9 && pt[1] <= wMaxY + 1e-9;
+
+        const stretchVertex = (pt: Point2D, isStart: boolean, isEnd: boolean): Point2D => {
+          if (mode === "all") return translatePoint(pt, op.dx, op.dy);
+          if (mode === "start") return isStart ? translatePoint(pt, op.dx, op.dy) : pt;
+          if (mode === "end") return isEnd ? translatePoint(pt, op.dx, op.dy) : pt;
+          return inWin(pt) ? translatePoint(pt, op.dx, op.dy) : pt;
+        };
+
         for (const w of walls) {
           if (!idSet.has(w.entity_id)) continue;
-          w.start = translatePoint(w.start, op.dx, op.dy);
-          w.end = translatePoint(w.end, op.dx, op.dy);
+          w.start = stretchVertex(w.start, true, false);
+          w.end = stretchVertex(w.end, false, true);
+          dirtyIds.add(w.entity_id);
         }
         for (const e of next.entities) {
           if (!idSet.has(e.entity_id)) continue;
           if (e.kind === "line" || e.kind === "section_cut_marker") {
-            e.start = translatePoint(e.start, op.dx, op.dy);
-            e.end = translatePoint(e.end, op.dx, op.dy);
-          } else if (e.kind === "circle" || e.kind === "arc" || e.kind === "ellipse" || e.kind === "detail_callout") {
-            e.center = translatePoint(e.center, op.dx, op.dy);
+            e.start = stretchVertex(e.start, true, false);
+            e.end = stretchVertex(e.end, false, true);
           } else if (e.kind === "polyline") {
-            e.vertices = e.vertices.map((v) => ({ ...v, x: v.x + op.dx, y: v.y + op.dy }));
-          } else if (e.kind === "text" || e.kind === "mtext") {
-            e.position = translatePoint(e.position, op.dx, op.dy);
+            const n = e.vertices.length;
+            e.vertices = e.vertices.map((v, idx) => {
+              const [nx, ny] = stretchVertex([v.x, v.y], idx === 0, idx === n - 1);
+              return { ...v, x: nx, y: ny };
+            });
+          } else if (e.kind === "bspline") {
+            const n = e.control_points.length;
+            e.control_points = e.control_points.map((p, idx) => stretchVertex(p, idx === 0, idx === n - 1));
           } else if (e.kind === "dimension") {
-            e.p1 = translatePoint(e.p1, op.dx, op.dy);
-            e.p2 = translatePoint(e.p2, op.dx, op.dy);
-            if (e.p3) e.p3 = translatePoint(e.p3, op.dx, op.dy);
+            e.p1 = stretchVertex(e.p1, true, false);
+            e.p2 = stretchVertex(e.p2, false, true);
+            if (e.p3 && mode === "all") e.p3 = translatePoint(e.p3, op.dx, op.dy);
+          } else if (e.kind === "leader") {
+            const n = e.points.length;
+            e.points = e.points.map((p, idx) => stretchVertex(p, idx === 0, idx === n - 1));
+          } else if (e.kind === "revision_cloud") {
+            const n = e.vertices.length;
+            e.vertices = e.vertices.map((p, idx) => stretchVertex(p, idx === 0, idx === n - 1));
+          } else if (e.kind === "circle" || e.kind === "arc" || e.kind === "ellipse" || e.kind === "detail_callout") {
+            if (mode === "all" || (mode === "inside_window" && inWin(e.center))) {
+              e.center = translatePoint(e.center, op.dx, op.dy);
+            }
+          } else if (e.kind === "text" || e.kind === "mtext") {
+            if (mode === "all" || (mode === "inside_window" && inWin(e.position))) {
+              e.position = translatePoint(e.position, op.dx, op.dy);
+            }
           }
+          dirtyIds.add(e.entity_id);
+        }
+        break;
+      }
+      case "copy_entities": {
+        const idSet = new Set(op.entity_ids);
+        for (const w of [...walls]) {
+          if (!idSet.has(w.entity_id)) continue;
+          const cloned = mapEntityPoints(w, (p) => translatePoint(p, op.dx, op.dy)) as Wall2D;
+          cloned.entity_id = newEntityId("wall");
+          cloned.dxf_handle = null;
+          walls.push(cloned);
+        }
+        for (const e of [...next.entities]) {
+          if (!idSet.has(e.entity_id)) continue;
+          const cloned = mapEntityPoints(e, (p) => translatePoint(p, op.dx, op.dy)) as CadEntity;
+          cloned.entity_id = newEntityId(e.kind);
+          cloned.dxf_handle = null;
+          next.entities.push(cloned);
         }
         break;
       }
       case "rotate_entities": {
         const idSet = new Set(op.entity_ids);
-        for (const w of walls) {
-          if (!idSet.has(w.entity_id)) continue;
-          w.start = rotatePoint(w.start, op.pivot, op.angle_deg);
-          w.end = rotatePoint(w.end, op.pivot, op.angle_deg);
+        for (let i = 0; i < walls.length; i++) {
+          if (!idSet.has(walls[i].entity_id)) continue;
+          walls[i] = mapEntityPoints(walls[i], (p) => rotatePoint(p, op.pivot, op.angle_deg), "rotate", op.angle_deg) as Wall2D;
+          dirtyIds.add(walls[i].entity_id);
         }
-        for (const e of next.entities) {
-          if (!idSet.has(e.entity_id)) continue;
-          if (e.kind === "line" || e.kind === "section_cut_marker") {
-            e.start = rotatePoint(e.start, op.pivot, op.angle_deg);
-            e.end = rotatePoint(e.end, op.pivot, op.angle_deg);
-          } else if (e.kind === "circle" || e.kind === "arc" || e.kind === "detail_callout") {
-            e.center = rotatePoint(e.center, op.pivot, op.angle_deg);
-          } else if (e.kind === "polyline") {
-            e.vertices = e.vertices.map((v) => {
-              const [nx, ny] = rotatePoint([v.x, v.y], op.pivot, op.angle_deg);
-              return { ...v, x: nx, y: ny };
+        for (let i = 0; i < next.entities.length; i++) {
+          if (!idSet.has(next.entities[i].entity_id)) continue;
+          next.entities[i] = mapEntityPoints(
+            next.entities[i],
+            (p) => rotatePoint(p, op.pivot, op.angle_deg),
+            "rotate",
+            op.angle_deg,
+          ) as CadEntity;
+          dirtyIds.add(next.entities[i].entity_id);
+        }
+        break;
+      }
+      case "scale_entities": {
+        if (op.factor > 0) {
+          const idSet = new Set(op.entity_ids);
+          for (let i = 0; i < walls.length; i++) {
+            if (!idSet.has(walls[i].entity_id)) continue;
+            walls[i] = mapEntityPoints(walls[i], (p) => scalePoint(p, op.pivot, op.factor), "scale", op.factor) as Wall2D;
+            dirtyIds.add(walls[i].entity_id);
+          }
+          for (let i = 0; i < next.entities.length; i++) {
+            if (!idSet.has(next.entities[i].entity_id)) continue;
+            next.entities[i] = mapEntityPoints(
+              next.entities[i],
+              (p) => scalePoint(p, op.pivot, op.factor),
+              "scale",
+              op.factor,
+            ) as CadEntity;
+            dirtyIds.add(next.entities[i].entity_id);
+          }
+        }
+        break;
+      }
+      case "mirror_entities": {
+        const idSet = new Set(op.entity_ids);
+        const keep = op.keep_original ?? true;
+        for (let i = 0; i < walls.length; i++) {
+          if (!idSet.has(walls[i].entity_id)) continue;
+          const mirrored = mapEntityPoints(
+            walls[i],
+            (p) => mirrorPoint(p, op.axis_p1, op.axis_p2),
+            "mirror",
+          ) as Wall2D;
+          if (keep) {
+            mirrored.entity_id = newEntityId("wall");
+            mirrored.dxf_handle = null;
+            walls.push(mirrored);
+          } else {
+            walls[i] = mirrored;
+            dirtyIds.add(walls[i].entity_id);
+          }
+        }
+        const snapshotLen = next.entities.length;
+        for (let i = 0; i < snapshotLen; i++) {
+          if (!idSet.has(next.entities[i].entity_id)) continue;
+          const mirrored = mapEntityPoints(
+            next.entities[i],
+            (p) => mirrorPoint(p, op.axis_p1, op.axis_p2),
+            "mirror",
+          ) as CadEntity;
+          if (keep) {
+            mirrored.entity_id = newEntityId(next.entities[i].kind);
+            mirrored.dxf_handle = null;
+            next.entities.push(mirrored);
+          } else {
+            next.entities[i] = mirrored;
+            dirtyIds.add(next.entities[i].entity_id);
+          }
+        }
+        break;
+      }
+      case "array_entities": {
+        const idSet = new Set(op.entity_ids);
+        const srcWalls = walls.filter((w) => idSet.has(w.entity_id));
+        const srcEnts = next.entities.filter((e) => idSet.has(e.entity_id));
+        if (op.array_kind === "rectangular") {
+          const rows = op.rows ?? 1;
+          const cols = op.cols ?? 1;
+          const rSp = op.row_spacing_m ?? 1;
+          const cSp = op.col_spacing_m ?? 1;
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              if (r === 0 && c === 0) continue;
+              const dx = c * cSp;
+              const dy = r * rSp;
+              for (const w of srcWalls) {
+                const cloned = mapEntityPoints(w, (p) => translatePoint(p, dx, dy)) as Wall2D;
+                cloned.entity_id = newEntityId("wall");
+                cloned.dxf_handle = null;
+                walls.push(cloned);
+              }
+              for (const e of srcEnts) {
+                const cloned = mapEntityPoints(e, (p) => translatePoint(p, dx, dy)) as CadEntity;
+                cloned.entity_id = newEntityId(e.kind);
+                cloned.dxf_handle = null;
+                next.entities.push(cloned);
+              }
+            }
+          }
+        } else {
+          const count = op.count ?? 2;
+          const center = op.center ?? [0, 0];
+          const totalDeg = op.total_angle_deg ?? 360;
+          if (count >= 2) {
+            const step =
+              Math.abs(Math.abs(totalDeg) - 360) <= 1e-6 ? totalDeg / count : totalDeg / (count - 1);
+            for (let i = 1; i < count; i++) {
+              const ang = i * step;
+              for (const w of srcWalls) {
+                const cloned = mapEntityPoints(w, (p) => rotatePoint(p, center, ang), "rotate", ang) as Wall2D;
+                cloned.entity_id = newEntityId("wall");
+                cloned.dxf_handle = null;
+                walls.push(cloned);
+              }
+              for (const e of srcEnts) {
+                const cloned = mapEntityPoints(e, (p) => rotatePoint(p, center, ang), "rotate", ang) as CadEntity;
+                cloned.entity_id = newEntityId(e.kind);
+                cloned.dxf_handle = null;
+                next.entities.push(cloned);
+              }
+            }
+          }
+        }
+        break;
+      }
+      case "offset_entity": {
+        const target = next.entities.find((e) => e.entity_id === op.entity_id);
+        if (target) {
+          if (target.kind === "line") {
+            const pts = offsetPolylineLocal([target.start, target.end], op.distance_m, op.side_point, false);
+            next.entities.push({
+              entity_id: newEntityId("ln"),
+              kind: "line",
+              layer: target.layer,
+              sheet_id: target.sheet_id,
+              start: pts[0],
+              end: pts[1],
+            });
+          } else if (target.kind === "polyline") {
+            const tess = tessellatePolyline(target.vertices, Boolean(target.closed), 0.01);
+            const pts = offsetPolylineLocal(tess, op.distance_m, op.side_point, Boolean(target.closed));
+            next.entities.push({
+              entity_id: newEntityId("pl"),
+              kind: "polyline",
+              layer: target.layer,
+              sheet_id: target.sheet_id,
+              vertices: pts.map((p) => ({ x: p[0], y: p[1], bulge: 0 })),
+              closed: Boolean(target.closed),
+            });
+          } else if (target.kind === "circle") {
+            const dc = dist2D(op.side_point, target.center);
+            const newR = Math.max(1e-4, target.radius_m + (dc < target.radius_m ? -op.distance_m : op.distance_m));
+            next.entities.push({
+              entity_id: newEntityId("cir"),
+              kind: "circle",
+              layer: target.layer,
+              sheet_id: target.sheet_id,
+              center: [...target.center],
+              radius_m: newR,
             });
           }
+        }
+        break;
+      }
+      case "fillet_entities": {
+        const idxA = next.entities.findIndex((e) => e.entity_id === op.entity_id_a);
+        const idxB = next.entities.findIndex((e) => e.entity_id === op.entity_id_b);
+        if (idxA >= 0 && idxB >= 0) {
+          const entA = next.entities[idxA];
+          const entB = next.entities[idxB];
+          if (entA.kind === "line" && entB.kind === "line") {
+            const [laNew, lbNew, arcNew] = filletLinesLocal(entA, entB, op.radius_m);
+            next.entities[idxA] = laNew;
+            next.entities[idxB] = lbNew;
+            dirtyIds.add(laNew.entity_id);
+            dirtyIds.add(lbNew.entity_id);
+            if (arcNew) next.entities.push(arcNew);
+          }
+        }
+        break;
+      }
+      case "chamfer_entities": {
+        const idxA = next.entities.findIndex((e) => e.entity_id === op.entity_id_a);
+        const idxB = next.entities.findIndex((e) => e.entity_id === op.entity_id_b);
+        if (idxA >= 0 && idxB >= 0) {
+          const entA = next.entities[idxA];
+          const entB = next.entities[idxB];
+          if (entA.kind === "line" && entB.kind === "line") {
+            const [laNew, lbNew, chNew] = chamferLinesLocal(entA, entB, op.distance_a, op.distance_b);
+            next.entities[idxA] = laNew;
+            next.entities[idxB] = lbNew;
+            dirtyIds.add(laNew.entity_id);
+            dirtyIds.add(lbNew.entity_id);
+            next.entities.push(chNew);
+          }
+        }
+        break;
+      }
+      case "trim_entity": {
+        const tIdx = next.entities.findIndex((e) => e.entity_id === op.target_id);
+        if (tIdx >= 0) {
+          const target = next.entities[tIdx];
+          const cutterSet = new Set(op.cutting_ids);
+          const cutters: Array<CadEntity | Wall2D> = [
+            ...next.entities.filter((e) => cutterSet.has(e.entity_id)),
+            ...walls.filter((w) => cutterSet.has(w.entity_id)),
+          ];
+          const pieces = trimEntityLocal(target, cutters, op.pick_point);
+          if (pieces.length === 1) {
+            next.entities[tIdx] = pieces[0];
+          } else if (pieces.length > 1) {
+            next.entities.splice(tIdx, 1, ...pieces);
+          }
+          dirtyIds.add(target.entity_id);
+        }
+        break;
+      }
+      case "extend_entity": {
+        const tIdx = next.entities.findIndex((e) => e.entity_id === op.target_id);
+        if (tIdx >= 0) {
+          const target = next.entities[tIdx];
+          const bndSet = new Set(op.boundary_ids);
+          const boundaries: Array<CadEntity | Wall2D> = [
+            ...next.entities.filter((e) => bndSet.has(e.entity_id)),
+            ...walls.filter((w) => bndSet.has(w.entity_id)),
+          ];
+          next.entities[tIdx] = extendEntityLocal(target, boundaries, op.pick_point);
+          dirtyIds.add(target.entity_id);
         }
         break;
       }
@@ -1627,6 +3188,7 @@ export function applyOpsLocally(doc: CadDocumentV1, ops: readonly CadCommandOp[]
         next.entities = next.entities.filter((e) => !idSet.has(e.entity_id));
         next.walls = walls.filter((w) => !idSet.has(w.entity_id));
         next.openings = openings.filter((o) => !idSet.has(o.entity_id) && !idSet.has(o.host_wall_id));
+        for (const eid of idSet) dirtyIds.add(eid);
         break;
       }
       case "add_constraint":
@@ -1668,6 +3230,8 @@ export function applyOpsLocally(doc: CadDocumentV1, ops: readonly CadCommandOp[]
         break;
     }
   }
+
+  recomputeAssociativeDimensionsLocally(next, dirtyIds);
   return next;
 }
 
@@ -1688,6 +3252,7 @@ export function setGhostProposalPreview(
   proposalId: string,
   label: string,
   ops: readonly CadCommandOp[],
+  diffMeta?: { addedIds?: string[]; modifiedIds?: string[]; removedIds?: string[] },
 ): OptimisticCadState {
   return {
     ...state,
@@ -1697,13 +3262,93 @@ export function setGhostProposalPreview(
       ops: [...ops],
       previewDoc: applyOpsLocally(state.previewDoc, ops),
       createdAt: new Date().toISOString(),
+      ...(diffMeta?.addedIds ? { addedIds: diffMeta.addedIds } : {}),
+      ...(diffMeta?.modifiedIds ? { modifiedIds: diffMeta.modifiedIds } : {}),
+      ...(diffMeta?.removedIds ? { removedIds: diffMeta.removedIds } : {}),
     },
   };
 }
 
+function pointToSegmentDistance(p: Point2D, a: Point2D, b: Point2D): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const l2 = dx * dx + dy * dy;
+  if (l2 <= 1e-16) return dist2D(p, a);
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+function wallSolidSegmentsAndDoors(
+  walls: readonly Wall2D[],
+  openings: readonly Opening2D[],
+): {
+  solidSegs: Array<{ a: Point2D; b: Point2D; halfThick: number }>;
+  doorCenters: Map<string, Point2D>;
+} {
+  const solidSegs: Array<{ a: Point2D; b: Point2D; halfThick: number }> = [];
+  const doorCenters = new Map<string, Point2D>();
+  const openingsByWall = new Map<string, Opening2D[]>();
+
+  for (const op of openings) {
+    const arr = openingsByWall.get(op.host_wall_id) ?? [];
+    arr.push(op);
+    openingsByWall.set(op.host_wall_id, arr);
+  }
+
+  for (const w of walls) {
+    const dx = w.end[0] - w.start[0];
+    const dy = w.end[1] - w.start[1];
+    const len = Math.hypot(dx, dy);
+    if (len <= 1e-6) continue;
+    const ux = dx / len;
+    const uy = dy / len;
+    const halfThick = Math.max(0.05, w.thickness_m * 0.5);
+    const wOps = openingsByWall.get(w.entity_id) ?? [];
+    const gaps: Array<[number, number]> = [];
+
+    for (const op of wOps) {
+      const centerDist = op.offset_reference === "start" ? op.offset_m : 0.5 * len + op.offset_m;
+      const clampedCenter = Math.max(0, Math.min(len, centerDist));
+      if (op.opening_kind === "door" || op.opening_kind === "opening") {
+        doorCenters.set(op.entity_id, [w.start[0] + clampedCenter * ux, w.start[1] + clampedCenter * uy]);
+        const s0 = Math.max(0, clampedCenter - op.width_m * 0.5);
+        const s1 = Math.min(len, clampedCenter + op.width_m * 0.5);
+        if (s1 > s0 + 1e-4) gaps.push([s0, s1]);
+      }
+    }
+
+    if (gaps.length === 0) {
+      solidSegs.push({ a: w.start, b: w.end, halfThick });
+      continue;
+    }
+
+    gaps.sort((a, b) => a[0] - b[0]);
+    let cur = 0;
+    for (const [g0, g1] of gaps) {
+      if (g0 > cur + 1e-4) {
+        solidSegs.push({
+          a: [w.start[0] + cur * ux, w.start[1] + cur * uy],
+          b: [w.start[0] + g0 * ux, w.start[1] + g0 * uy],
+          halfThick,
+        });
+      }
+      cur = Math.max(cur, g1);
+    }
+    if (len > cur + 1e-4) {
+      solidSegs.push({
+        a: [w.start[0] + cur * ux, w.start[1] + cur * uy],
+        b: w.end,
+        halfThick,
+      });
+    }
+  }
+
+  return { solidSegs, doorCenters };
+}
+
 export function compute2DCodeSummary(doc: CadDocumentV1): {
   adaCircles: Array<{ center: Point2D; radius_m: number; ok: boolean; label: string }>;
-  egressPaths: Array<{ points: Point2D[]; length_m: number; ok: boolean }>;
+  egressPaths: Array<{ points: Point2D[]; length_m: number; ok: boolean; status?: "pass" | "fail" | "pending" }>;
   wallCount: number;
   openingCount: number;
   roomCount: number;
@@ -1743,20 +3388,267 @@ export function compute2DCodeSummary(doc: CadDocumentV1): {
   const doors = openings.filter((o) => o.opening_kind === "door");
   const minDoorWidthM = doors.length > 0 ? Math.min(...doors.map((d) => d.width_m)) : null;
 
-  const egressPaths: Array<{ points: Point2D[]; length_m: number; ok: boolean }> = [];
-  if (adaCircles.length > 0 && doors.length > 0) {
-    const exitDoor = doors.find((d) => d.is_exit) ?? doors[0];
-    const hostWall = walls.find((w) => w.entity_id === exitDoor.host_wall_id);
-    if (hostWall) {
-      const mx = 0.5 * (hostWall.start[0] + hostWall.end[0]);
-      const my = 0.5 * (hostWall.start[1] + hostWall.end[1]);
-      const startPt = adaCircles[0].center;
-      const len = dist2D(startPt, [mx, my]);
+  const egressPaths: Array<{
+    points: Point2D[];
+    length_m: number;
+    ok: boolean;
+    status?: "pass" | "fail" | "pending";
+  }> = [];
+
+  if (adaCircles.length > 0) {
+    if (doors.length === 0) {
       egressPaths.push({
-        points: [startPt, [mx, my]],
-        length_m: len,
-        ok: len <= 30.0,
+        points: [adaCircles[0].center],
+        length_m: 0,
+        ok: false,
+        status: "pending",
       });
+    } else {
+      const explicitExits = doors.filter((d) => d.is_exit);
+      const targetExits = explicitExits.length > 0 ? explicitExits : doors;
+      const { solidSegs, doorCenters } = wallSolidSegmentsAndDoors(walls, openings);
+
+      const validExits = targetExits
+        .map((d) => ({ door: d, pt: doorCenters.get(d.entity_id) }))
+        .filter((item): item is { door: Opening2D; pt: Point2D } => Boolean(item.pt));
+
+      if (validExits.length === 0) {
+        egressPaths.push({
+          points: [adaCircles[0].center],
+          length_m: 0,
+          ok: false,
+          status: "pending",
+        });
+      } else {
+        // Compute grid bounds covering walls, rooms, and doors
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        const expand = (p: Point2D) => {
+          if (p[0] < minX) minX = p[0];
+          if (p[1] < minY) minY = p[1];
+          if (p[0] > maxX) maxX = p[0];
+          if (p[1] > maxY) maxY = p[1];
+        };
+        for (const w of walls) {
+          expand(w.start);
+          expand(w.end);
+        }
+        for (const a of adaCircles) expand(a.center);
+        for (const ex of validExits) expand(ex.pt);
+        minX -= 1.0;
+        minY -= 1.0;
+        maxX += 1.0;
+        maxY += 1.0;
+
+        const span = Math.max(1.0, maxX - minX, maxY - minY);
+        const step = Math.max(0.25, span / 64);
+        const nx = Math.max(4, Math.min(80, Math.ceil((maxX - minX) / step) + 1));
+        const ny = Math.max(4, Math.min(80, Math.ceil((maxY - minY) / step) + 1));
+        const stepX = (maxX - minX) / Math.max(1, nx - 1);
+        const stepY = (maxY - minY) / Math.max(1, ny - 1);
+
+        const toCell = (p: Point2D): [number, number] => [
+          Math.max(0, Math.min(nx - 1, Math.round((p[0] - minX) / stepX))),
+          Math.max(0, Math.min(ny - 1, Math.round((p[1] - minY) / stepY))),
+        ];
+        const cellXY = (ix: number, iy: number): Point2D => [minX + ix * stepX, minY + iy * stepY];
+
+        const total = nx * ny;
+        const blocked = new Uint8Array(total);
+        for (let ix = 0; ix < nx; ix++) {
+          const cx = minX + ix * stepX;
+          for (let iy = 0; iy < ny; iy++) {
+            const cy = minY + iy * stepY;
+            for (let s = 0; s < solidSegs.length; s++) {
+              const seg = solidSegs[s];
+              if (pointToSegmentDistance([cx, cy], seg.a, seg.b) <= Math.max(seg.halfThick * 0.85, step * 0.35)) {
+                blocked[ix * ny + iy] = 1;
+                break;
+              }
+            }
+          }
+        }
+
+        // Keep doorways/openings passable
+        for (const dPt of doorCenters.values()) {
+          const [dx, dy] = toCell(dPt);
+          for (let ox = -1; ox <= 1; ox++) {
+            for (let oy = -1; oy <= 1; oy++) {
+              const cx = dx + ox;
+              const cy = dy + oy;
+              if (cx >= 0 && cx < nx && cy >= 0 && cy < ny) {
+                blocked[cx * ny + cy] = 0;
+              }
+            }
+          }
+        }
+
+        const distGrid = new Float64Array(total).fill(Infinity);
+        const parent = new Int32Array(total).fill(-1);
+        const exitIdxAt = new Int32Array(total).fill(-1);
+        const heap: Array<{ d: number; idx: number }> = [];
+        const heapPush = (d: number, idx: number) => {
+          heap.push({ d, idx });
+          let i = heap.length - 1;
+          while (i > 0) {
+            const p = (i - 1) >> 1;
+            if (heap[p].d <= heap[i].d) break;
+            const tmp = heap[p];
+            heap[p] = heap[i];
+            heap[i] = tmp;
+            i = p;
+          }
+        };
+        const heapPop = (): { d: number; idx: number } | undefined => {
+          if (heap.length === 0) return undefined;
+          const top = heap[0];
+          const last = heap.pop()!;
+          if (heap.length > 0) {
+            heap[0] = last;
+            let i = 0;
+            while (true) {
+              const l = 2 * i + 1;
+              const r = l + 1;
+              let s = i;
+              if (l < heap.length && heap[l].d < heap[s].d) s = l;
+              if (r < heap.length && heap[r].d < heap[s].d) s = r;
+              if (s === i) break;
+              const tmp = heap[i];
+              heap[i] = heap[s];
+              heap[s] = tmp;
+              i = s;
+            }
+          }
+          return top;
+        };
+
+        for (let ei = 0; ei < validExits.length; ei++) {
+          const [sx, sy] = toCell(validExits[ei].pt);
+          const sIdx = sx * ny + sy;
+          blocked[sIdx] = 0;
+          distGrid[sIdx] = 0;
+          exitIdxAt[sIdx] = ei;
+          heapPush(0, sIdx);
+        }
+
+        const dirs: Array<[number, number, number]> = [
+          [-1, 0, stepX],
+          [1, 0, stepX],
+          [0, -1, stepY],
+          [0, 1, stepY],
+          [-1, -1, Math.hypot(stepX, stepY)],
+          [1, -1, Math.hypot(stepX, stepY)],
+          [-1, 1, Math.hypot(stepX, stepY)],
+          [1, 1, Math.hypot(stepX, stepY)],
+        ];
+
+        while (heap.length > 0) {
+          const cur = heapPop()!;
+          if (cur.d > distGrid[cur.idx] + 1e-9) continue;
+          const ix = Math.floor(cur.idx / ny);
+          const iy = cur.idx % ny;
+          for (const [dx, dy, cost] of dirs) {
+            const nxI = ix + dx;
+            const nyI = iy + dy;
+            if (nxI < 0 || nxI >= nx || nyI < 0 || nyI >= ny) continue;
+            const nIdx = nxI * ny + nyI;
+            if (blocked[nIdx]) continue;
+            if (dx !== 0 && dy !== 0 && (blocked[(ix + dx) * ny + iy] || blocked[ix * ny + (iy + dy)])) {
+              continue;
+            }
+            const nd = cur.d + cost;
+            if (nd < distGrid[nIdx] - 1e-9) {
+              distGrid[nIdx] = nd;
+              parent[nIdx] = cur.idx;
+              exitIdxAt[nIdx] = exitIdxAt[cur.idx];
+              heapPush(nd, nIdx);
+            }
+          }
+        }
+
+        const losClear = (a: Point2D, b: Point2D): boolean => {
+          for (let s = 0; s < solidSegs.length; s++) {
+            const seg = solidSegs[s];
+            if (intersectLines(a, b, seg.a, seg.b, true, true, 1e-5)) {
+              return false;
+            }
+          }
+          return true;
+        };
+
+        const startPt = adaCircles[0].center;
+        let [rx, ry] = toCell(startPt);
+        if (blocked[rx * ny + ry] || !Number.isFinite(distGrid[rx * ny + ry])) {
+          let bestCell: [number, number] | null = null;
+          let bestD = Infinity;
+          for (let ix = Math.max(0, rx - 3); ix <= Math.min(nx - 1, rx + 3); ix++) {
+            for (let iy = Math.max(0, ry - 3); iy <= Math.min(ny - 1, ry + 3); iy++) {
+              const idx = ix * ny + iy;
+              if (!blocked[idx] && Number.isFinite(distGrid[idx])) {
+                const cd = Math.hypot((ix - rx) * stepX, (iy - ry) * stepY);
+                if (cd < bestD) {
+                  bestD = cd;
+                  bestCell = [ix, iy];
+                }
+              }
+            }
+          }
+          if (bestCell) [rx, ry] = bestCell;
+        }
+
+        const startIdx = rx * ny + ry;
+        if (!Number.isFinite(distGrid[startIdx])) {
+          // Unreachable (walled off without doorway)
+          const closestEx = validExits.reduce((best, cur) =>
+            dist2D(startPt, cur.pt) < dist2D(startPt, best.pt) ? cur : best,
+          );
+          egressPaths.push({
+            points: [startPt, closestEx.pt],
+            length_m: Infinity,
+            ok: false,
+            status: "fail",
+          });
+        } else {
+          const rawPts: Point2D[] = [startPt];
+          let curIdx = startIdx;
+          let guard = 0;
+          while (curIdx >= 0 && guard++ < total) {
+            const ix = Math.floor(curIdx / ny);
+            const iy = curIdx % ny;
+            rawPts.push(cellXY(ix, iy));
+            curIdx = parent[curIdx];
+          }
+          const matchedExit = validExits[Math.max(0, exitIdxAt[startIdx])];
+          rawPts.push(matchedExit.pt);
+
+          // Line-of-sight smoothing
+          const smoothed: Point2D[] = [rawPts[0]];
+          let pIdx = 0;
+          while (pIdx < rawPts.length - 1) {
+            let far = rawPts.length - 1;
+            while (far > pIdx + 1 && !losClear(rawPts[pIdx], rawPts[far])) {
+              far--;
+            }
+            smoothed.push(rawPts[far]);
+            pIdx = far;
+          }
+
+          let len = 0;
+          for (let i = 0; i < smoothed.length - 1; i++) {
+            len += dist2D(smoothed[i], smoothed[i + 1]);
+          }
+          const doorWidthOk = matchedExit.door.width_m >= 0.75;
+          const ok = len <= 30.0 && doorWidthOk;
+          egressPaths.push({
+            points: smoothed,
+            length_m: len,
+            ok,
+            status: ok ? "pass" : "fail",
+          });
+        }
+      }
     }
   }
 

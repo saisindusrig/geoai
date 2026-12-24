@@ -76,17 +76,18 @@ _NON_REPAIRABLE_CODES = {
     "UNVERIFIED_SOIL_BEARING",
     "MISSING_EXTERNAL_SIGNOFF",
     "CDE_EXTERNAL_SIGNOFF_REQUIRED",
+    "CDE_OPEN_COMMENTS_BLOCKING",
     "UNFIXABLE_GEOTECH_DEFECT",
     "EMPTY_COMPONENTS",
 }
 
 
 def _is_code_repairable(code: str, explicit: bool | None = None) -> bool:
-    if explicit is not None:
-        return bool(explicit)
     up = str(code or "").upper()
     if up in _NON_REPAIRABLE_CODES or "UNFIXABLE" in up:
         return False
+    if explicit is not None:
+        return bool(explicit)
     return up.startswith(_REPAIRABLE_CODE_PREFIXES)
 
 
@@ -305,14 +306,21 @@ def findings_from_tool_result(tool_name: str, result: dict[str, Any]) -> list[Va
                     else "CDE_OPEN_COMMENTS_BLOCKING" if "comment" in r_str.lower()
                     else "CDE_TRANSITION_BLOCKED"
                 )
-                repairable = code in ("CDE_DEPRECATED_SUITABILITY", "CDE_OPEN_COMMENTS_BLOCKING") and "unfixable" not in r_str.lower()
+                repairable = code == "CDE_DEPRECATED_SUITABILITY" and "unfixable" not in r_str.lower()
+                hint = (
+                    "Normalize suitability code (S0-S5/A1-An/CR)."
+                    if code == "CDE_DEPRECATED_SUITABILITY"
+                    else "Human reviewer must resolve open CDE comments or record a formal human exception; autonomous agents cannot waive open review comments."
+                    if code == "CDE_OPEN_COMMENTS_BLOCKING"
+                    else "Human or lead engineer review required to clear CDE transition blocker."
+                )
                 add(ValidationFinding(
                     code=code,
                     gate="ISO 19650 CDE",
                     severity="critical" if idx == 0 else "major",
                     message=r_str[:1000],
                     repairable=repairable,
-                    repair_hint="Normalize suitability code (S0-S5/A1-An/CR) or attach formal CDE comment exception record.",
+                    repair_hint=hint,
                 ))
 
     # 6. Structural Capacity Checks

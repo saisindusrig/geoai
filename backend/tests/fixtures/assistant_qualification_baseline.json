@@ -1,0 +1,194 @@
+{
+  "schema_version": "1.0.0",
+  "captured_at_utc": "2026-12-23T18:01:00Z",
+  "git_branch": "main",
+  "git_commit": "bb0b4ace4121d475360053a3fac0bb8acfa2a478",
+  "alembic_head": "018",
+  "stage1_contracts_check": {
+    "command": "backend/scripts/export_stage1_contracts.py --check",
+    "exit_code": 0,
+    "output": "Stage 1 contracts verified",
+    "warnings": [
+      "PydanticJsonSchemaWarning: Cannot update undefined schema for $ref=#/$defs/app__domain__stage1__KnownFact_str_-Input__1 [skipped-discriminator]",
+      "PydanticJsonSchemaWarning: Cannot update undefined schema for $ref=#/$defs/app__domain__stage1__KnownFact_Quantity_-Input__1 [skipped-discriminator]"
+    ]
+  },
+  "backend_wave1_existing_tests": {
+    "file_count": 18,
+    "total_collected": 273,
+    "default_dotenv_with_sqlite_memory": {
+      "passed": 244,
+      "failed": 29,
+      "duration_seconds": 357.84,
+      "notes": "28 of 29 failures returned 401/503 because local .env sets FIREBASE_AUTH_ENABLED/AUTH_REQUIRE_JWT and S3_ENDPOINT=localhost:9000; 1 pre-existing functional failure in test_admin_roles_audit.py::test_normal_user_cannot_create_rate."
+    },
+    "isolated_test_env_rerun_of_6_failing_files": {
+      "env": {
+        "DATABASE_URL": "sqlite:///:memory:",
+        "FIREBASE_AUTH_ENABLED": "false",
+        "AUTH_REQUIRE_JWT": "false",
+        "S3_ENDPOINT": ""
+      },
+      "passed": 47,
+      "failed": 1,
+      "duration_seconds": 158.83,
+      "combined_isolated_estimate": {
+        "passed": 272,
+        "failed": 1
+      },
+      "pre_existing_failures": [
+        {
+          "nodeid": "backend/tests/test_admin_roles_audit.py::test_normal_user_cannot_create_rate",
+          "expected": "HTTP 403",
+          "actual": "HTTP 201",
+          "reason": "POST /api/admin/rates currently permits non-admin users to create custom rate items (consistent with test_user_rates.py)."
+        }
+      ]
+    }
+  },
+  "frontend_wave1_existing_tests": {
+    "command": "npx vitest run lib/engineering-format.test.ts lib/dossier-export.test.ts hooks/useEditableModelEditor.workflow.test.tsx components/viewport/StudioContractRegressions.test.tsx",
+    "file_count": 4,
+    "files_passed": 4,
+    "tests_passed": 60,
+    "tests_failed": 0,
+    "duration_seconds": 7.24
+  },
+  "registry_snapshot": {
+    "total_contracts": 775,
+    "catalog_count": 9,
+    "capability_matrix_count": 161,
+    "discrete_17_present": true,
+    "gated_23_present": true,
+    "gated_23_unbound_count": 23,
+    "summary": {
+      "master_structures_count": 476,
+      "master_categories_count": 17,
+      "component_groups_count": 87,
+      "component_collections_count": 12,
+      "component_sub_items_count": 688,
+      "asset_catalog_count": 197,
+      "asset_catalog_supports_generation_count": 14,
+      "archetypes_count": 15,
+      "total_registry_entries": 775,
+      "status_counts": {
+        "implemented_generator": 753,
+        "duplicated_alias": 20,
+        "simplified_representation": 2
+      }
+    }
+  },
+  "phase0_baseline_scenarios": {
+    "new_or_revised_project": {
+      "warehouse_route": {
+        "registry_id": "STRUC-05-005",
+        "capability_id": "steel_peb_shed",
+        "structure_form": "steel_peb_shed"
+      },
+      "timber_glulam_office_route": {
+        "registry_id": "STRUC-02-001",
+        "capability_id": "compiler.building_rcc_frame",
+        "structure_form": "building_rcc_frame",
+        "baseline_gap": "timber_glulam structural_system promotes to compiler.building_rcc_frame in unified_router.py:315-329"
+      },
+      "struc_05_016_direct": {
+        "status": "generated",
+        "component_count": 93,
+        "baseline_gap": "Gated ID STRUC-05-016 (Textile mill) generates directly without positive capability admission gate"
+      },
+      "cost_missing_rate_behavior": {
+        "line_rate": 0.0,
+        "line_amount": 0.0,
+        "rate_source": "unpriced",
+        "total_medium": 0.0,
+        "baseline_gap": "cost.py emits numeric 0.0 instead of null/None rate and amount for unpriced items"
+      }
+    },
+    "incomplete_survey": {
+      "vague_structure_route": {
+        "routed": false,
+        "error_type": "AmbiguousStructureIntentError"
+      },
+      "feet_dimension_route": {
+        "routed": true,
+        "registry_id": "STRUC-05-005",
+        "capability_id": "steel_peb_shed"
+      },
+      "unsupported_nuclear_route": {
+        "routed": false,
+        "error_type": "AmbiguousStructureIntentError"
+      },
+      "steel_verifier_empty_inputs": {
+        "passed": true,
+        "deltas_count": 0,
+        "residual_kn": 0.0,
+        "blockers": [],
+        "baseline_gap": "SteelIndependentVerifier.verify({}, {}, {}) vacuously returns passed=True with 0 deltas and 0.0 residual"
+      }
+    },
+    "invalid_file": {
+      "spoof_png": {
+        "accepted": false,
+        "code": "MAGIC_BYTE_MISMATCH",
+        "status_code": 422
+      },
+      "corrupt_dxf": {
+        "accepted": true,
+        "quarantined": true,
+        "requires_clarification": true
+      },
+      "spoof_glb_json": {
+        "accepted": false,
+        "code": "MAGIC_BYTE_MISMATCH",
+        "status_code": 422
+      }
+    },
+    "mismatched_scale": {
+      "unitless_6000": {
+        "quarantined": true,
+        "requires_clarification": true,
+        "insunits_code": 0,
+        "unit_to_m": null
+      },
+      "mm_lf_6000": {
+        "quarantined": false,
+        "requires_clarification": false,
+        "insunits_code": 4,
+        "unit_to_m": 0.001,
+        "span_x_m": 6.0
+      },
+      "mm_crlf_6000": {
+        "quarantined": true,
+        "requires_clarification": true,
+        "entity_counts": {},
+        "baseline_gap": "CRLF DXF with $INSUNITS=4 is misparsed as empty modelspace in cad_2d_ingestor.py"
+      }
+    },
+    "stale_draft": {
+      "assistant_draft_service_exists": false,
+      "capability_admission_exists": false,
+      "artifact_outbox_exists": false,
+      "cad2d_etag_enforced": true,
+      "baseline_gap": "No isolated AssistantDraftService, pre-project conversation migration, or durable artifact outbox exists yet"
+    },
+    "non_converging_solver": {
+      "overloaded_blueprint": {
+        "passed": false,
+        "status": "VERIFICATION_FAILED",
+        "singular": false,
+        "iterations_run": 2,
+        "max_member_dcr": 119.2443,
+        "overturning_fs": 0.0
+      },
+      "singular_blueprint": {
+        "passed": false,
+        "status": "TOPOLOGY_FAILED",
+        "floating_nodes": ["n1", "n2"],
+        "floating_members": ["m1"]
+      },
+      "timber_verifier_type": "RccStructuralIndependentVerifier",
+      "default_rel_tolerance": 0.005,
+      "baseline_gap": "get_verifier('structural', discipline='timber') falls back to RccStructuralIndependentVerifier; command_service/deliverables_package/studio_intelligence_adapters hardcode solver_converged=True"
+    }
+  }
+}

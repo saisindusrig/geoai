@@ -5,7 +5,7 @@ import CostPage from './page';
 const m=vi.hoisted(()=>({project:31,scenario:1,get:vi.fn(),select:vi.fn()}));
 vi.mock('next/navigation',()=>({useParams:()=>({id:String(m.project)})}));
 vi.mock('@/hooks/useProjectData',()=>({useProjectData:()=>({project:{id:m.project},scenario:m.scenario?{id:m.scenario}:null,scenarios:[],scenarioSummaries:[],selectScenario:m.select,estimate:{id:99,design_scenario_id:1,line_items:[{item_name:'Old estimate'}]},calc:null,summaryStats:{},loading:false,load:vi.fn()})}));
-vi.mock('@/lib/api',()=>({api:{getOptional:m.get}}));
+vi.mock('@/lib/api',()=>({api:{getOptional:m.get},authRequired:()=>true,getAuthToken:()=>null}));
 vi.mock('@/components/project-results/ProjectResultShell',()=>({default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
 vi.mock('@/components/ui/download-button',()=>({DownloadButton:({path,children}:{path:string;children:React.ReactNode})=><button data-path={path}>{children}</button>}));
 const estimate=(scenario:number,name:string)=>({id:scenario,design_scenario_id:scenario,line_items:[{item_name:name,category:'structure',quantity:1,rate:25,unit:'m3'}]});
@@ -27,4 +27,33 @@ it('rejects an estimate returned for the wrong scenario',async()=>{m.scenario=2;
 it('does not request project-latest costs when no scenario is selected',async()=>{m.scenario=0;render(<CostPage/>);await screen.findByText('No cost data yet');expect(m.get).not.toHaveBeenCalled()});
 it('ignores a late estimate response from the prior project',async()=>{
  const old=deferred<unknown>();m.get.mockReturnValueOnce(old.promise);const view=render(<CostPage/>);await waitFor(()=>expect(m.get).toHaveBeenCalledTimes(1));m.project=32;m.get.mockResolvedValueOnce(estimate(1,'Current project'));view.rerender(<CostPage/>);await screen.findByText('Current project');await act(async()=>{old.resolve(estimate(1,'Prior project'))});expect(screen.queryByText('Prior project')).toBeNull();
+});
+
+it('renders null-rate BOQ rows as Unknown (rate missing) with Partial planning total', async () => {
+ m.get.mockResolvedValueOnce({
+  id: 1,
+  design_scenario_id: 1,
+  line_items: [
+   { item_code: 'C1', item_name: 'Concrete M25', category: 'structure', quantity: 2, rate: 500, amount: 1000, unit: 'm3', pricing_status: 'priced' },
+   { item_code: 'U1', item_name: 'Unknown fixture', category: 'finishing', quantity: 3, rate: null, amount: null, unit: 'nos', pricing_status: 'unknown' },
+  ],
+  cost_summary: {
+   direct_cost: 1000,
+   contingency_percent: 10,
+   contingency: 100,
+   design_survey_approval: 60,
+   total_low: 986,
+   total_medium: 1160,
+   total_high: 1508,
+   currency: 'INR',
+   unpriced_item_count: 1,
+   unpriced_item_codes: ['U1'],
+   total_status: 'PARTIAL_EXCLUSIONS',
+  },
+ });
+ render(<CostPage />);
+ await screen.findByText('Unknown fixture');
+ expect(screen.getByText('Partial planning total')).toBeVisible();
+ expect(screen.getAllByText('Unknown (rate missing)').length).toBe(2);
+ expect(screen.getByText(/Partial subtotal/)).toBeVisible();
 });

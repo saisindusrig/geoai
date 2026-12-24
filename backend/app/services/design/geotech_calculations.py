@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.engineering_constants import (
     GAMMA_WATER_KN_M3,
@@ -27,6 +27,7 @@ from app.services.design.terrain_geotech import SoilStratum
 
 
 class GeotechProfileInput(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     strata: list[SoilStratum] = Field(default_factory=list)
     groundwater_depth_m: float | None = Field(default=None, ge=0.0, le=200.0)
     borehole_verified: bool = False
@@ -37,6 +38,7 @@ class GeotechProfileInput(BaseModel):
 
 
 class ShallowBearingRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     profile: GeotechProfileInput = Field(default_factory=GeotechProfileInput)
     width_m: float = Field(default=2.0, gt=0.1, le=40.0)
     length_m: float = Field(default=2.0, gt=0.1, le=60.0)
@@ -49,6 +51,7 @@ class ShallowBearingRequest(BaseModel):
 
 
 class PileCapacityRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     profile: GeotechProfileInput = Field(default_factory=GeotechProfileInput)
     diameter_m: float = Field(default=0.6, gt=0.1, le=5.0)
     length_m: float = Field(default=15.0, gt=1.0, le=80.0)
@@ -57,6 +60,7 @@ class PileCapacityRequest(BaseModel):
 
 
 class RetainingStabilityRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     profile: GeotechProfileInput = Field(default_factory=GeotechProfileInput)
     wall_height_m: float = Field(default=4.5, gt=0.5, le=25.0)
     base_width_m: float = Field(default=2.8, gt=0.4, le=15.0)

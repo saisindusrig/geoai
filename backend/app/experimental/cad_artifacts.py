@@ -73,9 +73,9 @@ class PrivateStore:
 
 
 def owned_source(db, *, user_id, project_id, revision_id, design_id, design_version, source_model_revision_id):
-    from app.api.routes.projects import get_owned_project
+    from app.core.project_access import require_project_access
     from app.db.models import ModelRevision
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     revision = db.query(ModelRevision).filter_by(id=revision_id, project_id=project_id).first()
     if revision is None:
         raise HTTPException(404, "Revision not found")
@@ -86,13 +86,13 @@ def owned_source(db, *, user_id, project_id, revision_id, design_id, design_vers
 def publish(db, *, user_id, geometry, results, blobs, trusted_source, enabled=False, store=None):
     if not enabled:
         raise ValueError("CAD_EXPERIMENT_DISABLED")
-    from app.api.routes.projects import get_owned_project
+    from app.core.project_access import require_project_access
     from app.db.models import ModelRevision, GeneratedFile
     request = Geometry.model_validate(geometry)
     # Trusted context originates in server BIM/proposal lifecycle, never payload.
     if request.source != trusted_source:
         raise ValueError("UNTRUSTED_SOURCE")
-    get_owned_project(request.source.project_id, db, user_id)
+    require_project_access(db, request.source.project_id, user_id, min_role="editor")
     revision = db.query(ModelRevision).filter_by(id=request.source.revision_id, project_id=request.source.project_id).first()
     if revision is None or digest(revision.document_json) != request.source.revision_document_hash:
         raise ValueError("STALE_SOURCE_REVISION")
@@ -124,9 +124,9 @@ def publish(db, *, user_id, geometry, results, blobs, trusted_source, enabled=Fa
 
 
 def retrieve(db, *, user_id, project_id, catalog_id, artifact_hash=None, store=None):
-    from app.api.routes.projects import get_owned_project
+    from app.core.project_access import require_project_access
     from app.db.models import GeneratedFile
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     row = db.query(GeneratedFile).filter_by(id=catalog_id, project_id=project_id, file_type="cad_manifest_v1").first()
     if row is None:
         raise HTTPException(404, "CAD artifact not found")
@@ -147,9 +147,9 @@ def local_orphans(db, *, user_id, project_id, store=None):
     No automatic deletion: active uploads/retention grace must be accounted for.
     Corrupt/missing committed manifests abort the scan instead of mislabeling data.
     """
-    from app.api.routes.projects import get_owned_project
+    from app.core.project_access import require_project_access
     from app.db.models import GeneratedFile
-    get_owned_project(project_id, db, user_id)
+    require_project_access(db, project_id, user_id, min_role="viewer")
     store = store or PrivateStore()
     client, path = store._target(project_id, "0"*64)
     if client is not None:

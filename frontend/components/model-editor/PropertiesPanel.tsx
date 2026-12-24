@@ -275,6 +275,7 @@ const FEATURE_DIMENSIONS = [
 function ComponentEditForm({component, editor}: {component: EditableModelComponent; editor: EditableModelEditor}) {
   const [draft, setDraft] = useState(() => structuredClone(component));
   const [previewing, setPreviewing] = useState(false);
+  const [showEngineeringSpecs, setShowEngineeringSpecs] = useState(false);
   const [resetVersion,setResetVersion]=useState(0);
   const [formError,setFormError]=useState<string|null>(null);
   const [numericPending,setNumericPending]=useState<Set<string>>(()=>new Set());
@@ -739,7 +740,20 @@ function ComponentEditForm({component, editor}: {component: EditableModelCompone
       }}>Apply</Button>
       <Button size="sm" variant="secondary" disabled={disabled} onClick={()=>{clearPreview();liveValuesRef.current={};setLiveValues({});numericPendingRef.current=new Set();setNumericPending(numericPendingRef.current);setInspectorPending?.(false);setFormError(null);setResetVersion(v=>v+1);setDraft(structuredClone(component));}}>Cancel</Button>
     </div>
-    <EngineeringFabricationSpecCard component={component} />
+    <div className="space-y-2 border-t border-border pt-2">
+      <button
+        type="button"
+        aria-expanded={showEngineeringSpecs}
+        onClick={() => setShowEngineeringSpecs((v) => !v)}
+        className="flex w-full cursor-pointer items-center justify-between rounded-md border border-border bg-secondary px-2.5 py-1.5 text-left text-xs font-medium text-foreground transition hover:bg-surface-hover"
+      >
+        <span>Engineering Specs</span>
+        <span className="text-[11px] text-muted-foreground">
+          {showEngineeringSpecs ? "Hide" : "Show"}
+        </span>
+      </button>
+      {showEngineeringSpecs && <EngineeringFabricationSpecCard component={component} />}
+    </div>
     <details><summary className="text-xs">Identity and source references</summary><ComponentIdentity component={component} document={editor.document} /></details>
   </div>;
 }

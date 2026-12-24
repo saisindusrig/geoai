@@ -2,9 +2,16 @@
 
 import { Layers, Eye, EyeOff } from "lucide-react";
 import { SCENE3D_LAYER_LABELS, type Scene3DLayerKey } from "@/lib/cesium-scene";
+import {
+  componentMatchesScene3dLayer,
+  isComponentVisibleInUnifiedLayers,
+} from "@/lib/editable-model";
+import type { EditableModelComponent } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { type Scene3DMeasureTool, useProjectStore } from "@/stores/projectStore";
+
+export { componentMatchesScene3dLayer, isComponentVisibleInUnifiedLayers };
 
 const LAYER_ORDER: Scene3DLayerKey[] = [
   "terrain",
@@ -29,8 +36,36 @@ const MEASURE_TOOLS: { id: Scene3DMeasureTool; label: string }[] = [
   { id: "depth", label: "Vertical separation" },
 ];
 
-export default function Scene3DLayerPanel({ compact }: { compact?: boolean }) {
-  const { scene3dLayers, toggleScene3dLayer, undergroundView, toggleUndergroundView, scene3dMeasureTool, setScene3dMeasureTool } =
+export function toggleUnifiedLayerVisibility(
+  key: Scene3DLayerKey,
+  components?: readonly EditableModelComponent[],
+): void {
+  const state = useProjectStore.getState();
+  const nextVisible = !state.scene3dLayers[key];
+  state.toggleScene3dLayer(key);
+
+  const pool = components && components.length > 0 ? components : state.federatedComponents;
+  if (pool.length > 0) {
+    const patch: Record<string, boolean> = {};
+    for (const comp of pool) {
+      if (componentMatchesScene3dLayer(comp, key)) {
+        patch[comp.id] = nextVisible;
+      }
+    }
+    if (Object.keys(patch).length > 0) {
+      state.setComponentVisibilityOverrides(patch);
+    }
+  }
+}
+
+export default function Scene3DLayerPanel({
+  compact,
+  components,
+}: {
+  compact?: boolean;
+  components?: readonly EditableModelComponent[];
+}) {
+  const { scene3dLayers, undergroundView, toggleUndergroundView, scene3dMeasureTool, setScene3dMeasureTool } =
     useProjectStore();
 
   return (
@@ -47,7 +82,8 @@ export default function Scene3DLayerPanel({ compact }: { compact?: boolean }) {
           <button
             key={key}
             type="button"
-            onClick={() => toggleScene3dLayer(key)}
+            aria-pressed={scene3dLayers[key]}
+            onClick={() => toggleUnifiedLayerVisibility(key, components)}
             className={cn(
               "flex w-full items-center gap-2 rounded-md px-2 py-1 text-[11px] transition-colors",
               scene3dLayers[key]

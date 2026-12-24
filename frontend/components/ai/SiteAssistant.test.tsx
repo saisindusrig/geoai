@@ -6,7 +6,13 @@ import { api } from "@/lib/api";
 import { AssistantRequestError, sendAssistant, uploadAssistantAttachment, type AssistantEvent, type AssistantTask, type IngestedAttachmentSummary } from "@/lib/site-assistant";
 const push = vi.fn();
 vi.mock("next/navigation", () => ({usePathname:()=>"/projects/1/workspace",useRouter:()=>({push})}));
-vi.mock("@/lib/api",()=>({api:{get:vi.fn(),post:vi.fn()}}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    api: { get: vi.fn(), post: vi.fn() },
+  };
+});
 vi.mock("@/lib/site-assistant",async original=>({...await original<typeof import("@/lib/site-assistant")>(),sendAssistant:vi.fn(),uploadAssistantAttachment:vi.fn()}));
 const request={project_id:1,revision_id:8,selected_ids:["beam"],dirty:false,message:"Explain saved results",model:"gemini-2.5-flash",page:"/projects/1/workspace"};
 it("announces pending history before showing an empty conversation and restores keyboard focus", async () => {
@@ -51,6 +57,7 @@ it("confirms accessible project identity when opening an existing tool",async()=
 it("requires explicit Preview, rejects dirty state, and supports nonmutating Cancel",async()=>{await open();const preview=vi.fn(),cancel=vi.fn();window.addEventListener("geoai:assistant-position-preview",preview);window.addEventListener("geoai:assistant-preview-cancel",cancel);act(()=>window.dispatchEvent(new CustomEvent("geoai:assistant-context",{detail:request})));vi.mocked(sendAssistant).mockImplementation(async(_b,emit)=>emit({type:"tool_result",name:"prepare_position_preview",ok:true,result:{kind:"position_preview",projectId:1,revisionId:8,componentId:"beam",before:[0,0,0],after:[1,0,0]}}));submit();const button=await screen.findByRole("button",{name:"Preview"});await waitFor(()=>expect(button).toBeEnabled());expect(preview).not.toHaveBeenCalled();fireEvent.click(button);expect(preview).toHaveBeenCalledOnce();act(()=>window.dispatchEvent(new CustomEvent("geoai:assistant-context",{detail:{...request,dirty:true}})));await waitFor(()=>expect(button).toBeDisabled());fireEvent.click(screen.getByRole("button",{name:"Cancel preview"}));expect(cancel).toHaveBeenCalledOnce();expect(api.post).not.toHaveBeenCalled();window.removeEventListener("geoai:assistant-position-preview",preview);window.removeEventListener("geoai:assistant-preview-cancel",cancel);});
 it("distinguishes approved test-turn quota from tokens or money and does not retry",async()=>{await open();vi.mocked(sendAssistant).mockRejectedValue(new AssistantRequestError("daily request limit", "DAILY_REQUEST_LIMIT","RATE_LIMITED"));submit();await screen.findAllByText(/approved live test has used all 3 turns/);expect(screen.getByLabelText("Task status")).toHaveTextContent("Usage limit reached");expect(sendAssistant).toHaveBeenCalledOnce();expect(screen.queryByRole("button",{name:"Retry"})).toBeNull();});
 it("stops a response, retains the draft, and never sends another request automatically",async()=>{await open();vi.mocked(sendAssistant).mockImplementation((_b,_e,signal)=>new Promise((_r,reject)=>signal.addEventListener("abort",()=>reject(new DOMException("Stopped","AbortError")),{once:true})));submit("Explain context");fireEvent.click(await screen.findByRole("button",{name:"Stop response"}));await screen.findByText(/Usage may be unknown/);expect(sendAssistant).toHaveBeenCalledOnce();expect(screen.getByRole("textbox")).toHaveValue("Explain context");});
+it("shows stopped notice instead of Failed to fetch when abort rejects with network error",async()=>{await open();let rejectTurn!:(reason?:unknown)=>void;vi.mocked(sendAssistant).mockImplementation(()=>new Promise((_r,reject)=>{rejectTurn=reject;}));submit("Keep this draft");fireEvent.click(await screen.findByRole("button",{name:"Stop response"}));await act(async()=>{rejectTurn(new TypeError("Failed to fetch"));});expect(await screen.findByRole("alert")).toHaveTextContent(/Response stopped or timed out/);expect(screen.getByLabelText("Task status")).toHaveTextContent("Response stopped");expect(screen.getByRole("textbox")).toHaveValue("Keep this draft");});
 it("supports keyboard resizing without covering the entire workspace",async()=>{await open();const separator=screen.getByRole("separator",{name:"Resize assistant"});expect(separator).toHaveAttribute("tabindex","0");fireEvent.keyDown(separator,{key:"ArrowLeft"});expect(separator).toHaveAttribute("aria-valuenow","384");fireEvent.click(screen.getByRole("button",{name:"Expand assistant"}));fireEvent.click(screen.getByRole("button",{name:"Compact assistant"}));expect(separator).toHaveAttribute("aria-valuenow","360");});
 it("cancelling an older preview does not hide a later proposal for the same component",async()=>{
  const event:AssistantEvent={type:'tool_result',name:'prepare_position_preview',ok:true,result:{kind:'position_preview',projectId:1,revisionId:8,componentId:'beam',before:[0,0,0],after:[1,0,0]}};
@@ -1020,4 +1027,176 @@ it("prefills prompt on geoai:open-site-assistant and dispatches struvo:cad2d-gho
   } finally {
     window.removeEventListener("struvo:cad2d-ghost-proposal", onGhost);
   }
+});
+
+it("handles missing drafts/threads keys gracefully, syncs draft_staged into CombinedReviewDrawer, and unlocks EngineeringClarificationCard on turn failure", async () => {
+  const { useProjectStore } = await import("@/stores/projectStore");
+  useProjectStore.getState().resetDraftWorkspace();
+  useProjectStore.getState().resetConflictAndStatus();
+
+  // api.get returns only { tasks: [...] } with NO threads or drafts keys
+  const clarTask: AssistantTask = {
+    id: "t-clar-err",
+    request: { ...request, message: "Design a warehouse" },
+    status: "FAILED",
+    error: "Turn interrupted",
+    reply: "",
+    model: request.model,
+    events: [
+      {
+        type: "tool_result",
+        name: "ask_engineering_clarification",
+        ok: true,
+        result: {
+          kind: "engineering_clarification",
+          clarificationId: "clar-1",
+          title: "Warehouse Scope",
+          contextSummary: "Pick clear height",
+          questions: [
+            {
+              id: "height",
+              question: "Clear eave height?",
+              options: ["8 m", "12 m"],
+              recommendedIndex: 0,
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  vi.mocked(api.get).mockImplementation(async (p) =>
+    p.includes("status")
+      ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+      : p.includes("/workspace/history")
+        ? { outcomes: [] }
+        : { tasks: [clarTask] },
+  );
+
+  await open();
+
+  // Clarification options remain unlocked on failed turn so user can retry without re-typing
+  const option12m = await screen.findByRole("button", { name: /12 m/i });
+  expect(option12m).toBeEnabled();
+  fireEvent.click(option12m);
+  expect(option12m).toHaveAttribute("aria-pressed", "true");
+
+  // Stream a draft_staged event on /turn and verify store + Review Draft trigger
+  vi.mocked(sendAssistant).mockImplementation(async (_body, emit) => {
+    emit({
+      type: "draft_staged",
+      draft: {
+        draftId: "draft-stream-1",
+        versionNumber: 1,
+        projectId: 1,
+        targetScope: "project_head",
+        status: "ACTIVE",
+        sourceSnapshot: { projectId: 1, capturedAt: "2026-12-23T00:00:00Z" },
+        packageHash: "hash-stream-1",
+        summary: "Staged 12m clear-height warehouse draft.",
+        createdAt: "2026-12-23T00:00:00Z",
+      },
+      reviewPackage: {
+        packageId: "pkg-stream-1",
+        draftId: "draft-stream-1",
+        versionNumber: 1,
+        packageHash: "hash-stream-1",
+        readinessState: "PRELIMINARY",
+        ownerSummary: "Staged 12m clear-height warehouse draft.",
+        changed2DCount: 4,
+        changed3DCount: 8,
+      },
+    });
+    emit({
+      type: "task",
+      task: {
+        ...task,
+        id: "t-draft-ok",
+        status: "SUCCEEDED",
+        reply: "Draft ready for review.",
+        events: [],
+      },
+    });
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: /Confirm & Continue/i }));
+  await screen.findByText("Draft ready for review.");
+  expect(useProjectStore.getState().activeDraft?.draftId).toBe("draft-stream-1");
+  expect(useProjectStore.getState().reviewDrawerOpen).toBe(true);
+  expect(screen.getByTestId("assistant-open-review-drawer")).toBeVisible();
+});
+
+it("hydrates activeDraft and opens CombinedReviewDrawer when draft_staged arrives with draftId and reviewPackage without inline draft", async () => {
+  const { useProjectStore } = await import("@/stores/projectStore");
+  useProjectStore.getState().resetDraftWorkspace();
+  useProjectStore.getState().resetConflictAndStatus();
+
+  const fetchedDraft = {
+    draftId: "draft-id-only-1",
+    versionNumber: 1,
+    projectId: 1,
+    targetScope: "project_head" as const,
+    status: "ACTIVE" as const,
+    sourceSnapshot: { projectId: 1, capturedAt: "2026-12-23T00:00:00Z" },
+    packageHash: "hash-id-only-1",
+    summary: "Fetched draft from draftId-only SSE event.",
+    createdAt: "2026-12-23T00:00:00Z",
+  };
+  const pkg = {
+    packageId: "pkg-id-only-1",
+    draftId: "draft-id-only-1",
+    versionNumber: 1,
+    packageHash: "hash-id-only-1",
+    readinessState: "PRELIMINARY" as const,
+    ownerSummary: "Staged via draftId + reviewPackage without inline draft.",
+    changed2DCount: 2,
+    changed3DCount: 5,
+  };
+
+  vi.mocked(api.get).mockImplementation(async (p) =>
+    p.includes("status")
+      ? { enabled: true, state: "AVAILABLE", message: "Ready" }
+      : p.includes("/workspace/history")
+        ? { outcomes: [] }
+        : p === "/api/assistant/drafts/draft-id-only-1"
+          ? {
+              draft: fetchedDraft,
+              reviewPackage: pkg,
+              conflicts: [],
+              staged2dSummary: { added: 2, modified: 0, removed: 0 },
+              staged3dSummary: { added: 5, modified: 0, removed: 0 },
+            }
+          : { tasks: [] },
+  );
+
+  await open();
+
+  vi.mocked(sendAssistant).mockImplementation(async (_body, emit) => {
+    emit({
+      type: "draft_staged",
+      draftId: "draft-id-only-1",
+      reviewPackage: pkg,
+    });
+    emit({
+      type: "task",
+      task: {
+        ...task,
+        id: "t-draft-id-only",
+        status: "SUCCEEDED",
+        reply: "Draft staged by ID.",
+        events: [],
+      },
+    });
+  });
+
+  submit("Add mezzanine bay");
+  await screen.findByText("Draft staged by ID.");
+  await waitFor(() =>
+    expect(useProjectStore.getState().activeDraft?.draftId).toBe("draft-id-only-1"),
+  );
+  expect(useProjectStore.getState().activeReviewPackage?.packageId).toBe("pkg-id-only-1");
+  expect(useProjectStore.getState().staged2dDiff?.added).toBe(2);
+  expect(useProjectStore.getState().staged3dDiff?.added).toBe(5);
+  expect(useProjectStore.getState().reviewDrawerOpen).toBe(true);
+  expect(screen.getByTestId("assistant-open-review-drawer")).toBeVisible();
 });

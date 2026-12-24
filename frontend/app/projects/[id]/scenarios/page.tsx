@@ -16,6 +16,7 @@ import {
 import { ProjectError, ProjectLoading } from "@/components/layout/ProjectHeader";
 import ChartCard from "@/components/project-results/ChartCard";
 import ProjectResultShell from "@/components/project-results/ProjectResultShell";
+import ReadinessAndOwnerBanner from "@/components/project-results/ReadinessAndOwnerBanner";
 import ResultPageHeader from "@/components/project-results/ResultPageHeader";
 import { StatusPill } from "@/components/project-results/StatusPill";
 import EmptyState from "@/components/ui/empty-state";
@@ -27,6 +28,8 @@ import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format-display";
 import { scenarioChartData } from "@/lib/scenario-chart-data";
 import { CHART } from "@/lib/chart-theme";
+import { formatEngineeringQty } from "@/lib/engineering-format";
+import { useUserPreferences } from "@/lib/user-preferences";
 import { formatCurrency } from "@/lib/utils";
 import type { ScenarioCompareResult, ScenarioSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -43,8 +46,9 @@ export default function ScenarioComparePage() {
 
 function ScenarioCompareContent({ projectId }: { projectId: number }) {
   const router = useRouter();
-  const { project, scenarioSummaries, loading, error, load, summaryStats, selectScenario } =
+  const { project, scenario, scenarioSummaries, loading, error, load, summaryStats, selectScenario } =
     useProjectData(projectId);
+  const { preferences } = useUserPreferences();
   const [filter, setFilter] = useState<Filter>("all");
   const [selectedCompare, setSelectedCompare] = useState<number[]>([]);
   const [compareResult, setCompareResult] = useState<ScenarioCompareResult | null>(null);
@@ -169,6 +173,16 @@ function ScenarioCompareContent({ projectId }: { projectId: number }) {
         }
       />
 
+      <ReadinessAndOwnerBanner
+        scenarioId={scenario?.id ?? null}
+        scenarioName={scenario?.name ?? null}
+        revisionId={scenario?.design_output_json?.editable_model_revision_id ?? null}
+        revisionNumber={scenario?.design_output_json?.editable_model_revision_number ?? null}
+        codeStandard={preferences.codeStandard}
+        assumedInputs={scenario?.assumptions_json ?? scenario?.design_output_json?.assumptions ?? null}
+        requiredEngineerReview={scenario?.design_output_json?.required_engineer_review}
+      />
+
       <div className="flex flex-wrap gap-2">
         {(
           [
@@ -184,7 +198,7 @@ function ScenarioCompareContent({ projectId }: { projectId: number }) {
             className={cn(
               "rounded-lg border px-3 py-1.5 text-[11px] font-medium transition-all",
               filter === id
-                ? "border-[rgba(59,130,246,0.4)] bg-[rgba(59,130,246,0.15)] text-primary"
+                ? "border-ring bg-[var(--surface-active-tool,var(--surface-active))] text-primary"
                 : "border-border text-muted-foreground hover:text-foreground",
             )}
           >
@@ -210,9 +224,9 @@ function ScenarioCompareContent({ projectId }: { projectId: number }) {
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {[
-              { title: "Cost (medium)", key: "cost" as const, format: (v: number) => formatCurrency(v) },
-              { title: "Concrete (m³)", key: "cement" as const, format: (v: number) => v.toLocaleString("en-IN") },
-              { title: "Steel (tonnes)", key: "steel" as const, format: (v: number) => v.toFixed(1) },
+              { title: "Cost (medium)", key: "cost" as const, format: (v: number) => formatCurrency(v, preferences.currency) },
+              { title: preferences.units === "imperial" ? "Concrete (yd³)" : "Concrete (m³)", key: "cement" as const, format: (v: number) => formatEngineeringQty(v, "m³", preferences.units) },
+              { title: preferences.units === "imperial" ? "Steel (lb)" : "Steel (tonnes)", key: "steel" as const, format: (v: number) => preferences.units === "imperial" ? formatEngineeringQty(v * 1000, "kg", "imperial") : `${v.toFixed(1)} t` },
               { title: "Duration (mo)", key: "duration" as const, format: (v: number) => v.toFixed(1) },
             ].map(({ title, key, format }) => (
               <ChartCard key={key} title={title} subtitle={`${chartData.filter(row => row[key] !== null).length}/${chartData.length} scenarios have recorded values. Missing values are omitted; recorded zero is retained.`} height="h-44 sm:h-48">
@@ -250,7 +264,8 @@ function ScenarioCompareContent({ projectId }: { projectId: number }) {
                     {
                       label: "Cost",
                       get: (s: ScenarioSummary) => s.cost_total,
-                      format: (v: number | null | undefined) => (v != null ? formatCurrency(v) : "—"),
+                      format: (v: number | null | undefined, s?: ScenarioSummary) =>
+                        v != null ? formatCurrency(v, preferences.currency, { convertFrom: s?.cost_currency }) : "—",
                       best: "min" as const,
                     },
                     {
@@ -309,7 +324,7 @@ function ScenarioCompareContent({ projectId }: { projectId: number }) {
                         </td>
                         {completed.map((s, i) => {
                           const raw = values[i];
-                          const display = row.format(raw as never);
+                          const display = (row.format as (v: never, item?: ScenarioSummary) => string)(raw as never, s);
                           const isBest = typeof raw === "number" && bestVal != null && raw === bestVal;
                           return (
                             <td
@@ -341,8 +356,8 @@ function ScenarioCompareContent({ projectId }: { projectId: number }) {
                 key={s.scenario_id}
                 className={cn(
                   "p-4",
-                  isBest && "border-[rgba(16,185,129,0.35)]",
-                  isPinned && "border-[rgba(59,130,246,0.35)]",
+                  isBest && "border-success/40",
+                  isPinned && "border-ring",
                 )}
               >
                 <div className="flex items-start justify-between gap-2 mb-2">
@@ -365,7 +380,7 @@ function ScenarioCompareContent({ projectId }: { projectId: number }) {
                   <div>
                     <dt className="text-muted-foreground">Cost</dt>
                     <dd className="font-data font-medium text-foreground">
-                      {s.cost_total != null ? formatCurrency(s.cost_total, s.cost_currency) : "—"}
+                      {s.cost_total != null ? formatCurrency(s.cost_total, preferences.currency, { convertFrom: s.cost_currency }) : "—"}
                     </dd>
                   </div>
                   <div>
@@ -378,7 +393,9 @@ function ScenarioCompareContent({ projectId }: { projectId: number }) {
                   <div>
                     <dt className="text-muted-foreground">Steel</dt>
                     <dd className="font-data text-foreground-secondary">
-                      {s.materials_summary?.steel_kg?.toLocaleString("en-IN") ?? "—"} kg
+                      {s.materials_summary?.steel_kg != null
+                        ? formatEngineeringQty(s.materials_summary.steel_kg, "kg", preferences.units)
+                        : "—"}
                     </dd>
                   </div>
                   <div>

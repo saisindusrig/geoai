@@ -110,11 +110,20 @@ def test_glb_ifc_landxml_receipts_and_old_revision_pinning_and_rbac(client, db_s
         action="save_r2",
     ).revision
 
-    # Export GLB, IFC, LandXML pinned to R1 by invited viewer -> 200 + valid headers + PUBLISHED receipt
+    # Without ?draft_preview=true, unverified draft GLB/IFC exports are blocked (409)
+    for blocked_url in (
+        f"/api/projects/{proj.id}/exports/model.glb?revision_id={r1.id}",
+        f"/api/projects/{proj.id}/exports/model.ifc?revision_id={r1.id}",
+    ):
+        blk = client.get(blocked_url, headers=_auth_header(viewer))
+        assert blk.status_code == 409, f"Expected 409 on unverified {blocked_url}, got {blk.status_code}"
+        assert blk.json()["detail"]["code"] == "EXPORT_BLOCKED_BY_QUALITY_GATE"
+
+    # Export GLB, IFC, LandXML pinned to R1 by invited viewer with ?draft_preview=true -> 200 + valid headers + PUBLISHED receipt
     for url, kind, magic in [
-        (f"/api/projects/{proj.id}/exports/model.glb?revision_id={r1.id}", "glb", b"glTF"),
-        (f"/api/projects/{proj.id}/exports/model.ifc?revision_id={r1.id}", "ifc", b"ISO-10303-21;"),
-        (f"/api/projects/{proj.id}/studios/civil/exports/landxml?revision_id={r1.id}", "landxml", b"LandXML"),
+        (f"/api/projects/{proj.id}/exports/model.glb?revision_id={r1.id}&draft_preview=true", "glb", b"glTF"),
+        (f"/api/projects/{proj.id}/exports/model.ifc?revision_id={r1.id}&draft_preview=true", "ifc", b"ISO-10303-21;"),
+        (f"/api/projects/{proj.id}/studios/civil/exports/landxml?revision_id={r1.id}&draft_preview=true", "landxml", b"LandXML"),
     ]:
         # Outsider gets 404
         out_resp = client.get(url, headers=_auth_header(outsider))
@@ -129,6 +138,9 @@ def test_glb_ifc_landxml_receipts_and_old_revision_pinning_and_rbac(client, db_s
         assert resp.headers.get("X-Struvo-File-SHA256") == hashlib.sha256(resp.content).hexdigest()
         assert "no-store" in (resp.headers.get("Cache-Control") or "")
         assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+        if kind in ("glb", "ifc"):
+            assert resp.headers.get("X-Struvo-Report-Mode") == "preliminary_preview"
+            assert "PRELIMINARY" in (resp.headers.get("X-Struvo-Preliminary-Stamp") or "")
 
         row = db_session.query(GeneratedFile).filter_by(
             project_id=proj.id, model_revision_id=r1.id, file_type=kind
@@ -138,8 +150,8 @@ def test_glb_ifc_landxml_receipts_and_old_revision_pinning_and_rbac(client, db_s
         assert row.metadata_json.get("sha256") == resp.headers.get("X-Struvo-File-SHA256")
 
     # R1 digest differs from R2 export digest
-    r1_glb = client.get(f"/api/projects/{proj.id}/exports/model.glb?revision_id={r1.id}", headers=_auth_header(owner))
-    r2_glb = client.get(f"/api/projects/{proj.id}/exports/model.glb?revision_id={r2.id}", headers=_auth_header(owner))
+    r1_glb = client.get(f"/api/projects/{proj.id}/exports/model.glb?revision_id={r1.id}&draft_preview=true", headers=_auth_header(owner))
+    r2_glb = client.get(f"/api/projects/{proj.id}/exports/model.glb?revision_id={r2.id}&draft_preview=true", headers=_auth_header(owner))
     assert r1_glb.status_code == 200 and r2_glb.status_code == 200
     assert r1_glb.headers["X-Struvo-Document-SHA256"] != r2_glb.headers["X-Struvo-Document-SHA256"]
     assert r1_glb.headers["X-Struvo-Revision-Id"] == str(r1.id)
@@ -188,7 +200,11 @@ def test_nc1_gate1_locked_returns_422_and_writes_no_receipt(client, db_session):
                 },
                 "geometry": {
                     "profile": "i_section",
-                    "dimensions_mm": {"h": 300.0, "b": 140.0, "tw": 7.5, "tf": 12.4, "length": 4000.0},
+                    "height_mm": 300.0,
+                    "flange_width_mm": 140.0,
+                    "web_thickness_mm": 7.5,
+                    "flange_thickness_mm": 12.4,
+                    "length_mm": 4000.0,
                 },
                 "bim": {"properties": {"CodeUtilizationRatio": 1.35}},
             },

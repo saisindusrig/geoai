@@ -92,6 +92,30 @@ def test_building_engineering_and_boq_fixture(db_session):
     assert summary["contingency_percent"] == cost.CONTINGENCY_PERCENT
     assert summary["design_survey_approval_percent"] == cost.DESIGN_SURVEY_APPROVAL_PERCENT
     assert summary["total_low"] < summary["total_medium"] < summary["total_high"]
+    assert summary["total_status"] == "COMPLETE"
+    assert summary["unpriced_item_count"] == 0
+
+    partial_result = boq.build_boq(
+        db_session,
+        [
+            *boq_inputs,
+            {
+                "item_code": "UNPRICED_CUSTOM",
+                "item_name": "Custom Item",
+                "category": "finishing",
+                "quantity": 3.0,
+                "unit": "nos",
+                "assumption": "Test missing rate",
+            },
+        ],
+        region=region,
+    )
+    assert partial_result["line_items"][-1]["rate"] is None
+    assert partial_result["line_items"][-1]["amount"] is None
+    assert partial_result["line_items"][-1]["pricing_status"] == "unknown"
+    assert partial_result["cost_summary"]["total_status"] == "PARTIAL_EXCLUSIONS"
+    assert partial_result["cost_summary"]["unpriced_item_count"] == 1
+    assert partial_result["cost_summary"]["direct_cost"] == expected_direct
 
 
 def test_flyover_engineering_and_timeline_fixture():
@@ -110,3 +134,40 @@ def test_flyover_engineering_and_timeline_fixture():
     assert rebar == round(conc["total_m3"] * 160.0)
     assert duration["estimated_months_low"] < duration["estimated_months_medium"] < duration["estimated_months_high"]
     assert "Preliminary" in duration["note"]
+
+
+def test_wave3_5node_dag_boq_and_partial_cost_exclusion_parity():
+    from app.services.cad_kernel.models import CadDocumentV1, Opening2D, Wall2D
+    from app.services.governance.dependency_graph import propagate_draft_mutation
+
+    doc = CadDocumentV1(
+        walls=[
+            Wall2D(entity_id="w1", start=(0.0, 0.0), end=(6.0, 0.0), thickness_m=0.23, height_m=3.2),
+            Wall2D(entity_id="w2", start=(6.0, 0.0), end=(6.0, 4.0), thickness_m=0.23, height_m=3.2),
+            Wall2D(entity_id="w3", start=(6.0, 4.0), end=(0.0, 4.0), thickness_m=0.23, height_m=3.2),
+            Wall2D(entity_id="w4", start=(0.0, 4.0), end=(0.0, 0.0), thickness_m=0.23, height_m=3.2),
+        ],
+        openings=[
+            Opening2D(entity_id="win1", host_wall_id="w1", opening_kind="window", offset_m=2.0, width_m=1.5, height_m=1.4),
+        ],
+    )
+    state = {"cad_doc": doc}
+    res = propagate_draft_mutation("drft_boq", expected_draft_version=1, state=state)
+    summary = res["recalculation_summary"]
+    assert summary["topology_report"]["room_count"] == 1
+    assert summary["cost_summary"]["direct_cost"] > 0
+    assert summary["cost_summary"]["total_status"] == "COMPLETE"
+
+    # When unknown quantity code is present, cost_estimate must preserve unpriced PARTIAL_EXCLUSIONS
+    state_unknown = {
+        "cad_doc": doc,
+        "quantities": [
+            {"item_code": "CONC-M25", "item_name": "Concrete", "unit": "m3", "quantity": 2.0},
+            {"item_code": "BESPOKE-UNKNOWN", "item_name": "Custom Facade", "unit": "nos", "quantity": 1.0},
+        ],
+    }
+    res_unknown = propagate_draft_mutation("drft_boq_2", expected_draft_version=1, state=state_unknown)
+    assert res_unknown["recalculation_summary"]["cost_summary"]["total_status"] == "PARTIAL_EXCLUSIONS"
+    assert res_unknown["recalculation_summary"]["cost_summary"]["unpriced_item_codes"] == ["BESPOKE-UNKNOWN"]
+    cost_chk = next(c for c in res_unknown["check_records"] if c["check_id"] == "chk_cost_estimate")
+    assert cost_chk["status"] == "PARTIAL"

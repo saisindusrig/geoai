@@ -76,6 +76,10 @@ from app.services.design.transport_generator import (
     generate_road_corridor,
     generate_tunnel_assembly,
 )
+from app.services.design.verified_facility_builders import (
+    get_verified_facility_builder,
+    has_verified_facility_builder,
+)
 
 
 def _custom_universal_part(
@@ -1002,6 +1006,60 @@ def generate_master_structure(
     lbl = entry["label"]
     l_l = lbl.lower()
 
+    if has_verified_facility_builder(registry_id):
+        builder = get_verified_facility_builder(registry_id)
+        assert builder is not None
+        vf_params = dict(cfg)
+        vf_params.setdefault("ground_elevation_m", ground_z)
+        if ctx:
+            if ctx.get("soil_bearing_kpa") is not None and vf_params.get("soil_bearing_kpa") is None:
+                vf_params["soil_bearing_kpa"] = float(ctx["soil_bearing_kpa"])
+                vf_params.setdefault("soil_bearing_source", "SITE_DATA")
+            if ctx.get("wind_speed_ms") is not None and vf_params.get("wind_speed_ms") is None:
+                vf_params["wind_speed_ms"] = float(ctx["wind_speed_ms"])
+                vf_params.setdefault("wind_speed_source", "SITE_DATA")
+            if ctx.get("seismic_zone") and vf_params.get("seismic_zone") is None:
+                vf_params["seismic_zone"] = str(ctx["seismic_zone"])
+                vf_params.setdefault("seismic_source", "SITE_DATA")
+            if ctx.get("location_name") and not vf_params.get("site_location"):
+                vf_params["site_location"] = str(ctx["location_name"])
+        vf_res = builder(vf_params)
+        doc_dict = dict(vf_res.document)
+        gov_dict = vf_res.governance.model_dump(mode="json")
+        iv_dict = vf_res.independent_verification.model_dump(mode="json")
+        comp_dict = vf_res.completeness_report.model_dump(mode="json")
+        cov_list = [rec.model_dump(mode="json") for rec in vf_res.code_coverage]
+        da_dict = vf_res.dual_audience_report.model_dump(mode="json")
+        sm_dict = vf_res.solver_meta.model_dump(mode="json")
+        stages_list = [st.model_dump(mode="json") for st in vf_res.construction_stages]
+        audit_list = [au.model_dump(mode="json") for au in vf_res.audit_trail]
+        out = {
+            "project_type": doc_dict.get("project_type") or "building",
+            "system": vf_res.structure_type,
+            "master_structure_id": registry_id,
+            "structure_label": lbl,
+            "category_number": cnum,
+            "category_title": entry["category_title"],
+            "components": vf_res.components,
+            "document": doc_dict,
+            "solved_physics": vf_res.solved_physics,
+            "governance": gov_dict,
+            "audit_trail": audit_list,
+            "independent_verification": iv_dict,
+            "completeness_report": comp_dict,
+            "code_coverage": cov_list,
+            "readiness_state": vf_res.readiness_state,
+            "dual_audience_report": da_dict,
+            "solver_meta": sm_dict,
+            "cost_summary": vf_res.cost_summary,
+            "construction_stages": stages_list,
+            "expected_assembly_spec": vf_res.expected_assembly_spec,
+            "metadata": doc_dict.get("metadata") or {},
+        }
+        if ctx:
+            out["site_context"] = ctx
+        return out
+
     if cnum == 1:
         r_form = (
             cfg.get("residential_form")
@@ -1319,6 +1377,47 @@ def generate_master_structure(
                 origin_m=(0.0, 0.0, ground_z),
             )
         )
+        if form == "quay_jetty":
+            caissons = [c for c in out.get("components", []) if "caisson" in str(c.get("id") or "")]
+            detail_parts: list[dict[str, Any]] = []
+            for idx, cais in enumerate(caissons, start=1):
+                c_pos = (cais.get("transform") or {}).get("position") or [0.0, 0.0, ground_z - 4.0]
+                c_sz = (cais.get("geometry") or {}).get("size") or [20.0, 14.0, 16.0]
+                top_z = float(c_pos[2]) + float(c_sz[2]) * 0.5
+                bx = float(c_pos[0])
+                by = float(c_pos[1]) + float(c_sz[1]) * 0.25
+                anchor_part = _custom_universal_part(
+                    f"mar-quay-anchor-{idx}",
+                    f"{lbl} — Cast-In Bollard Anchor Group {idx}",
+                    "anchor_bolt",
+                    "steel",
+                    STEEL_DENSITY_KG_M3,
+                    "#64748B",
+                    (bx, by, top_z + 0.125),
+                    (1.1, 1.1, 0.25),
+                    ifc_entity="IfcMechanicalFastener",
+                    stage="superstructure",
+                    catalog_id="hw.bolt.anchor_cast_in",
+                    profile="anchor_bolt",
+                )
+                anchor_part["metadata"].update({"assembly_role": "anchor", "bolt_count": 4, "anchor_bolt_group": {"count": 4, "diameter_mm": 30}})
+                bollard_part = _custom_universal_part(
+                    f"mar-quay-bollard-{idx}",
+                    f"{lbl} — Cast-Steel Mooring Bollard {idx}",
+                    "mooring_bollard",
+                    "steel",
+                    STEEL_DENSITY_KG_M3,
+                    "#F59E0B",
+                    (bx, by, top_z + 0.65),
+                    (0.75, 0.75, 0.80),
+                    ifc_entity="IfcMechanicalFastener",
+                    stage="superstructure",
+                    catalog_id="si.mar.mooring_bollard",
+                    profile="mar_fender_bollard",
+                )
+                bollard_part["metadata"].update({"assembly_role": "bollard", "requires_fasteners": True, "bolt_count": 4, "anchor_bolt_group": {"count": 4, "diameter_mm": 30}})
+                detail_parts.extend([anchor_part, bollard_part])
+            out["components"] = [*out["components"], *detail_parts]
     elif cnum == 14:
         if any(k in l_l for k in ("satellite earth", "dish foundation")):
             out = generate_aviation_facility(AviationSpec(facility_form="dish_foundation", alignment=ParametricAlignmentSpec(waypoints_xy=[(0.0, 0.0), (50.0, 0.0)], ground_elevation_m=ground_z, start_elevation_m=ground_z)))
@@ -1462,3 +1561,27 @@ class MasterFormSpec(BaseModel):
 def generate_master_form_assembly(spec: MasterFormSpec) -> dict[str, Any]:
     """Generate a curated composite BIM assembly for a resolved Master Structure ID."""
     return generate_master_structure(spec.registry_id, spec.model_dump())
+
+
+class VerifiedFacilityAssemblySpec(BaseModel):
+    registry_id: str
+    width_m: float | None = Field(default=None, gt=2.0, le=300.0)
+    length_m: float | None = Field(default=None, gt=2.0, le=500.0)
+    depth_m: float | None = Field(default=None, gt=2.0, le=300.0)
+    height_m: float | None = Field(default=None, gt=1.5, le=250.0)
+    span_m: float | None = Field(default=None, gt=2.0, le=200.0)
+    floors: int | None = Field(default=None, ge=1, le=30)
+    soil_bearing_kpa: float | None = Field(default=None, gt=25.0, le=5000.0)
+    wind_speed_ms: float | None = Field(default=None, gt=10.0, le=120.0)
+    seismic_zone: str | None = None
+    ground_elevation_m: float | None = None
+    extra_params: dict[str, Any] = Field(default_factory=dict)
+
+
+def generate_verified_facility_master_assembly(spec: VerifiedFacilityAssemblySpec) -> dict[str, Any]:
+    """Generate a governance-verified facility assembly via ``verified_facility_builders``."""
+    raw = spec.model_dump(exclude_unset=True, exclude={"registry_id", "extra_params"})
+    params = {k: v for k, v in raw.items() if v is not None}
+    if spec.extra_params:
+        params.update(spec.extra_params)
+    return generate_master_structure(spec.registry_id, params)

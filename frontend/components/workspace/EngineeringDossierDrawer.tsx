@@ -25,7 +25,18 @@ interface EngineeringAuditResponse {
   documentSha256: string;
   archetype: string;
   overallStatus: "PASS" | "WARNING" | "FAIL";
-  maxUtilization: number;
+  maxUtilization: number | null;
+  readinessState?: string;
+  readinessLabel?: string;
+  complianceClaimAllowed?: boolean;
+  assumedInputs?: string[];
+  signOffReceipt?: SignOffReceipt | null;
+  governance?: {
+    readiness_state?: string;
+    readiness_blockers?: string[];
+    compliance_claim_allowed?: boolean;
+    assumed_inputs?: string[];
+  } | null;
   designBasis: {
     designCode: string;
     codeSuite: string;
@@ -180,22 +191,46 @@ interface SignOffReceipt {
   documentSha256: string;
   reviewerName: string;
   licenseId: string;
+  credentialId?: string;
+  credentialSnapshotHash?: string;
   signedAt: string;
   status: string;
 }
 
 export default function EngineeringDossierDrawer({ projectId }: { projectId: number }) {
-  const [designCode, setDesignCode] = useState<"IS" | "US" | "EUROCODE">("IS");
-  const [concreteGrade, setConcreteGrade] = useState("M35");
-  const [steelGrade, setSteelGrade] = useState("E350");
-  const [seismicZone, setSeismicZone] = useState<"II" | "III" | "IV" | "V">("III");
-  const [windSpeed, setWindSpeed] = useState(44);
-  const [soilSbc, setSoilSbc] = useState(220);
+  const canonicalJurisdiction = useProjectStore((s) => s.jurisdiction);
+  const setCanonicalJurisdiction = useProjectStore((s) => s.setCanonicalJurisdiction);
+  const setStudioJurisdiction = useProjectStore((s) => s.setStudioJurisdiction);
+  const structuralParams = useProjectStore((s) => s.paramsByStudio.structural);
+  const setStudioParam = useProjectStore((s) => s.setStudioParam);
+
+  const designCode: "IS" | "US" | "EUROCODE" =
+    canonicalJurisdiction === "US"
+      ? "US"
+      : canonicalJurisdiction === "EU" || canonicalJurisdiction === "UK"
+        ? "EUROCODE"
+        : "IS";
+  const concreteGrade =
+    typeof structuralParams.concrete_grade === "string" ? structuralParams.concrete_grade : "M35";
+  const steelGrade =
+    typeof structuralParams.steel_grade === "string" ? structuralParams.steel_grade : "E350";
+  const seismicZone: "II" | "III" | "IV" | "V" =
+    structuralParams.seismic_zone === "II" ||
+    structuralParams.seismic_zone === "III" ||
+    structuralParams.seismic_zone === "IV" ||
+    structuralParams.seismic_zone === "V"
+      ? structuralParams.seismic_zone
+      : "III";
+  const windSpeed =
+    typeof structuralParams.wind_speed_ms === "number" ? structuralParams.wind_speed_ms : 44;
+  const soilSbc =
+    typeof structuralParams.soil_bearing_kpa === "number" ? structuralParams.soil_bearing_kpa : 220;
   const [soilProv, setSoilProv] = useState<"ASSUMED" | "MEASURED_GEOTECH">("ASSUMED");
   const [soilType, setSoilType] = useState<"soft_clay" | "medium_sand" | "dense_sand" | "weathered_rock" | "hard_rock">("medium_sand");
   const [sptN, setSptN] = useState(28);
   const [waterTableDepthM, setWaterTableDepthM] = useState(4.5);
-  const [liveLoad, setLiveLoad] = useState(4.0);
+  const liveLoad =
+    typeof structuralParams.live_load_kpa === "number" ? structuralParams.live_load_kpa : 4.0;
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -233,6 +268,7 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
         },
       );
       setAudit(res);
+      setSignOffReceipt(res.signOffReceipt ?? null);
       setComponentUtilizations(res.componentUtilizations || {});
     } catch (err) {
       setError(formatApiErrorMessage(err));
@@ -241,14 +277,33 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
     }
   };
 
+  const effectiveReadiness =
+    audit?.readinessState || audit?.governance?.readiness_state || "PRELIMINARY";
+  const isSignOffReady =
+    effectiveReadiness === "COMPUTATIONALLY_VERIFIED" ||
+    effectiveReadiness === "PROFESSIONALLY_APPROVED";
+  const readinessBlockers = audit?.governance?.readiness_blockers || [];
+
   const submitSignOff = async () => {
     if (!reviewerName.trim() || !licenseId.trim()) return;
+    if (!audit?.revisionId || !audit?.documentSha256) {
+      setError("Run the engineering audit first so sign-off binds to an exact revision and SHA-256 digest.");
+      return;
+    }
+    if (!isSignOffReady) {
+      setError(
+        `Professional sign-off requires COMPUTATIONALLY_VERIFIED readiness (current: ${effectiveReadiness}).`,
+      );
+      return;
+    }
     setSignOffBusy(true);
     setError(null);
     try {
       const res = await api.post<SignOffReceipt>(
         `/api/projects/${projectId}/engineering-signoff`,
         {
+          revision_id: audit.revisionId,
+          document_sha256: audit.documentSha256,
           reviewer_name: reviewerName.trim(),
           license_id: licenseId.trim(),
           design_code: designCode,
@@ -286,7 +341,8 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
                   : "bg-red-500/15 text-red-600 dark:text-red-400"
             }`}
           >
-            {audit.overallStatus} ({Math.round(audit.maxUtilization * 100)}%)
+            {audit.overallStatus} (
+            {audit.maxUtilization != null ? `${Math.round(audit.maxUtilization * 100)}%` : "UR unavailable"})
           </span>
         )}
       </div>
@@ -298,7 +354,12 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
           <select
             className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
             value={designCode}
-            onChange={(e) => setDesignCode(e.target.value as "IS" | "US" | "EUROCODE")}
+            onChange={(e) => {
+              const next = e.target.value as "IS" | "US" | "EUROCODE";
+              const nextJur = next === "US" ? "US" : next === "EUROCODE" ? "EU" : "IN";
+              setCanonicalJurisdiction(nextJur);
+              setStudioJurisdiction(nextJur);
+            }}
           >
             <option value="IS">IS (456 / 800 / 1893 / IRC)</option>
             <option value="US">US (ACI 318 / AISC 360 / ASCE 7)</option>
@@ -310,7 +371,9 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
           <select
             className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
             value={seismicZone}
-            onChange={(e) => setSeismicZone(e.target.value as "II" | "III" | "IV" | "V")}
+            onChange={(e) =>
+              setStudioParam("structural", "seismic_zone", e.target.value as "II" | "III" | "IV" | "V")
+            }
           >
             <option value="II">Zone II (Z=0.10)</option>
             <option value="III">Zone III (Z=0.16)</option>
@@ -324,7 +387,7 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
             <select
               className="w-1/2 rounded border border-border bg-background px-1.5 py-1 text-xs"
               value={concreteGrade}
-              onChange={(e) => setConcreteGrade(e.target.value)}
+              onChange={(e) => setStudioParam("structural", "concrete_grade", e.target.value)}
             >
               {["M25", "M30", "M35", "M40", "M45", "M50", "M60"].map((g) => (
                 <option key={g} value={g}>{g}</option>
@@ -333,7 +396,7 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
             <select
               className="w-1/2 rounded border border-border bg-background px-1.5 py-1 text-xs"
               value={steelGrade}
-              onChange={(e) => setSteelGrade(e.target.value)}
+              onChange={(e) => setStudioParam("structural", "steel_grade", e.target.value)}
             >
               {["E250", "E350", "E410", "A992", "S355"].map((g) => (
                 <option key={g} value={g}>{g}</option>
@@ -350,7 +413,9 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
               value={soilSbc}
               min={50}
               max={1200}
-              onChange={(e) => setSoilSbc(Number(e.target.value) || 220)}
+              onChange={(e) =>
+                setStudioParam("structural", "soil_bearing_kpa", Number(e.target.value) || 220)
+              }
             />
             <select
               className="w-1/2 rounded border border-border bg-background px-1 py-1 text-[10px]"
@@ -370,7 +435,9 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
             value={windSpeed}
             min={25}
             max={70}
-            onChange={(e) => setWindSpeed(Number(e.target.value) || 44)}
+            onChange={(e) =>
+              setStudioParam("structural", "wind_speed_ms", Number(e.target.value) || 44)
+            }
           />
         </label>
         <label className="space-y-0.5">
@@ -382,7 +449,9 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
             value={liveLoad}
             min={0.5}
             max={40}
-            onChange={(e) => setLiveLoad(Number(e.target.value) || 4.0)}
+            onChange={(e) =>
+              setStudioParam("structural", "live_load_kpa", Number(e.target.value) || 4.0)
+            }
           />
         </label>
         <label className="space-y-0.5">
@@ -688,6 +757,29 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
               Engineer Review Sign-Off (SHA-256 Revision Trail)
             </summary>
             <div className="mt-2 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 rounded bg-muted/40 px-2 py-1 text-[10px]">
+                <span>
+                  Readiness:{" "}
+                  <strong className={isSignOffReady ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}>
+                    {effectiveReadiness}
+                  </strong>
+                </span>
+                <span className="font-mono text-muted-foreground">
+                  Rev #{audit.revisionNumber} (ID {audit.revisionId}) · {audit.documentSha256.slice(0, 12)}…
+                </span>
+              </div>
+              {!isSignOffReady && (
+                <div className="rounded border border-amber-500/30 bg-amber-500/10 p-1.5 text-[10px] text-amber-700 dark:text-amber-300">
+                  Requires <strong>COMPUTATIONALLY_VERIFIED</strong> readiness and an active verified PE/SE credential before sign-off.
+                  {readinessBlockers.length > 0 && (
+                    <ul className="mt-1 list-disc pl-4">
+                      {readinessBlockers.slice(0, 3).map((blocker, idx) => (
+                        <li key={idx}>{blocker}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-1.5">
                 <input
                   placeholder="Engineer Name (PE / CEng)"
@@ -696,7 +788,7 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
                   onChange={(e) => setReviewerName(e.target.value)}
                 />
                 <input
-                  placeholder="License / Reg. ID"
+                  placeholder="Verified License / Reg. ID"
                   className="rounded border border-border bg-background px-2 py-1 text-xs"
                   value={licenseId}
                   onChange={(e) => setLicenseId(e.target.value)}
@@ -719,8 +811,15 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
               </label>
               <button
                 type="button"
-                disabled={signOffBusy || !reviewerName.trim() || !licenseId.trim()}
-                className="copilot-primary-action w-full"
+                disabled={
+                  signOffBusy ||
+                  !isSignOffReady ||
+                  !audit?.revisionId ||
+                  !audit?.documentSha256 ||
+                  !reviewerName.trim() ||
+                  !licenseId.trim()
+                }
+                className="copilot-primary-action w-full disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => void submitSignOff()}
               >
                 {signOffBusy ? "Recording Sign-Off…" : "Record Auditable Engineer Sign-Off"}
@@ -729,6 +828,7 @@ export default function EngineeringDossierDrawer({ projectId }: { projectId: num
                 <p className="rounded bg-emerald-500/15 p-1.5 text-[10px] text-emerald-700 dark:text-emerald-300">
                   Signed by {signOffReceipt.reviewerName} ({signOffReceipt.licenseId}) on Rev #{signOffReceipt.revisionId} · SHA-256{" "}
                   {signOffReceipt.documentSha256.slice(0, 12)}…
+                  {signOffReceipt.credentialId ? ` · Credential ${signOffReceipt.credentialId}` : ""}
                 </p>
               )}
             </div>

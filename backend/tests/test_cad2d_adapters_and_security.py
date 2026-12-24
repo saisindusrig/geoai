@@ -246,18 +246,22 @@ def test_cadcraft_adapter_version_pin_license_and_conversion(tmp_path, monkeypat
 import sys
 from pathlib import Path
 args = sys.argv[1:]
-if args == ["--version"]:
+if args == ["info"]:
     print("cadcraft-cli 0.22.1")
-elif args[0] == "validate":
-    print("VALID DXF")
-elif args[0] in ("convert", "render"):
-    out_idx = args.index("-o") + 1
-    out_p = Path(args[out_idx])
+elif len(args) == 4 and args[:3] == ["run", "--cmd", "audit"]:
+    assert Path(args[3]).is_file()
+    print("AUDIT OK")
+elif len(args) == 3 and args[0] == "convert":
     in_p = Path(args[1])
+    out_p = Path(args[2])
+    assert in_p.is_file()
     if out_p.suffix == ".svg":
         out_p.write_text("<svg xmlns='http://www.w3.org/2000/svg'><line x1='0' y1='0' x2='5' y2='0'/></svg>", encoding="utf-8")
     else:
         out_p.write_bytes(in_p.read_bytes())
+else:
+    sys.stderr.write(f"Unexpected args: {args}\\n")
+    sys.exit(2)
 """,
     )
     monkeypatch.setattr(settings, "CADCRAFT_CLI_PATH", str(cc_good))
@@ -492,16 +496,24 @@ def test_registry_and_qualify_honest_503_when_external_absent(monkeypatch, capsy
         export_via_external_engine(doc, ext="dwg")
     assert exc_info.value.status_code == 503
     assert exc_info.value.detail["code"] == "CAD_ENGINE_UNAVAILABLE"
+    assert isinstance(exc_info.value.detail["available_engines"], list)
+
+    with pytest.raises(CadEngineUnavailableError) as exc_unknown:
+        export_via_external_engine(doc, ext="svg", preferred_engine="nonexistent_engine")
+    assert exc_unknown.value.status_code == 503
+    assert isinstance(exc_unknown.value.detail["available_engines"], list)
 
     rc = qualify.main(["--json"])
     assert rc == 0
     captured = json.loads(capsys.readouterr().out)
     assert captured["builtin_ready"] is True
-    corpus = {r["engine_id"]: r["status"] for r in captured["golden_corpus"]}
+    corpus_rows = {r["engine_id"]: r for r in captured["golden_corpus"]}
+    corpus = {k: v["status"] for k, v in corpus_rows.items()}
     assert corpus["ezdxf"] == "passed"
     assert corpus["reportlab"] == "passed"
     assert corpus["struvocivil-svg"] == "passed"
     assert corpus["cadcraft"] == "skipped_unavailable"
+    assert corpus_rows["cadcraft"]["skip_code"] == "SKIPPED_NO_BINARY"
     assert corpus["freecad"] == "skipped_unavailable"
     assert corpus["librecad"] == "skipped_unavailable"
     assert corpus["qcad"] == "skipped_unavailable"
@@ -537,11 +549,11 @@ def test_gateway_accepts_ac1012_ac1014_and_ingestor_wires_qualified_engines(tmp_
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = 4
     msp = doc.modelspace()
-    msp.add_line((0.0, 0.0), (12000.0, 0.0), dxfattribs={"layer": "GRID"})
+    msp.add_line((0.0, 0.0), (6000.0, 0.0), dxfattribs={"layer": "GRID"})
     msp.add_line((0.0, 0.0), (0.0, 8000.0), dxfattribs={"layer": "GRID"})
     buf = io.StringIO()
     doc.write(buf)
-    valid_dxf_bytes = buf.getvalue().encode("utf-8")
+    valid_dxf_bytes = buf.getvalue().replace("\n", "\r\n").encode("utf-8")
 
     cc_dwg = _write_fake_cli(
         tmp_path / "cc_dwg",
@@ -550,10 +562,13 @@ def test_gateway_accepts_ac1012_ac1014_and_ingestor_wires_qualified_engines(tmp_
 import sys
 from pathlib import Path
 args = sys.argv[1:]
-if args == ["--version"]:
+if args == ["info"]:
     print("cadcraft-cli 0.22.1")
-elif args[0] == "convert":
-    Path(args[args.index("-o") + 1]).write_bytes({valid_dxf_bytes!r})
+elif len(args) == 3 and args[0] == "convert":
+    assert Path(args[1]).is_file()
+    Path(args[2]).write_bytes({valid_dxf_bytes!r})
+else:
+    sys.exit(2)
 """,
     )
     monkeypatch.setattr(settings, "CADCRAFT_CLI_PATH", str(cc_dwg))
@@ -562,9 +577,11 @@ elif args[0] == "convert":
     assert ok_sum.detected_format == "dwg"
     assert ok_sum.extracted_facts["dwg_version"] == "AC1012"
     assert ok_sum.extracted_facts["dwg_converter"] == "cadcraft"
-    assert ok_sum.extracted_facts["bounds_m"]["span_x_m"] == pytest.approx(12.0)
+    assert ok_sum.extracted_facts["bounds_m"]["span_x_m"] == pytest.approx(6.0, abs=1e-6)
+    assert ok_sum.extracted_facts["bounds_m"]["span_y_m"] == pytest.approx(8.0, abs=1e-6)
 
     # ezdxf DXF ingestor remains primary and untouched
     dxf_sum = ingest_dxf(valid_dxf_bytes, attachment_id="att_dxf", filename="plan.dxf", sha256=hashlib.sha256(valid_dxf_bytes).hexdigest())
     assert dxf_sum.quarantined is False
     assert dxf_sum.detected_format == "dxf"
+    assert dxf_sum.extracted_facts["bounds_m"]["span_x_m"] == pytest.approx(6.0, abs=1e-6)

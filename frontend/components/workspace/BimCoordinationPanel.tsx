@@ -15,7 +15,8 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { api, formatApiErrorMessage } from "@/lib/api";
+import { api, ApiError, apiUrl, authenticatedFetch, formatApiErrorMessage } from "@/lib/api";
+import { parseApiErrorPayload } from "@/lib/api-errors";
 import type { EditableModelComponent } from "@/lib/types";
 import { useProjectStore } from "@/stores/projectStore";
 import { Button } from "@/components/ui/button";
@@ -200,17 +201,33 @@ export default function BimCoordinationPanel({
     setError(null);
     setBanner(null);
     try {
-      const ifcText = await file.text();
-      const created = await api.post<FederatedModelSummary>(
-        `/api/projects/${projectId}/bim-coordination/federate-ifc`,
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("discipline", ifcDiscipline);
+      formData.append("name", file.name);
+      formData.append("offset_x", "0");
+      formData.append("offset_y", "0");
+      formData.append("offset_z", String(Number.isFinite(ifcOffsetZ) ? ifcOffsetZ : 0));
+      formData.append("rotation_z_deg", "0");
+
+      const res = await authenticatedFetch(
+        apiUrl(`/api/projects/${projectId}/bim-coordination/federate-ifc`),
         {
-          filename: file.name,
-          discipline: ifcDiscipline,
-          ifc_text: ifcText,
-          offset_xyz: [0, 0, Number.isFinite(ifcOffsetZ) ? ifcOffsetZ : 0],
-          rotation_z_deg: 0,
+          method: "POST",
+          body: formData,
         },
       );
+      if (!res.ok) {
+        let body: unknown = null;
+        try {
+          body = await res.json();
+        } catch {
+          body = null;
+        }
+        const parsed = parseApiErrorPayload(res.status, body, res.headers.get("X-Request-ID"));
+        throw new ApiError(parsed.status, parsed.message, parsed.detail, parsed.requestId, parsed.code);
+      }
+      const created = (await res.json()) as FederatedModelSummary;
       setBanner(
         `Federated ${created.discipline} model '${file.name}' (${created.componentCount} 3D elements). Run clash check to audit intersections.`,
       );

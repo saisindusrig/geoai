@@ -689,6 +689,270 @@ def _build_detailed_shell_grid_mesh(
     return bars[0] if len(bars) == 1 else trimesh.util.concatenate(bars)
 
 
+def _build_freeform_recipe_mesh(
+    profile: str,
+    geom: dict[str, Any],
+    obj: dict[str, Any],
+    w_m: float,
+    h_m: float,
+    l_m: float,
+    t_m: float,
+    *,
+    detailed: bool,
+) -> trimesh.Trimesh:
+    """Build watertight Trimesh for freeform_loft/revolve/sweep/shell/boolean matching OCP B-Rep."""
+    from app.services.design.arch_freeform_cad import (
+        _build_primitive_trimesh,
+        _dedupe_loop,
+        _polygon_signed_area_xy,
+        _resample_closed_loop_2d,
+        _revolve_trimesh,
+        _skin_rings_watertight,
+        _sweep_trimesh,
+        _voxel_boolean_trimesh,
+    )
+
+    fr = geom.get("freeform_recipe") if isinstance(geom.get("freeform_recipe"), dict) else {}
+
+    if profile == "freeform_shell":
+        grid_m = fr.get("shell_grid_m") or geom.get("shell_grid")
+        thk_m = max(0.015, float(fr.get("shell_thickness_mm") or t_m * 1000.0) / 1000.0)
+        if isinstance(grid_m, list) and len(grid_m) >= 2 and isinstance(grid_m[0], list) and len(grid_m[0]) >= 2:
+            if fr.get("shell_grid_m"):
+                pos_ref: list[float] | tuple[float, ...] = [0.0, 0.0, 0.0]
+            else:
+                pos_ref = (
+                    obj.get("center")
+                    or (obj.get("transform") or {}).get("position")
+                    or ((obj.get("universal") or {}).get("placement") or {}).get("position_m")
+                    or [0.0, 0.0, 0.0]
+                )
+            return _build_thickened_shell_grid_mesh(grid_m, pos_ref, thk_m)
+        fallback_grid = [
+            [[float(x), float(y), 0.4 * float(x) * float(y) / max(1.0, w_m)] for x in np.linspace(-0.5 * w_m, 0.5 * w_m, 7)]
+            for y in np.linspace(-0.5 * h_m, 0.5 * h_m, 7)
+        ]
+        return _build_thickened_shell_grid_mesh(fallback_grid, [0.0, 0.0, 0.0], thk_m)
+
+    if profile == "freeform_loft":
+        profiles = fr.get("profiles_xy_or_xyz_m")
+        heights_m = fr.get("heights_m")
+        if not profiles or len(profiles) < 2:
+            return trimesh.creation.box(extents=[w_m, h_m, max(0.02, t_m)])
+        has_z = len(profiles[0][0]) >= 3
+        if not has_z:
+            if heights_m is None:
+                heights_m = [float(i) * 3.5 for i in range(len(profiles))]
+            if len(heights_m) != len(profiles):
+                raise ValueError("heights_m length must match profiles length.")
+        raw_loops = [_dedupe_loop(np.asarray(pr, dtype=np.float64)) for pr in profiles]
+        n_target = max(len(pr) for pr in raw_loops)
+        same_count = len({len(pr) for pr in raw_loops}) == 1
+        rings_3d: list[np.ndarray] = []
+        rings_2d: list[np.ndarray] = []
+        for idx, loop in enumerate(raw_loops):
+            loop_n = loop if same_count else _resample_closed_loop_2d(loop, n_target)
+            xy = loop_n[:, :2]
+            if _polygon_signed_area_xy(xy) < 0.0:
+                loop_n = loop_n[::-1].copy()
+                xy = loop_n[:, :2]
+            if has_z and loop_n.shape[1] >= 3:
+                ring3 = loop_n[:, :3]
+            else:
+                z_val = float(heights_m[idx])
+                ring3 = np.column_stack([xy, np.full(len(xy), z_val, dtype=np.float64)])
+            rings_3d.append(ring3)
+            rings_2d.append(xy)
+
+        k_edge = 8 if detailed else 3
+
+        def _subdiv_ring(pts3: np.ndarray) -> np.ndarray:
+            out_pts: list[np.ndarray] = []
+            m = len(pts3)
+            for i_e in range(m):
+                a_p, b_p = pts3[i_e], pts3[(i_e + 1) % m]
+                for s_e in range(k_edge):
+                    t_e = s_e / k_edge
+                    out_pts.append((1.0 - t_e) * a_p + t_e * b_p)
+            return np.asarray(out_pts, dtype=np.float64)
+
+        sub_rings_3d = [_subdiv_ring(r) for r in rings_3d]
+        sub_steps = 8 if detailed else 3
+        dense_rings: list[np.ndarray] = [sub_rings_3d[0]]
+        for r_idx in range(len(sub_rings_3d) - 1):
+            r0, r1 = sub_rings_3d[r_idx], sub_rings_3d[r_idx + 1]
+            for s_idx in range(1, sub_steps + 1):
+                alpha = s_idx / sub_steps
+                dense_rings.append((1.0 - alpha) * r0 + alpha * r1)
+        verts, faces = _skin_rings_watertight(
+            dense_rings,
+            cap_start_2d=sub_rings_3d[0][:, :2],
+            cap_end_2d=sub_rings_3d[-1][:, :2],
+        )
+        mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=True)
+        trimesh.repair.fix_normals(mesh)
+        if mesh.volume < 0:
+            mesh.invert()
+        return mesh
+
+    if profile == "freeform_revolve":
+        prof_rz = fr.get("profile_rz_m")
+        if not prof_rz or len(prof_rz) < 3:
+            r_in = max(0.25, w_m * 0.25)
+            r_out = max(r_in + 0.1, w_m * 0.5)
+            prof_rz = [[r_in, -0.5 * h_m], [r_out, -0.5 * h_m], [r_out, 0.5 * h_m], [r_in, 0.5 * h_m]]
+        angle_deg = float(fr.get("angle_deg") or 360.0)
+        axis = str(fr.get("axis") or "z").lower()
+        if axis not in ("x", "y", "z"):
+            axis = "z"
+        raw_segs = int(fr.get("segments") or 32)
+        segs = max(64, raw_segs) if detailed else max(24, raw_segs)
+        verts, faces = _revolve_trimesh(prof_rz, angle_deg, segs, axis)  # type: ignore[arg-type]
+        mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=True)
+        trimesh.repair.fix_normals(mesh)
+        if mesh.volume < 0:
+            mesh.invert()
+        return mesh
+
+    if profile == "freeform_sweep":
+        sec_xy = fr.get("section_xy_m") or [
+            [-0.5 * w_m, -0.5 * h_m],
+            [0.5 * w_m, -0.5 * h_m],
+            [0.5 * w_m, 0.5 * h_m],
+            [-0.5 * w_m, 0.5 * h_m],
+        ]
+        spine_pts = fr.get("spine_points_m") or [[-0.5 * l_m, 0.0, 0.0], [0.5 * l_m, 0.0, 0.0]]
+        twist_deg = float(fr.get("twist_deg") or 0.0)
+        segs = max(32, len(spine_pts) * 8) if detailed else max(12, len(spine_pts) * 4)
+        verts, faces = _sweep_trimesh(sec_xy, [list(pt) for pt in spine_pts], segs, twist_deg)
+        mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=True)
+        trimesh.repair.fix_normals(mesh)
+        if mesh.volume < 0:
+            mesh.invert()
+        return mesh
+
+    if profile == "freeform_boolean":
+        bop = str(fr.get("boolean_op") or "difference").lower()
+        spec_a = fr.get("shape_a") or {"kind": "box", "center_m": [0.0, 0.0, 0.0], "size_m": [w_m, h_m, t_m]}
+        spec_b = fr.get("shape_b") or {"kind": "box", "center_m": [0.0, 0.0, 0.0], "size_m": [0.5 * w_m, 0.5 * h_m, t_m + 0.1]}
+
+        ka = str(spec_a.get("kind") or "box").lower()
+        kb = str(spec_b.get("kind") or "box").lower()
+        if ka == "box" and kb in ("box", "cylinder"):
+            import shapely
+            from shapely.geometry import Point, box as shapely_box
+
+            ca = [float(v) for v in (spec_a.get("center_m") or spec_a.get("center") or (0.0, 0.0, 0.0))]
+            sa = [float(v) for v in (spec_a.get("size_m") or spec_a.get("size") or (w_m, h_m, t_m))]
+            cb = [float(v) for v in (spec_b.get("center_m") or spec_b.get("center") or (0.0, 0.0, 0.0))]
+            if kb == "box":
+                sb = [float(v) for v in (spec_b.get("size_m") or spec_b.get("size") or (0.5 * w_m, 0.5 * h_m, t_m))]
+            else:
+                rb = float(spec_b.get("radius_m") or 1.0)
+                hb = float(spec_b.get("height_m") or 1.0)
+                sb = [2.0 * rb, 2.0 * rb, hb]
+
+            cand_axes = (2,) if kb == "cylinder" else (2, 1, 0)
+            for ax_idx in cand_axes:
+                a_lo, a_hi = ca[ax_idx] - 0.5 * sa[ax_idx], ca[ax_idx] + 0.5 * sa[ax_idx]
+                b_lo, b_hi = cb[ax_idx] - 0.5 * sb[ax_idx], cb[ax_idx] + 0.5 * sb[ax_idx]
+                if bop == "difference" and b_lo <= a_lo + 1e-6 and b_hi >= a_hi - 1e-6:
+                    u_idx, v_idx = ((0, 1) if ax_idx == 2 else ((0, 2) if ax_idx == 1 else (1, 2)))
+                    pa_2d = shapely_box(
+                        ca[u_idx] - 0.5 * sa[u_idx],
+                        ca[v_idx] - 0.5 * sa[v_idx],
+                        ca[u_idx] + 0.5 * sa[u_idx],
+                        ca[v_idx] + 0.5 * sa[v_idx],
+                    )
+                    if kb == "cylinder":
+                        pb_2d = Point(cb[u_idx], cb[v_idx]).buffer(float(spec_b.get("radius_m") or 1.0), quad_segs=16)
+                    else:
+                        pb_2d = shapely_box(
+                            cb[u_idx] - 0.5 * sb[u_idx],
+                            cb[v_idx] - 0.5 * sb[v_idx],
+                            cb[u_idx] + 0.5 * sb[u_idx],
+                            cb[v_idx] + 0.5 * sb[v_idx],
+                        )
+                    diff_poly = pa_2d.difference(pb_2d)
+                    polys = list(getattr(diff_poly, "geoms", [diff_poly]))
+                    ext_meshes: list[trimesh.Trimesh] = []
+                    for poly in polys:
+                        if poly.is_empty or poly.area <= 1e-8:
+                            continue
+                        depth = sa[ax_idx]
+                        z0, z1 = -0.5 * depth, 0.5 * depth
+                        v_list: list[tuple[float, float, float]] = []
+                        f_list: list[tuple[int, int, int]] = []
+                        # Triangulate 2D polygon with holes via Shapely CDT
+                        cdt = shapely.constrained_delaunay_triangles(poly)
+                        for tri_geom in getattr(cdt, "geoms", []):
+                            coords = list(tri_geom.exterior.coords)[:-1]
+                            if len(coords) != 3:
+                                continue
+                            (x0, y0), (x1, y1), (x2, y2) = coords
+                            area2 = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+                            if abs(area2) <= 1e-12:
+                                continue
+                            if area2 < 0.0:
+                                (x1, y1), (x2, y2) = (x2, y2), (x1, y1)
+                            b_idx = len(v_list)
+                            v_list.extend([(x0, y0, z0), (x1, y1, z0), (x2, y2, z0)])
+                            f_list.append((b_idx, b_idx + 2, b_idx + 1))
+                            t_idx = len(v_list)
+                            v_list.extend([(x0, y0, z1), (x1, y1, z1), (x2, y2, z1)])
+                            f_list.append((t_idx, t_idx + 1, t_idx + 2))
+                        # Side walls for exterior (CCW) and interiors (CW)
+                        loops: list[list[tuple[float, float]]] = [
+                            [(float(x), float(y)) for x, y in poly.exterior.coords[:-1]]
+                        ]
+                        for ir in poly.interiors:
+                            loops.append([(float(x), float(y)) for x, y in ir.coords[:-1]])
+                        for l_idx, lpts in enumerate(loops):
+                            is_hole = l_idx > 0
+                            if (not is_hole and _polygon_signed_area_2d(lpts) < 0.0) or (
+                                is_hole and _polygon_signed_area_2d(lpts) > 0.0
+                            ):
+                                lpts = list(reversed(lpts))
+                            m_l = len(lpts)
+                            for i_l in range(m_l):
+                                x0, y0 = lpts[i_l]
+                                x1, y1 = lpts[(i_l + 1) % m_l]
+                                w_base = len(v_list)
+                                v_list.extend([(x0, y0, z0), (x1, y1, z0), (x1, y1, z1), (x0, y0, z1)])
+                                f_list.append((w_base, w_base + 1, w_base + 2))
+                                f_list.append((w_base, w_base + 2, w_base + 3))
+                        em = trimesh.Trimesh(
+                            vertices=np.asarray(v_list, dtype=np.float64),
+                            faces=np.asarray(f_list, dtype=np.int64),
+                            process=True,
+                        )
+                        if ax_idx == 2:
+                            em.apply_translation([0.0, 0.0, ca[2]])
+                        elif ax_idx == 1:
+                            em.apply_transform(trimesh.transformations.rotation_matrix(-math.pi * 0.5, [1.0, 0.0, 0.0]))
+                            em.apply_translation([0.0, ca[1], 0.0])
+                        else:
+                            em.apply_transform(trimesh.transformations.rotation_matrix(math.pi * 0.5, [0.0, 1.0, 0.0]))
+                            em.apply_translation([ca[0], 0.0, 0.0])
+                        ext_meshes.append(em)
+                    if ext_meshes:
+                        res_m = ext_meshes[0] if len(ext_meshes) == 1 else trimesh.util.concatenate(ext_meshes)
+                        trimesh.repair.fix_normals(res_m)
+                        if res_m.volume < 0:
+                            res_m.invert()
+                        return res_m
+
+        ma = _build_primitive_trimesh(spec_a)
+        mb = _build_primitive_trimesh(spec_b)
+        res = _voxel_boolean_trimesh(bop, ma, mb)  # type: ignore[arg-type]
+        trimesh.repair.fix_normals(res)
+        if res.volume < 0:
+            res.invert()
+        return res
+
+    raise ValueError(f"Unsupported freeform profile '{profile}'.")
+
+
 def build_cad_universal_mesh(
     obj: dict[str, Any],
     *,
@@ -1741,6 +2005,15 @@ def build_cad_universal_mesh(
                 top_f = trimesh.creation.cylinder(radius=max(0.02, min(w_m, t_m) * 0.28), height=max(0.03, h_m * 0.35), sections=10)
                 top_f.apply_translation([0.0, 0.0, 0.35 * h_m])
                 parts.append(top_f)
+
+    elif profile in (
+        "freeform_loft",
+        "freeform_revolve",
+        "freeform_sweep",
+        "freeform_shell",
+        "freeform_boolean",
+    ):
+        parts.append(_build_freeform_recipe_mesh(profile, geom, obj, w_m, h_m, l_m, t_m, detailed=detailed))
 
     if not parts:
         if strict:

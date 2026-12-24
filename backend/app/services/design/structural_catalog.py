@@ -54,6 +54,7 @@ def _sv(
     taper_deg: float | None = None,
     lip: float | None = None,
     vent_dia: float | None = None,
+    freeform_recipe: dict[str, Any] | None = None,
     grade: str = "Fe 500 / M30",
     yield_mpa: float | None = 250.0,
 ) -> dict[str, Any]:
@@ -88,6 +89,8 @@ def _sv(
         out["lip_mm"] = lip
     if vent_dia is not None:
         out["vent_hole_dia_mm"] = vent_dia
+    if freeform_recipe is not None:
+        out["freeform_recipe"] = freeform_recipe
     return out
 
 
@@ -182,6 +185,19 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
             _sv("RCC-DROP-2400", "2400x2400x250 mm Flat Slab Drop Panel", w=2400, h=2400, thk=250, grade="M35 Concrete", yield_mpa=35.0),
             _sv("RCC-WAFFLE-400", "400 mm Waffle / Ribbed Slab Module", w=6000, h=6000, thk=400, grade="M35 Concrete", yield_mpa=35.0),
             _sv("PC-HC-200", "1200x200 mm Precast Hollow-Core Plank", w=1200, h=6000, thk=200, grade="M45 Precast", yield_mpa=45.0),
+            _sv(
+                "RCC-FREEFORM-BOOLEAN",
+                "Sculpted Voided RCC Transfer Massing",
+                w=8000, h=8000, thk=600, length=8000,
+                freeform_recipe={
+                    "operation": "freeform_boolean",
+                    "boolean_op": "difference",
+                    "shape_a": {"kind": "box", "center_m": [0.0, 0.0, 0.0], "size_m": [8.0, 8.0, 0.6]},
+                    "shape_b": {"kind": "cylinder", "center_m": [0.0, 0.0, 0.0], "radius_m": 1.6, "height_m": 1.0},
+                },
+                grade="M40 Sculpted Transfer Slab",
+                yield_mpa=40.0,
+            ),
         ],
     },
     {
@@ -447,6 +463,19 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "variants": [
             _sv("GL28H-200X640", "200x640 mm GL28h Long-Span Beam", w=200, h=640, length=12000, grade="GL28h Spruce", yield_mpa=28.0),
             _sv("GL32H-240X900-ARCH", "240x900 mm GL32h Parabolic Arch Rib", w=240, h=900, length=18000, grade="GL32h Spruce", yield_mpa=32.0),
+            _sv(
+                "GL32H-FREEFORM-SWEEP",
+                "Swept Curved Glulam Arch Spine Rib",
+                w=240, h=750, thk=240, length=14000,
+                freeform_recipe={
+                    "operation": "freeform_sweep",
+                    "section_xy_m": [[-0.12, -0.375], [0.12, -0.375], [0.12, 0.375], [-0.12, 0.375]],
+                    "spine_points_m": [[-7.0, 0.0, 0.0], [-3.5, 0.0, 2.8], [0.0, 0.0, 3.8], [3.5, 0.0, 2.8], [7.0, 0.0, 0.0]],
+                    "twist_deg": 0.0,
+                },
+                grade="GL32h Curved Spruce",
+                yield_mpa=32.0,
+            ),
         ],
     },
     {
@@ -495,6 +524,53 @@ STRUCTURAL_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "variants": [
             _sv("HYPAR-16X16X120", "16x16 m Hyperbolic Paraboloid Thin Shell (120mm)", w=16000, h=16000, thk=120, grade="M40 Fiber Shotcrete", yield_mpa=40.0),
             _sv("DOME-DIA20X150", "20 m Dia Ribbed / Spherical Thin Dome (150mm)", w=20000, h=20000, thk=150, grade="M40 Shell Concrete", yield_mpa=40.0),
+            _sv(
+                "FREEFORM-SHELL-16X16",
+                "Freeform Double-Curved Thin Shell (120mm)",
+                w=16000, h=16000, thk=120, length=16000,
+                freeform_recipe={
+                    "operation": "freeform_shell",
+                    "shell_grid_m": [
+                        [[-8.0 + 4.0 * c, -8.0 + 4.0 * r, round(2.5 - 0.018 * ((-8.0 + 4.0 * c) ** 2 + (-8.0 + 4.0 * r) ** 2), 4)] for c in range(5)]
+                        for r in range(5)
+                    ],
+                    "shell_thickness_mm": 120.0,
+                },
+                grade="M40 Fiber Shotcrete",
+                yield_mpa=40.0,
+            ),
+            _sv(
+                "FREEFORM-REVOLVE-VAULT",
+                "Revolved Rotational Pavilion Shell (150mm)",
+                w=12000, h=5600, thk=150, length=12000,
+                freeform_recipe={
+                    "operation": "freeform_revolve",
+                    "profile_rz_m": [[5.8, 0.0], [6.0, 0.0], [5.2, 2.5], [3.5, 4.5], [1.2, 5.6], [1.0, 5.6], [3.3, 4.35], [5.0, 2.4]],
+                    "angle_deg": 360.0,
+                    "axis": "z",
+                    "segments": 32,
+                },
+                grade="M40 Shell Concrete",
+                yield_mpa=40.0,
+            ),
+            _sv(
+                "FREEFORM-LOFT-ATRIUM",
+                "Lofted Multi-Section Freeform Atrium Shell",
+                w=14000, h=12000, thk=200, length=14000,
+                freeform_recipe={
+                    "operation": "freeform_loft",
+                    "profiles_xy_or_xyz_m": [
+                        [[7.0, 0.0], [4.95, 4.95], [0.0, 7.0], [-4.95, 4.95], [-7.0, 0.0], [-4.95, -4.95], [0.0, -7.0], [4.95, -4.95]],
+                        [[5.5, 1.5], [3.1, 5.1], [-1.5, 5.5], [-5.1, 3.1], [-5.5, -1.5], [-3.1, -5.1], [1.5, -5.5], [5.1, -3.1]],
+                        [[4.0, 2.2], [1.4, 4.4], [-2.2, 4.0], [-4.4, 1.4], [-4.0, -2.2], [-1.4, -4.4], [2.2, -4.0], [4.4, -1.4]],
+                    ],
+                    "heights_m": [0.0, 6.0, 12.0],
+                    "ruled": True,
+                    "closed": True,
+                },
+                grade="M40 Architectural Shell",
+                yield_mpa=40.0,
+            ),
         ],
     },
     {
@@ -589,6 +665,7 @@ def build_structural_component(
     assembly_role: str | None = None,
     installation_stage: str = "primary_frame_erection",
     code_utilization_ratio: float | None = None,
+    freeform_recipe: dict[str, Any] | None = None,
     extras: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     entry = _catalog_by_id().get(catalog_id)
@@ -643,7 +720,8 @@ def build_structural_component(
         "analytical_node_j": analytical_node_j,
         "load_udl_kn_m": load_udl_kn_m,
         "shell_grid": shell_grid,
-        "dimension_source": "custom" if ov else "standard_catalog",
+        "freeform_recipe": ov.get("freeform_recipe") or freeform_recipe or variant.get("freeform_recipe"),
+        "dimension_source": "custom" if (ov or freeform_recipe is not None) else "standard_catalog",
     }
 
     tmp = UniversalComponentProperties.model_validate({

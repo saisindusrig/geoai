@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.core.project_access import (
     ALL_STUDIOS,
     require_project_access,
+    require_project_capability,
 )
 from app.db.models import (
     BimCoordinationIssue,
@@ -369,28 +370,13 @@ def _require_reviewer_or_owner(
     user_id: int,
     studio_id: StudioLiteral,
 ) -> tuple[Project, str, list[str]]:
-    project, role, allowed_studios = require_project_access(db, project_id, user_id, min_role="reviewer")
-    if role not in ("reviewer", "owner"):
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "INSUFFICIENT_PROJECT_ROLE",
-                "message": f"Role '{role}' cannot approve or reject studios; requires 'reviewer' or 'owner'.",
-                "required_role": "reviewer",
-                "actual_role": role,
-            },
-        )
-    if role == "reviewer" and allowed_studios and studio_id not in allowed_studios:
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "STUDIO_ACCESS_DENIED",
-                "message": f"User does not have reviewer access to '{studio_id}' studio on this project.",
-                "studio_id": studio_id,
-                "allowed_studios": allowed_studios,
-            },
-        )
-    return project, role, allowed_studios
+    return require_project_capability(
+        db,
+        project_id,
+        user_id,
+        "studio:technical_review",
+        studio_id=studio_id,
+    )
 
 
 def _ensure_scenario_and_head(db: Session, project: Project, *, collaborative_mode: bool = True) -> tuple[DesignScenario, ProjectHead]:
@@ -839,20 +825,25 @@ class FederatedBimService:
     def _derive_readiness_state(
         self,
         *,
+        head_doc: dict[str, Any] | None = None,
         components: list[dict[str, Any]],
         qa_passed: bool,
         blocking_clashes: int,
-        is_approved: bool,
-        reval_status: str,
+        is_approved: bool = False,
+        reval_status: str = "idle",
     ) -> DesignReadinessLiteral:
-        if not components:
-            return "CONCEPTUAL"
-        lod_info = evaluate_lod_status(components)
-        if not lod_info.get("lod_detailed"):
-            return "PRELIMINARY"
-        if qa_passed and blocking_clashes == 0 and reval_status not in ("queued", "running", "attention_required", "failed"):
-            return "COMPUTATIONALLY_VERIFIED" if is_approved else "DETAILED"
-        return "DETAILED"
+        from app.services.governance.export_readiness_gate import _derive_readiness_state as _gate_derive_readiness
+
+        _ = is_approved
+        return _gate_derive_readiness(
+            head_doc=head_doc,
+            components=components,
+            qa_passed=qa_passed,
+            blocking_clashes=blocking_clashes,
+            no_blockers=True,
+            reval_blocked=reval_status in ("queued", "running", "attention_required", "failed"),
+            has_unverified_assumed=False,
+        )
 
     def _evaluate_gate_internal(
         self,
@@ -1248,11 +1239,14 @@ class FederatedBimService:
         *,
         if_match: str | None,
         user_id: int,
+        commit: bool = True,
+        emit_event: bool = True,
     ) -> StudioWorkingStateResponse:
         sid = _validate_studio_id(studio_id)
         _, role, allowed_studios = require_project_access(
             db, project_id, user_id, min_role="editor", studio_id=sid
         )
+        lock_project(db, project_id)
         wm = self.get_or_init_working_model(db, project_id, sid, user_id=user_id)
         _require_if_match(if_match, wm.working_etag, changed_scope=f"studio:{sid}:draft")
 
@@ -1286,22 +1280,26 @@ class FederatedBimService:
         wm.updated_by = user_id
         wm.updated_at = _utcnow()
 
-        _emit_project_event(
-            db,
-            project_id=project_id,
-            event_type="studio.draft_saved",
-            actor_id=user_id,
-            studio_id=sid,
-            etag=new_etag,
-            payload={
-                "studio_id": sid,
-                "working_revision_number": new_rev_num,
-                "component_count": len(normalized_comps),
-                "comment": req.comment,
-            },
-        )
-        db.commit()
-        db.refresh(wm)
+        if emit_event:
+            _emit_project_event(
+                db,
+                project_id=project_id,
+                event_type="studio.draft_saved",
+                actor_id=user_id,
+                studio_id=sid,
+                etag=new_etag,
+                payload={
+                    "studio_id": sid,
+                    "working_revision_number": new_rev_num,
+                    "component_count": len(normalized_comps),
+                    "comment": req.comment,
+                },
+            )
+        if commit:
+            db.commit()
+            db.refresh(wm)
+        else:
+            db.flush()
         if (
             normalized_comps
             and db.query(CadDocumentBlob.project_id)
@@ -1312,7 +1310,8 @@ class FederatedBimService:
             from app.services.cad_kernel.studio_parametric_sync import project_3d_delta_to_2d_sheets
 
             project_3d_delta_to_2d_sheets(db, project_id, sid, normalized_comps, user_id)
-            db.refresh(wm)
+            if commit:
+                db.refresh(wm)
         return self._build_working_state_response(db, project_id, wm, role=role, allowed_studios=allowed_studios)
 
     def sync_3d_to_2d(
@@ -1618,6 +1617,11 @@ class FederatedBimService:
         wm.approved_by = None
         wm.approved_at = None
         wm.rejection_reason = None
+        if isinstance(wm.analysis_snapshot_json, dict) and wm.analysis_snapshot_json:
+            updated_asnap = dict(wm.analysis_snapshot_json)
+            updated_asnap["review_branch_parent_revision_id"] = commit_res.revision.id
+            updated_asnap.pop("pending_clarification_id", None)
+            wm.analysis_snapshot_json = updated_asnap
         wm.updated_by = user_id
         wm.updated_at = _utcnow()
 
@@ -1722,6 +1726,7 @@ class FederatedBimService:
         _, role, allowed_studios = require_project_access(
             db, project_id, user_id, min_role="editor", studio_id=sid
         )
+        lock_project(db, project_id)
         wm = self.get_or_init_working_model(db, project_id, sid, user_id=user_id)
         _, head_rev = _get_head_and_revision(db, project_id)
 
@@ -1865,6 +1870,7 @@ class FederatedBimService:
     ) -> StudioWorkingStateResponse:
         sid = _validate_studio_id(studio_id)
         _, role, allowed_studios = _require_reviewer_or_owner(db, project_id, user_id, sid)
+        lock_project(db, project_id)
         wm = self.get_or_init_working_model(db, project_id, sid, user_id=user_id)
 
         gate = self._evaluate_gate_internal(db, project_id, target_studio=sid)
@@ -1928,6 +1934,7 @@ class FederatedBimService:
     ) -> StudioWorkingStateResponse:
         sid = _validate_studio_id(studio_id)
         _, role, allowed_studios = _require_reviewer_or_owner(db, project_id, user_id, sid)
+        lock_project(db, project_id)
         wm = self.get_or_init_working_model(db, project_id, sid, user_id=user_id)
 
         wm.status = "rejected"
@@ -2199,6 +2206,7 @@ class FederatedBimService:
         _, role, allowed_studios = require_project_access(
             db, project_id, user_id, min_role="editor", studio_id=sid
         )
+        lock_project(db, project_id)
         wm = self.get_or_init_working_model(db, project_id, sid, user_id=user_id)
         if wm.status == "approved" and role not in ("owner", "reviewer"):
             raise HTTPException(
@@ -2306,6 +2314,7 @@ class FederatedBimService:
         _, role, allowed_studios = require_project_access(
             db, project_id, user_id, min_role="editor", studio_id=sid
         )
+        lock_project(db, project_id)
         wm = self.get_or_init_working_model(db, project_id, sid, user_id=user_id)
         proposals = list(wm.pending_ai_proposals_json or [])
         target_idx = next(

@@ -57,6 +57,7 @@ def test_new_users_default_to_role_user():
 
 def test_normal_user_cannot_create_rate():
     _ensure_user(10, "user10@test.com", "User Ten", ROLE_USER)
+    _ensure_user(11, "admin11@test.com", "Admin Eleven", ROLE_ADMIN)
     r = client.post(
         "/api/admin/rates",
         json={
@@ -69,7 +70,26 @@ def test_normal_user_cannot_create_rate():
         },
         headers=_auth(10),
     )
-    assert r.status_code == 403
+    # Normal users can save personal custom overrides (is_custom=True), never global default rates.
+    assert r.status_code == 201
+    assert r.json()["is_custom"] is True
+
+    adm = client.post(
+        "/api/admin/rates",
+        json={
+            "region": "default",
+            "item_code": "GLOBAL-ONLY-X",
+            "item_name": "Global Rate",
+            "unit": "m3",
+            "rate": 500,
+            "currency": "INR",
+        },
+        headers=_auth(11),
+    )
+    assert adm.status_code == 201
+    global_id = adm.json()["id"]
+    del_resp = client.delete(f"/api/admin/rates/{global_id}", headers=_auth(10))
+    assert del_resp.status_code == 403
 
 
 def test_admin_can_create_update_delete_rate():
@@ -270,3 +290,206 @@ def test_job_owner_context_still_stored():
     status = jobs.get_status(job_id)
     assert status["user_id"] == 99
     assert status["project_id"] == 88
+
+
+def test_unified_rbac_capability_matrix_blocks_editor_from_review_and_head_accept():
+    from datetime import datetime, timedelta, timezone
+    from fastapi import HTTPException
+    from app.core.project_access import require_project_capability, upsert_project_member
+    from app.db.models import Project
+    from app.services.governance.license_registry import submit_credential, verify_credential
+
+    _ensure_user(201, "rbac_owner@test.com", "Owner", ROLE_USER)
+    _ensure_user(202, "rbac_editor@test.com", "Editor", ROLE_USER)
+    _ensure_user(203, "rbac_reviewer@test.com", "Reviewer", ROLE_USER)
+    _ensure_user(204, "rbac_viewer@test.com", "Viewer", ROLE_USER)
+    _ensure_user(205, "rbac_admin@test.com", "Admin", ROLE_ADMIN)
+
+    db = SessionLocal()
+    try:
+        proj = Project(user_id=201, name="RBAC Matrix Proj", project_type="building")
+        db.add(proj)
+        db.flush()
+        upsert_project_member(db, proj, 202, "editor", ["architecture"])
+        upsert_project_member(db, proj, 203, "reviewer", ["structural"])
+        upsert_project_member(db, proj, 204, "viewer", ["architecture"])
+        db.commit()
+
+        # Editor CANNOT perform studio:technical_review, pipeline:approve_gate, engineering:signoff, or draft:accept_project_head
+        for cap in (
+            "studio:technical_review",
+            "pipeline:approve_gate",
+            "engineering:signoff",
+            "draft:accept_project_head",
+            "project:admin",
+        ):
+            with pytest.raises(HTTPException) as exc:
+                require_project_capability(db, proj.id, 202, cap, studio_id="architecture")
+            assert exc.value.status_code == 403
+
+        # Editor CAN edit & accept working branch in allowed studio, and use cad2d:markup_review / cad2d:publish_cde
+        for cap in ("project:read", "draft:create_or_edit", "draft:accept_working_branch", "cad2d:markup_review", "cad2d:publish_cde"):
+            _, role, _ = require_project_capability(db, proj.id, 202, cap, studio_id="architecture")
+            assert role == "editor"
+
+        # Reviewer CAN review & approve gate in structural studio, and cad2d:markup_review, CANNOT edit or accept head or publish CDE
+        for cap in ("project:read", "studio:technical_review", "pipeline:approve_gate", "cad2d:markup_review"):
+            _, role, _ = require_project_capability(db, proj.id, 203, cap, studio_id="structural")
+            assert role == "reviewer"
+        for cap in ("draft:create_or_edit", "draft:accept_working_branch", "draft:accept_project_head", "cad2d:publish_cde"):
+            with pytest.raises(HTTPException) as exc:
+                require_project_capability(db, proj.id, 203, cap, studio_id="structural")
+            assert exc.value.status_code == 403
+
+        # Viewer can only read
+        require_project_capability(db, proj.id, 204, "project:read")
+        with pytest.raises(HTTPException) as exc_v:
+            require_project_capability(db, proj.id, 204, "cad2d:markup_review", studio_id="architecture")
+        assert exc_v.value.status_code == 403
+
+        # engineering:signoff enforces verified license credential
+        with pytest.raises(HTTPException) as exc_no_lic:
+            require_project_capability(db, proj.id, 203, "engineering:signoff", studio_id="structural", jurisdiction="IN")
+        assert exc_no_lic.value.status_code == 403
+
+        cred = submit_credential(
+            db,
+            user_id=203,
+            license_number="IN-PE-9921",
+            licensing_authority="COA-IN",
+            jurisdiction="IN",
+            disciplines=["structural"],
+            evidence_document_sha256="a" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=90),
+        )
+        verify_credential(
+            db,
+            credential_id=cred.id,
+            admin_user_id=205,
+            verification_method="ADMIN_DOCUMENT_ATTESTATION",
+        )
+        _, role, _ = require_project_capability(
+            db,
+            proj.id,
+            203,
+            "engineering:signoff",
+            studio_id="structural",
+            jurisdiction="IN",
+            disciplines=["structural"],
+        )
+        assert role == "reviewer"
+
+        # Owner can accept project_head
+        _, owner_role, _ = require_project_capability(db, proj.id, 201, "draft:accept_project_head")
+        assert owner_role == "owner"
+    finally:
+        db.close()
+
+
+def test_admin_license_routes_submit_verify_self_block_and_revoke():
+    from datetime import datetime, timedelta, timezone
+    from app.db.models import GeneratedFile, LicensedCredentialAuditEvent, Project
+
+    _ensure_user(210, "lic_eng@test.com", "Lic Eng", ROLE_USER)
+    _ensure_user(211, "lic_admin@test.com", "Lic Admin", ROLE_ADMIN)
+    _ensure_user(212, "lic_self_admin@test.com", "Lic Self Admin", ROLE_ADMIN)
+
+    exp = (datetime.now(timezone.utc) + timedelta(days=120)).isoformat()
+
+    # Non-admin cannot list admin licenses
+    assert client.get("/api/admin/licenses", headers=_auth(210)).status_code == 403
+
+    # Engineer submits credential -> 201 PENDING_VERIFICATION
+    sub_r = client.post(
+        "/api/licenses/submit",
+        json={
+            "license_number": "ROUTE-PE-101",
+            "licensing_authority": "NSPE",
+            "jurisdiction": "US",
+            "disciplines": ["structural"],
+            "evidence_document_sha256": "b" * 64,
+            "expires_at": exp,
+        },
+        headers=_auth(210),
+    )
+    assert sub_r.status_code == 201, sub_r.text
+    cred_id = sub_r.json()["credential"]["id"]
+    assert sub_r.json()["credential"]["status"] == "PENDING_VERIFICATION"
+
+    # Mine lists it
+    mine_r = client.get("/api/licenses/mine", headers=_auth(210))
+    assert mine_r.status_code == 200
+    assert any(c["id"] == cred_id for c in mine_r.json()["credentials"])
+
+    # Admin self-verification blocked -> 403 SELF_VERIFICATION_FORBIDDEN
+    self_sub = client.post(
+        "/api/licenses/submit",
+        json={
+            "license_number": "SELF-PE-202",
+            "licensing_authority": "NSPE",
+            "jurisdiction": "US",
+            "disciplines": ["civil"],
+            "evidence_document_sha256": "c" * 64,
+            "expires_at": exp,
+        },
+        headers=_auth(212),
+    )
+    assert self_sub.status_code == 201
+    self_cid = self_sub.json()["credential"]["id"]
+    self_ver = client.post(
+        f"/api/admin/licenses/{self_cid}/verify",
+        json={"verification_method": "REGISTRY_API"},
+        headers=_auth(212),
+    )
+    assert self_ver.status_code == 403
+    assert self_ver.json()["detail"]["code"] == "SELF_VERIFICATION_FORBIDDEN"
+
+    # Independent admin verifies -> 200 VERIFIED
+    ver_r = client.post(
+        f"/api/admin/licenses/{cred_id}/verify",
+        json={"verification_method": "ADMIN_DOCUMENT_ATTESTATION", "notes": "Checked registry"},
+        headers=_auth(211),
+    )
+    assert ver_r.status_code == 200, ver_r.text
+    assert ver_r.json()["credential"]["status"] == "VERIFIED"
+
+    # Seed an unverified GeneratedFile referencing this credential to confirm revocation flags it
+    db = SessionLocal()
+    try:
+        proj = Project(user_id=210, name="Revoke Flag Proj", project_type="building")
+        db.add(proj)
+        db.flush()
+        gf = GeneratedFile(
+            project_id=proj.id,
+            file_type="pdf",
+            file_url="/files/test.pdf",
+            metadata_json={"credential_id": cred_id, "publication_state": "PENDING"},
+        )
+        db.add(gf)
+        db.commit()
+        gf_id = gf.id
+    finally:
+        db.close()
+
+    # Revoke -> 200 REVOKED + flags export + writes audit events
+    rev_r = client.post(
+        f"/api/admin/licenses/{cred_id}/revoke",
+        json={"reason": "License suspended for review"},
+        headers=_auth(211),
+    )
+    assert rev_r.status_code == 200, rev_r.text
+    assert rev_r.json()["credential"]["status"] == "REVOKED"
+    assert gf_id in rev_r.json()["flagged_exports"]["generated_file_ids"]
+
+    detail_r = client.get(f"/api/admin/licenses/{cred_id}", headers=_auth(211))
+    assert detail_r.status_code == 200
+    actions = [ev["action"] for ev in detail_r.json()["audit_events"]]
+    assert actions == ["submitted", "verified", "revoked"]
+
+    db = SessionLocal()
+    try:
+        gf_check = db.get(GeneratedFile, gf_id)
+        assert gf_check.metadata_json.get("credential_revoked") is True
+        assert db.query(LicensedCredentialAuditEvent).filter_by(credential_id=cred_id).count() == 3
+    finally:
+        db.close()

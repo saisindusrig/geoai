@@ -284,30 +284,63 @@ def _valid_column_doc(proj_id: int, scen_id: int, *, width: float = 0.4, alignme
 
 
 def test_a_alembic_schema_contract_and_fail_closed_downgrade(pg_migrate_engine, pg_session_factory):
-    """(a) Alembic 001->017 already applied; verify schema_contract_errors == [], version == 017, owner backfill, and fail-closed downgrade()."""
+    """(a) Alembic 001->021 applied; verify schema_contract_errors == [], version == 021, reversible 021<->020<->019<->018, fail-closed 018->017, and app grants preserved."""
     cfg = AlembicConfig()
     cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     heads = set(ScriptDirectory.from_config(cfg).get_heads())
-    assert "017" in heads
+    assert "021" in heads
 
     with pg_migrate_engine.connect() as conn:
         ver = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert ver == "017"
+        assert ver == "021"
         errs = schema_contract_errors(conn, Base.metadata, DB_NAME, heads)
         assert errs == [], f"Schema contract errors: {errs}"
 
-    # Verify downgrade 017 -> 016 fails closed (raises RuntimeError)
+    # Verify reversible 021 -> 020 -> 019 -> 018 -> 021 downgrade/re-upgrade AND fail-closed 018 -> 017
     old_url = settings.DATABASE_URL
     old_mig = settings.LOCAL_POSTGRES_MIGRATION
     settings.DATABASE_URL = MIGRATE_URL
     settings.LOCAL_POSTGRES_MIGRATION = True
     try:
         cfg.set_main_option("sqlalchemy.url", MIGRATE_URL.replace("%", "%%"))
-        with pytest.raises(RuntimeError, match="Retain universal CAD 2D kernel"):
-            alembic_command.downgrade(cfg, "016")
+        alembic_command.downgrade(cfg, "020")
+        with pg_migrate_engine.connect() as conn:
+            assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == "020"
+            assert not sa.inspect(conn).has_table("reference_source_records")
+
+        alembic_command.downgrade(cfg, "019")
+        with pg_migrate_engine.connect() as conn:
+            assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == "019"
+            assert not sa.inspect(conn).has_table("model_zone_blobs")
+            assert not sa.inspect(conn).has_table("equipment_datasheet_records")
+
+        alembic_command.downgrade(cfg, "018")
+        with pg_migrate_engine.connect() as conn:
+            assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == "018"
+            assert not sa.inspect(conn).has_table("assistant_draft_sessions")
+
+        with pytest.raises(RuntimeError, match="Retain four-studio federated BIM tables"):
+            alembic_command.downgrade(cfg, "017")
+
+        alembic_command.upgrade(cfg, "head")
+        with pg_migrate_engine.connect() as conn:
+            assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == "021"
+            errs_after = schema_contract_errors(conn, Base.metadata, DB_NAME, heads)
+            assert errs_after == [], f"Schema contract errors after 021->018->021: {errs_after}"
     finally:
         settings.DATABASE_URL = old_url
         settings.LOCAL_POSTGRES_MIGRATION = old_mig
+
+    # Verify app role retains SELECT/INSERT/DELETE privileges on recreated 019, 020 & 021 tables
+    with pg_session_factory() as db:
+        cnt = db.execute(sa.text("SELECT count(*) FROM pre_project_conversations")).scalar_one()
+        assert int(cnt) >= 0
+        z_cnt = db.execute(sa.text("SELECT count(*) FROM model_zone_blobs")).scalar_one()
+        assert int(z_cnt) >= 0
+        e_cnt = db.execute(sa.text("SELECT count(*) FROM equipment_datasheet_records")).scalar_one()
+        assert int(e_cnt) >= 0
+        r_cnt = db.execute(sa.text("SELECT count(*) FROM reference_source_records")).scalar_one()
+        assert int(r_cnt) >= 0
 
     # Verify 015 owner backfill helper / existing seeded owner row if present
     with pg_migrate_engine.connect() as conn:
@@ -322,6 +355,82 @@ def test_a_alembic_schema_contract_and_fail_closed_downgrade(pg_migrate_engine, 
                 {"pid": pre_proj[0], "uid": pre_proj[1]},
             ).scalar_one_or_none()
             assert member == "owner"
+
+
+def test_a2_model_zone_blobs_postgres_roundtrip(pg_session_factory):
+    """Verify ModelZoneBlob offload, zlib bytea storage, rehydration, and SHA-256 tamper rejection on PG 17.11."""
+    from app.db.models import ModelZoneBlob
+    from app.services.design.editable_model import (
+        expand_occurrence_patterns,
+        offload_zone_blobs,
+        rehydrate_zone_blobs,
+    )
+
+    tag = uuid.uuid4().hex[:10]
+    with pg_session_factory() as db:
+        u = User(name=f"ZB {tag}", email=f"zb_{tag}@example.invalid", role="user", plan="pro")
+        db.add(u)
+        db.flush()
+        p = Project(user_id=u.id, name=f"PG ZB {tag}", project_type="building", units="metric")
+        db.add(p)
+        db.flush()
+        s = DesignScenario(project_id=p.id, name="Primary", status="completed")
+        db.add(s)
+        db.flush()
+        doc = {
+            "schema_version": 1,
+            "project_id": p.id,
+            "scenario_id": s.id,
+            "project_type": "building",
+            "units": "metric",
+            "components": [],
+            "type_definitions": {
+                "hw.bolt:M20": {
+                    "type_id": "hw.bolt:M20",
+                    "catalog_id": "hw.bolt.hsfg_hex",
+                    "variant_id": "M20x80-10.9",
+                    "geometry": {"kind": "box", "size": [0.03, 0.03, 0.08]},
+                    "material": {"name": "steel", "family": "steel", "color": "#475569"},
+                }
+            },
+            "occurrence_patterns": [
+                {
+                    "pattern_id": "pg-pat-300",
+                    "zone_id": "hall_a",
+                    "type_id": "hw.bolt:M20",
+                    "kind": "grid",
+                    "base_transform": {"position": [0, 0, 0], "rotation_deg": [0, 0, 0], "scale": [1, 1, 1]},
+                    "grid": {"rows": 15, "cols": 20, "pitch_x_m": 0.12, "pitch_y_m": 0.09},
+                    "count": 300,
+                }
+            ],
+            "overrides": {"occ::pg-pat-300::7": {"custom_note": "pg-checked"}},
+        }
+        rev = ModelRevision(
+            project_id=p.id,
+            design_scenario_id=s.id,
+            revision_number=1,
+            document_json=doc,
+            source="manual_edit",
+            user_id=u.id,
+        )
+        db.add(rev)
+        db.flush()
+
+        offloaded = offload_zone_blobs(db, p.id, rev.id, doc, commit=True)
+        assert offloaded["zone_blobs"]["hall_a"]["offloaded"] is True
+        assert offloaded["occurrence_patterns"] == []
+
+        rehydrated = rehydrate_zone_blobs(db, p.id, rev.id, offloaded)
+        assert len(expand_occurrence_patterns(rehydrated)) == 300
+        assert rehydrated["overrides"]["occ::pg-pat-300::7"]["custom_note"] == "pg-checked"
+
+        row = db.query(ModelZoneBlob).filter_by(project_id=p.id, model_revision_id=rev.id, zone_id="hall_a").one()
+        row.blob_sha256 = "f" * 64
+        db.commit()
+
+        with pytest.raises(ValueError, match="ZONE_BLOB_INTEGRITY_MISMATCH"):
+            rehydrate_zone_blobs(db, p.id, rev.id, offloaded)
 
 
 def test_b_four_thread_concurrent_execute_part_race(pg_session_factory):

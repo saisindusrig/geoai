@@ -9,11 +9,13 @@
 import type { CadDocumentV1, OsnapHit, OsnapOptions, Point2D } from "@/lib/arch-cad-kernel";
 import { ArchSpatialIndex } from "@/lib/arch-cad-spatial";
 import {
+  computeDocumentCacheKey,
   processWorkerRequest,
   type ArchCadWorkerRequest,
   type ArchCadWorkerResponse,
   type WorkerOsnapResult,
   type WorkerPickBoxResult,
+  type WorkerSyncDocResult,
   type WorkerTessellateResult,
 } from "@/lib/arch-cad-worker-core";
 
@@ -24,19 +26,32 @@ export type {
   WorkerOsnapResult,
   WorkerPickBoxPayload,
   WorkerPickBoxResult,
+  WorkerSyncDocPayload,
+  WorkerSyncDocResult,
   WorkerTessellatePayload,
   WorkerTessellateResult,
 } from "@/lib/arch-cad-worker-core";
 
 export interface ArchCadWorkerClient {
   readonly mode: "web-worker" | "inline-fallback";
-  tessellateAndIndex: (doc: CadDocumentV1, maxSagittaM?: number) => Promise<{
+  syncDoc: (doc: CadDocumentV1, docKey?: string) => Promise<{
+    docKey: string;
+    count: number;
+    durationMs: number;
+    cached: boolean;
+  }>;
+  tessellateAndIndex: (doc: CadDocumentV1, maxSagittaM?: number, docKey?: string) => Promise<{
     index: ArchSpatialIndex;
     tessellatedPoints: Float64Array;
     tessellatedRanges: Uint32Array;
     durationMs: number;
   }>;
-  queryOsnap: (cursor: Point2D, doc: CadDocumentV1, options?: OsnapOptions) => Promise<OsnapHit | null>;
+  queryOsnap: (
+    cursor: Point2D,
+    doc?: CadDocumentV1 | null,
+    options?: OsnapOptions,
+    docKey?: string,
+  ) => Promise<OsnapHit | null>;
   pickBox: (minX: number, minY: number, maxX: number, maxY: number, encloseOnly?: boolean) => Promise<string[]>;
   terminate: () => void;
 }
@@ -45,6 +60,8 @@ export function createArchCadWorkerClient(): ArchCadWorkerClient {
   let worker: Worker | null = null;
   let mode: "web-worker" | "inline-fallback" = "inline-fallback";
   let nextReqId = 1;
+  let lastSyncedDoc: CadDocumentV1 | null = null;
+  let lastSyncedKey: string | null = null;
   const pending = new Map<number, { resolve: (val: ArchCadWorkerResponse) => void; reject: (err: unknown) => void }>();
 
   if (typeof window !== "undefined" && typeof Worker !== "undefined") {
@@ -90,14 +107,39 @@ export function createArchCadWorkerClient(): ArchCadWorkerClient {
     get mode() {
       return mode;
     },
-    async tessellateAndIndex(doc, maxSagittaM = 0.005) {
+    async syncDoc(doc, docKey) {
+      const resolvedKey = docKey ?? computeDocumentCacheKey(doc);
+      if (lastSyncedDoc === doc && lastSyncedKey === resolvedKey) {
+        return { docKey: resolvedKey, count: 0, durationMs: 0, cached: true };
+      }
+      const requestId = nextReqId++;
+      const res = (await dispatch({
+        type: "sync_doc",
+        requestId,
+        doc,
+        docKey: resolvedKey,
+      })) as WorkerSyncDocResult;
+      lastSyncedDoc = doc;
+      lastSyncedKey = res.docKey;
+      return {
+        docKey: res.docKey,
+        count: res.count,
+        durationMs: res.durationMs,
+        cached: res.cached,
+      };
+    },
+    async tessellateAndIndex(doc, maxSagittaM = 0.005, docKey) {
+      const resolvedKey = docKey ?? computeDocumentCacheKey(doc);
       const requestId = nextReqId++;
       const res = (await dispatch({
         type: "tessellate_and_index",
         requestId,
         doc,
         maxSagittaM,
+        docKey: resolvedKey,
       })) as WorkerTessellateResult;
+      lastSyncedDoc = doc;
+      lastSyncedKey = resolvedKey;
       const index = new ArchSpatialIndex({
         count: res.entityIds.length,
         entityIds: res.entityIds,
@@ -112,14 +154,26 @@ export function createArchCadWorkerClient(): ArchCadWorkerClient {
         durationMs: res.durationMs,
       };
     },
-    async queryOsnap(cursor, doc, options) {
+    async queryOsnap(cursor, doc, options, docKey) {
       const requestId = nextReqId++;
+      const resolvedKey = docKey ?? (doc ? computeDocumentCacheKey(doc) : lastSyncedKey ?? undefined);
+      const alreadySynced =
+        doc != null &&
+        lastSyncedDoc === doc &&
+        resolvedKey !== undefined &&
+        lastSyncedKey === resolvedKey;
+      const sendDoc = doc && !alreadySynced ? doc : undefined;
+      if (sendDoc) {
+        lastSyncedDoc = sendDoc;
+        lastSyncedKey = resolvedKey ?? null;
+      }
       const res = (await dispatch({
         type: "osnap_query",
         requestId,
         cursor,
-        doc,
+        ...(sendDoc ? { doc: sendDoc } : {}),
         options,
+        ...(resolvedKey ? { docKey: resolvedKey } : {}),
       })) as WorkerOsnapResult;
       return res.hit;
     },
@@ -139,6 +193,8 @@ export function createArchCadWorkerClient(): ArchCadWorkerClient {
     terminate() {
       worker?.terminate();
       worker = null;
+      lastSyncedDoc = null;
+      lastSyncedKey = null;
       pending.clear();
     },
   };

@@ -98,4 +98,27 @@ describe("ToolActivityGroup", () => {
     expect(screen.getByText("Inspect drawing brief")).toBeVisible();
     expect(screen.getByText(/Auto-resized ribs/)).toBeVisible();
   });
+
+  it("never renders raw internal snake_case tool names in expanded activity badges or errors", () => {
+    const events: AssistantEvent[] = [
+      {
+        type: "tool_result",
+        name: "cad2d_apply_commands",
+        ok: true,
+        result: { kind: "cad2d_ghost_proposal" },
+      },
+      {
+        type: "tool_result",
+        name: "simulate_universal_blueprint",
+        ok: false,
+        error: "simulate_universal_blueprint failed check",
+      },
+    ];
+
+    const { container } = render(<ToolActivityGroup events={events} />);
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+
+    expect(container.textContent).not.toContain("cad2d_apply_commands");
+    expect(container.textContent).not.toContain("simulate_universal_blueprint");
+  });
 });

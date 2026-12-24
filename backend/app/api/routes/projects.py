@@ -523,12 +523,30 @@ def delete_project(
     if scenario_ids:
         db.query(QuantityEstimate).filter(QuantityEstimate.design_scenario_id.in_(scenario_ids)).delete(synchronize_session=False)
     if force:
+        # Clear pre-project migration back-references so FK constraints never block deletion
+        from app.db.models import PreProjectConversation
+        db.query(PreProjectConversation).filter(PreProjectConversation.migrated_project_id == project_id).update(
+            {
+                PreProjectConversation.migrated_project_id: None,
+                PreProjectConversation.migrated_conversation_id: None,
+            },
+            synchronize_session=False,
+        )
         # Clean all child tables referencing project_id in reverse FK dependency order so
         # strict foreign keys (SQLite/PostGIS) never block explicit confirmed deletion.
+        # Stage-1 immutable tables are strictly protected by DB triggers; surface 409 cleanly if populated.
         for tbl in reversed(Base.metadata.sorted_tables):
             if tbl.name in ("projects", "users", "usage_events", "audit_logs", "project_folders"):
                 continue
             if "project_id" in tbl.c:
+                if tbl.info.get("immutable"):
+                    if db.execute(tbl.select().where(tbl.c.project_id == project_id).limit(1)).first():
+                        db.rollback()
+                        raise HTTPException(
+                            409,
+                            "Project contains immutable Stage 1 audit history and cannot be permanently deleted.",
+                        )
+                    continue
                 db.execute(tbl.delete().where(tbl.c.project_id == project_id))
     db.flush()
     db.delete(project)

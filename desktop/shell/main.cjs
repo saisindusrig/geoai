@@ -37,7 +37,34 @@ const MAX_VERIFIED_TOOL_ENTRIES = 50;
 const OPAQUE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const verifiedToolRegistry = new Map();
 const verifiedExportRegistry = new Map();
+const DARK_BACKGROUND_COLOR = '#18191C';
+const LIGHT_BACKGROUND_COLOR = '#FFFFFF';
 let lastPickedToolId = null;
+
+function getWindowBackgroundColor(theme = nativeTheme) {
+  return theme?.shouldUseDarkColors ? DARK_BACKGROUND_COLOR : LIGHT_BACKGROUND_COLOR;
+}
+
+function attachThemeSync(targetWindow, theme = nativeTheme) {
+  if (!targetWindow || !theme || typeof theme.on !== 'function') return () => {};
+  const updateBackground = () => {
+    if (targetWindow && !targetWindow.isDestroyed?.()) {
+      targetWindow.setBackgroundColor(getWindowBackgroundColor(theme));
+    }
+  };
+  theme.on('updated', updateBackground);
+  const cleanup = () => {
+    if (typeof theme.removeListener === 'function') {
+      theme.removeListener('updated', updateBackground);
+    } else if (typeof theme.off === 'function') {
+      theme.off('updated', updateBackground);
+    }
+  };
+  if (typeof targetWindow.once === 'function') {
+    targetWindow.once('closed', cleanup);
+  }
+  return cleanup;
+}
 let workspace;
 let backend;
 let window;
@@ -283,29 +310,31 @@ async function forward(request, origin, pathname, headers, body = request.body, 
   return new Response(responseBody, { status: upstream.status, headers: output });
 }
 
-async function managedAssistant(request, pathname, vault) {
+async function managedAssistant(request, pathname, vault, preParsedInput = null) {
   const bearer = await vault.read();
   if (!bearer) return problem(503, 'Set a managed AI access token in Settings.');
   // Local integer IDs have no relationship to the hosted account's project IDs.
   if (pathname === '/api/assistant/turn' && request.method === 'POST') {
-    const reader = request.body?.getReader();
-    if (!reader) return problem(400, 'A request body is required.');
-    const chunks = [];
-    let size = 0;
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > 32_768) {
-        await reader.cancel();
-        return problem(413, 'The managed assistant accepts text prompts up to 32 KB.');
+    let input = preParsedInput;
+    if (input === null) {
+      const reader = request.body?.getReader();
+      if (!reader) return problem(400, 'A request body is required.');
+      const chunks = [];
+      let size = 0;
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 32_768) {
+          await reader.cancel();
+          return problem(413, 'The managed assistant accepts text prompts up to 32 KB.');
+        }
+        chunks.push(value);
       }
-      chunks.push(value);
+      try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return problem(400, 'Invalid AI request.'); }
     }
-    let input;
-    try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return problem(400, 'Invalid AI request.'); }
-    if (!input || typeof input !== 'object' || input.project_id || input.revision_id ||
-        input.viewport_image || input.attached_image || input.attached_file || input.selected_ids?.length) {
+    if (!input || typeof input !== 'object' || input.project_id || input.pre_conversation_id || input.revision_id ||
+        input.viewport_image || input.attached_image || input.attached_file || input.attachment_ids?.length || input.selected_ids?.length) {
       return problem(422, 'Open the assistant from the dashboard to send a text prompt without local project data.');
     }
     const { request_id, message, model, reasoning_mode } = input;
@@ -520,12 +549,35 @@ async function boot() {
         if (decodedRoute.startsWith('/api/assistant/project-plan') || decodedRoute.startsWith('/api/desktop/project-agent')) {
           return await agent.handle(request, route);
         }
-        if (route === '/api/assistant/turn' || route === '/api/assistant/status') {
-          if (!await vault.read() && route === '/api/assistant/status') {
-            // Preserve the local unavailable state and model selector metadata.
-          } else {
+        if (route === '/api/assistant/status') {
+          if (await vault.read()) {
             return await managedAssistant(request, route, vault);
           }
+        }
+        if (route === '/api/assistant/turn' && request.method === 'POST') {
+          const rawBuf = await readBoundedResponseBuffer(request.body, 4_194_304);
+          if (rawBuf === null) return problem(413, 'Assistant request exceeded maximum size.');
+          let parsedTurn = null;
+          try { parsedTurn = JSON.parse(rawBuf.toString('utf8')); } catch { return problem(400, 'Invalid AI request.'); }
+          const isProjectOrPreProjectTurn = Boolean(
+            parsedTurn && typeof parsedTurn === 'object' && (
+              parsedTurn.project_id ||
+              parsedTurn.pre_conversation_id ||
+              parsedTurn.revision_id ||
+              parsedTurn.viewport_image ||
+              parsedTurn.attached_image ||
+              parsedTurn.attached_file ||
+              (Array.isArray(parsedTurn.attachment_ids) && parsedTurn.attachment_ids.length > 0) ||
+              (Array.isArray(parsedTurn.selected_ids) && parsedTurn.selected_ids.length > 0)
+            )
+          );
+          if (!isProjectOrPreProjectTurn && await vault.read()) {
+            return await managedAssistant(request, route, vault, parsedTurn);
+          }
+          const headers = selectHeaders(request.headers, requestHeaders);
+          headers.set('Origin', ORIGIN);
+          headers.set('X-Struvo-Launch-Token', launchToken);
+          return await forward(request, backendUrl, route, headers, rawBuf, { stageCad2dExport: true });
         }
         const headers = selectHeaders(request.headers, requestHeaders);
         headers.set('Origin', ORIGIN);
@@ -548,9 +600,10 @@ async function boot() {
     callback({ cancel: !permitted && !['blob:', 'data:', 'devtools:'].includes(url.protocol) });
   });
 
+  nativeTheme.themeSource = 'system';
   window = new BrowserWindow({
     title: 'StruvoCivil', width: 1440, height: 950, minWidth: 960, minHeight: 640,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#18191C' : '#FFFFFF', show: false, autoHideMenuBar: true,
+    backgroundColor: getWindowBackgroundColor(nativeTheme), show: false, autoHideMenuBar: true,
     icon: path.join(desktop, '.release/icon.png'),
     webPreferences: {
       session: ses, preload: path.join(__dirname, 'preload.cjs'),
@@ -558,11 +611,7 @@ async function boot() {
       webviewTag: false, navigateOnDragDrop: false, devTools: !app.isPackaged,
     },
   });
-  nativeTheme.on('updated', () => {
-    if (window && !window.isDestroyed()) {
-      window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#18191C' : '#FFFFFF');
-    }
-  });
+  attachThemeSync(window, nativeTheme);
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   for (const eventName of ['will-navigate', 'will-redirect']) {
     window.webContents.on(eventName, (event, url) => { if (!pageUrl(event.url ?? url)) event.preventDefault(); });
@@ -621,10 +670,14 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 module.exports = {
+  DARK_BACKGROUND_COLOR,
+  LIGHT_BACKGROUND_COLOR,
   attachBoundaries,
+  attachThemeSync,
   exportTypes,
   extractCad2dExportExt,
   forward,
+  getWindowBackgroundColor,
   isSettingsApiKeysFrame,
   isTrustedDesktopUrl,
   isWorkspaceFrame,

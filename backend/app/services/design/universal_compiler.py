@@ -2571,3 +2571,88 @@ def compile_universal_design(
         "derived": derived,
         "solved_physics": derived.get("solved_physics"),
     }
+
+
+def compile_bespoke_first_principles(
+    plan_or_brief: Any,
+    *,
+    jurisdiction: str = "IN",
+    site_soil_sbc_kpa: float = 180.0,
+    wind_speed_ms: float = 44.0,
+    seismic_zone: str = "III",
+    run_solvers: bool = True,
+    run_qa: bool = True,
+) -> dict[str, Any]:
+    """Compile a bespoke first-principles plan or brief into full 5-tier geometry, BOQ, and solver audit."""
+    from app.domain.universal_blueprint import BespokeAssemblyPlan
+    from app.services.assistant.bespoke_project_planner import plan_bespoke_project
+    from app.services.design.bespoke_3d_composer import compose_bespoke_assembly
+
+    if isinstance(plan_or_brief, BespokeAssemblyPlan):
+        plan = plan_or_brief
+    elif isinstance(plan_or_brief, dict):
+        if "blueprint" in plan_or_brief and "zones" in plan_or_brief:
+            plan = BespokeAssemblyPlan.model_validate(plan_or_brief)
+        else:
+            brief = str(plan_or_brief.get("brief") or plan_or_brief.get("prompt") or "")
+            plan = plan_bespoke_project(brief, jurisdiction=jurisdiction)
+    else:
+        plan = plan_bespoke_project(str(plan_or_brief), jurisdiction=jurisdiction)
+
+    result = compose_bespoke_assembly(
+        plan,
+        include_subsystems=True,
+        run_shell_fea=run_solvers,
+        run_dynamics=run_solvers,
+        run_geotech=run_solvers,
+        run_mepf=run_solvers,
+    )
+    doc = dict(result.document or {})
+    components = list(doc.get("components") or [])
+    xs = [float(n.xyz_m[0]) for n in plan.blueprint.nodes] or [0.0, 24.0]
+    length_m = max(1.0, max(xs) - min(xs))
+    layer_breakdown: dict[str, int] = {}
+    for comp in components:
+        u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+        layer = str(u.get("layer") or "structure")
+        layer_breakdown[layer] = layer_breakdown.get(layer, 0) + 1
+
+    meta = geometry_spec_metadata(length_m, "bespoke_first_principles", None, None)
+    meta["objects"] = components
+    meta["archetype"] = "custom_parametric"
+    meta["admission_mode"] = "bespoke_first_principles"
+    meta["foundation_type"] = "pad_footing"
+    meta["layer_breakdown"] = layer_breakdown
+    meta["readiness_state"] = result.readiness_state
+    meta["specialist_review_badges"] = list(result.specialist_review_badges)
+    solved_physics = {
+        "verification": result.verification_summary,
+        "shell_fea": result.shell_fea_summary,
+        "dynamics": result.dynamics_summary,
+        "geotech": result.geotech_summary,
+        "mepf": result.mepf_summary,
+    }
+    meta["solved_physics"] = solved_physics
+
+    return {
+        "quantities": {
+            "component_count": len(components),
+            "zone_count": len(plan.zones),
+        },
+        "boq_inputs": doc.get("boq_inputs") or {},
+        "geometry_spec": meta,
+        "timeline_driver": ("zones", len(plan.zones)),
+        "derived": {
+            "admission_mode": "bespoke_first_principles",
+            "readiness_state": result.readiness_state,
+            "code_coverage": result.code_coverage,
+            "qa_report": result.bim_qa_report,
+            "dual_audience_report": (
+                result.dual_audience_report.model_dump(mode="json")
+                if hasattr(result.dual_audience_report, "model_dump")
+                else result.dual_audience_report
+            ),
+        },
+        "solved_physics": solved_physics,
+        "composition_result": result,
+    }

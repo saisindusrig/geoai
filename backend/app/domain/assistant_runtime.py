@@ -7,6 +7,16 @@ from app.domain.composition import AssetProposal
 from app.domain.building_specialist import BuildingSpec
 from app.domain.building_patch import BuildingPatch
 from app.domain.ai3d import AI3DDesign
+from app.domain.assistant_drafts import (
+    AcceptanceReceiptContract,
+    CheckRecordContract,
+    DraftConflictContract,
+    DraftContracts,
+    DraftVersionContract,
+    EditScopeRequestContract,
+    ReviewPackageContract,
+    SourceSnapshotContract,
+)
 
 Text = Annotated[str, Field(min_length=1, max_length=4000)]
 
@@ -150,3 +160,4 @@ class RuntimeContracts(Contract):
     tool_invocation: ToolInvocation
     intent: CivilIntent
     proposal_view: ProposalView
+    drafts: DraftContracts

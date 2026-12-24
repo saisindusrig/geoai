@@ -60,7 +60,7 @@ export function StatusesTopic() {
       step: "4",
       plain: "Checked by Software",
       code: "COMPUTATIONALLY_VERIFIED",
-      accent: "text-teal-700 dark:text-white",
+      accent: "text-teal-700 dark:text-[#75D4C5]",
       what: "Automated math checks, independent verification, and clash/quality checks all passed.",
       okFor: "Handing a complete, clean engineering package to a licensed structural/civil engineer for final review.",
       notOkFor: "Skipping real-world sign-off or ignoring actual soil tests on your plot.",
@@ -157,7 +157,7 @@ export function DownloadsTopic() {
     },
     {
       ext: "GLB",
-      accent: "text-teal-700 dark:text-white",
+      accent: "text-teal-700 dark:text-[#75D4C5]",
       name: "Interactive 3D Model",
       who: "Presentations, clients, 3D artists",
       opensIn: "Blender, Windows 3D Viewer, Navisworks, web viewers",
@@ -202,7 +202,7 @@ export function DownloadsTopic() {
     },
     {
       ext: "SVG",
-      accent: "text-teal-700 dark:text-white",
+      accent: "text-teal-700 dark:text-[#75D4C5]",
       name: "2D Side-View Profile",
       who: "Civil engineers, presentations, docs",
       opensIn: "Any browser, Illustrator, Figma, Word",

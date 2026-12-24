@@ -26,9 +26,30 @@ class ConstraintViolationError(ValueError):
     """Raised when an autonomous repair attempt violates ImmutableUserConstraints."""
 
 
+class RepairBudget:
+    """Non-resettable shared structural/QA repair budget across nested self-healing loops."""
+
+    def __init__(self, max_iterations: int = MAX_REPAIR_ITERATIONS) -> None:
+        if int(max_iterations) < 1:
+            raise ValueError("max_iterations must be at least 1.")
+        self.max_iterations: int = min(int(max_iterations), HARD_CAP_REPAIR_ITERATIONS)
+        self.iterations_used: int = 0
+        self.numerical_iterations_used: int = 0
+
+    @property
+    def remaining(self) -> int:
+        return max(0, self.max_iterations - self.iterations_used)
+
+    def record_numerical_iterations(self, count: int) -> int:
+        delta = max(0, int(count))
+        self.numerical_iterations_used += delta
+        return self.numerical_iterations_used
+
+
 class SelfHealingResult(StrictModel):
     converged: bool
     iterations_used: int = Field(ge=0, le=HARD_CAP_REPAIR_ITERATIONS)
+    numerical_iterations_used: int = Field(default=0, ge=0)
     stagnated: bool = False
     final_state: dict[str, Any]
     failure_signatures: list[str] = Field(default_factory=list)
@@ -239,10 +260,36 @@ def build_escalation_report(
 class BoundedSelfHealingLoop:
     """Deterministic bounded repair controller with stagnation detection and constraint locking."""
 
-    def __init__(self, max_iterations: int = MAX_REPAIR_ITERATIONS) -> None:
+    def __init__(
+        self,
+        max_iterations: int = MAX_REPAIR_ITERATIONS,
+        *,
+        budget: RepairBudget | None = None,
+    ) -> None:
         if max_iterations < 1:
             raise ValueError("max_iterations must be at least 1.")
         self.max_iterations = min(int(max_iterations), HARD_CAP_REPAIR_ITERATIONS)
+        if budget is not None:
+            self.max_iterations = min(self.max_iterations, budget.max_iterations)
+        self.shared_budget: RepairBudget | None = budget
+        self._active_budget: RepairBudget | None = budget
+
+    def spawn_subloop(self, max_iterations: int | None = None) -> BoundedSelfHealingLoop:
+        """Create a nested sub-loop bound to the active RepairBudget so budgets cannot reset."""
+        budget = self._active_budget or self.shared_budget
+        if budget is None:
+            budget = RepairBudget(self.max_iterations)
+            self.shared_budget = budget
+            self._active_budget = budget
+        cap = budget.max_iterations if max_iterations is None else min(int(max_iterations), budget.max_iterations)
+        return BoundedSelfHealingLoop(max_iterations=max(1, cap), budget=budget)
+
+    def record_numerical_iterations(self, count: int) -> int:
+        """Record inner FEA/fixed-point solver iterations without consuming repair budget."""
+        budget = self._active_budget or self.shared_budget
+        if budget is not None:
+            return budget.record_numerical_iterations(count)
+        return max(0, int(count))
 
     def run(
         self,
@@ -252,99 +299,144 @@ class BoundedSelfHealingLoop:
         constraints: ImmutableUserConstraints | None = None,
         *,
         max_iterations: int | None = None,
+        budget: RepairBudget | None = None,
     ) -> SelfHealingResult:
         active_constraints = constraints or ImmutableUserConstraints()
-        budget = self.max_iterations if max_iterations is None else max(
+        requested_cap = self.max_iterations if max_iterations is None else max(
             1, min(int(max_iterations), HARD_CAP_REPAIR_ITERATIONS)
         )
+        parent_budget = self._active_budget
+        resolved_budget = budget or self.shared_budget
+        is_shared = resolved_budget is not None
+        if resolved_budget is None:
+            resolved_budget = RepairBudget(requested_cap)
+        else:
+            requested_cap = min(requested_cap, resolved_budget.max_iterations)
 
-        state = deepcopy(initial_state)
-        seen_signatures: list[str] = []
+        self._active_budget = resolved_budget
+        try:
+            state = deepcopy(initial_state)
+            seen_signatures: list[str] = []
 
-        failures = evaluate_fn(state)
-        if not failures:
-            return SelfHealingResult(
-                converged=True,
-                iterations_used=0,
-                stagnated=False,
-                final_state=state,
-                failure_signatures=[],
-                escalation=None,
-            )
-
-        sig = compute_failure_signature(failures)
-        seen_signatures.append(sig)
-
-        iterations_used = 0
-        for step in range(1, budget + 1):
-            candidate = deepcopy(repair_fn(deepcopy(state), failures, step))
-            iterations_used = step
-
-            violations = verify_immutable_constraints(active_constraints, state, candidate)
-            if violations:
-                return SelfHealingResult(
-                    converged=False,
-                    iterations_used=iterations_used,
-                    stagnated=False,
-                    final_state=state,
-                    failure_signatures=seen_signatures,
-                    escalation=build_escalation_report(
-                        _format_failure_labels(failures) + violations,
-                        active_constraints,
-                        reason=(
-                            "Proposed automatic adjustment was rejected because it would change one of "
-                            "your locked building requirements."
-                        ),
-                    ),
-                )
-
-            state = candidate
             failures = evaluate_fn(state)
             if not failures:
                 return SelfHealingResult(
                     converged=True,
-                    iterations_used=iterations_used,
+                    iterations_used=resolved_budget.iterations_used if is_shared else 0,
+                    numerical_iterations_used=resolved_budget.numerical_iterations_used,
                     stagnated=False,
                     final_state=state,
-                    failure_signatures=seen_signatures,
+                    failure_signatures=[],
                     escalation=None,
                 )
 
-            next_sig = compute_failure_signature(failures)
-            if next_sig in seen_signatures:
-                seen_signatures.append(next_sig)
+            sig = compute_failure_signature(failures)
+            seen_signatures.append(sig)
+
+            allowance = min(requested_cap, resolved_budget.remaining)
+            if allowance <= 0:
                 return SelfHealingResult(
                     converged=False,
-                    iterations_used=iterations_used,
-                    stagnated=True,
+                    iterations_used=resolved_budget.iterations_used,
+                    numerical_iterations_used=resolved_budget.numerical_iterations_used,
+                    stagnated=False,
                     final_state=state,
                     failure_signatures=seen_signatures,
                     escalation=build_escalation_report(
                         _format_failure_labels(failures),
                         active_constraints,
                         reason=(
-                            "Automatic sizing repeated the same unresolved issue across repair steps, "
-                            "so execution stopped safely for your review."
+                            f"Automatic repair budget ({resolved_budget.max_iterations} iterations) "
+                            "is already exhausted across nested delegations."
                         ),
                     ),
                 )
-            seen_signatures.append(next_sig)
 
-        return SelfHealingResult(
-            converged=False,
-            iterations_used=iterations_used,
-            stagnated=False,
-            final_state=state,
-            failure_signatures=seen_signatures,
-            escalation=build_escalation_report(
-                _format_failure_labels(failures),
-                active_constraints,
-                reason=(
-                    f"Automatic repair reached the maximum limit of {budget} iterations with remaining "
-                    "checks unresolved while preserving all your building requirements."
+            local_iterations = 0
+            for _step in range(1, allowance + 1):
+                if resolved_budget.remaining <= 0:
+                    break
+                resolved_budget.iterations_used += 1
+                step_num = resolved_budget.iterations_used
+                local_iterations += 1
+                reported_used = resolved_budget.iterations_used if is_shared else local_iterations
+                candidate = deepcopy(repair_fn(deepcopy(state), failures, step_num))
+                num_delta = candidate.pop("_numerical_iterations_delta", None)
+                if num_delta is not None and not isinstance(num_delta, bool):
+                    resolved_budget.record_numerical_iterations(int(num_delta))
+
+                violations = verify_immutable_constraints(active_constraints, state, candidate)
+                if violations:
+                    return SelfHealingResult(
+                        converged=False,
+                        iterations_used=reported_used,
+                        numerical_iterations_used=resolved_budget.numerical_iterations_used,
+                        stagnated=False,
+                        final_state=state,
+                        failure_signatures=seen_signatures,
+                        escalation=build_escalation_report(
+                            _format_failure_labels(failures) + violations,
+                            active_constraints,
+                            reason=(
+                                "Proposed automatic adjustment was rejected because it would change one of "
+                                "your locked building requirements."
+                            ),
+                        ),
+                    )
+
+                state = candidate
+                failures = evaluate_fn(state)
+                if not failures:
+                    return SelfHealingResult(
+                        converged=True,
+                        iterations_used=reported_used,
+                        numerical_iterations_used=resolved_budget.numerical_iterations_used,
+                        stagnated=False,
+                        final_state=state,
+                        failure_signatures=seen_signatures,
+                        escalation=None,
+                    )
+
+                next_sig = compute_failure_signature(failures)
+                if next_sig in seen_signatures:
+                    seen_signatures.append(next_sig)
+                    return SelfHealingResult(
+                        converged=False,
+                        iterations_used=reported_used,
+                        numerical_iterations_used=resolved_budget.numerical_iterations_used,
+                        stagnated=True,
+                        final_state=state,
+                        failure_signatures=seen_signatures,
+                        escalation=build_escalation_report(
+                            _format_failure_labels(failures),
+                            active_constraints,
+                            reason=(
+                                "Automatic sizing repeated the same unresolved issue across repair steps, "
+                                "so execution stopped safely for your review."
+                            ),
+                        ),
+                    )
+                seen_signatures.append(next_sig)
+
+            reported_used = resolved_budget.iterations_used if is_shared else local_iterations
+            return SelfHealingResult(
+                converged=False,
+                iterations_used=reported_used,
+                numerical_iterations_used=resolved_budget.numerical_iterations_used,
+                stagnated=False,
+                final_state=state,
+                failure_signatures=seen_signatures,
+                escalation=build_escalation_report(
+                    _format_failure_labels(failures),
+                    active_constraints,
+                    reason=(
+                        f"Automatic repair reached the maximum limit of {resolved_budget.max_iterations} iterations with remaining "
+                        "checks unresolved while preserving all your building requirements."
+                    ),
                 ),
-            ),
-        )
+            )
+        finally:
+            self._active_budget = parent_budget
 
 
 def _format_failure_labels(failures: Sequence[Any]) -> list[str]:

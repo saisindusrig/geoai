@@ -268,9 +268,9 @@ def runtime_store():
     from app.services.shared_limiter import runtime_limiter
     runtime_limiter().recovery_state()  # Must validate actual Redis + SQL epoch.
     from app.db.models import User
-    from app.api.routes.projects import get_owned_project
+    from app.core.project_access import require_project_access
     def authorize(db,owner,scope):
         if db.get(User,owner) is None:raise HTTPException(404,'Account unavailable')
-        if scope:get_owned_project(scope,db,owner)
+        if scope:require_project_access(db,scope,owner,min_role='viewer')
     return SQLRecoveryStore(SessionLocal,settings.SECURE_DATA_NAMESPACE,
         dict(budget_usd=settings.ASSISTANT_BUDGET_USD,daily_requests=settings.ASSISTANT_DAILY_REQUESTS,daily_tokens=settings.ASSISTANT_DAILY_TOKENS),authorize=authorize)

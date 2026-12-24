@@ -14,6 +14,7 @@ ConcreteGrade = Literal["M20", "M25", "M30", "M35"]
 SteelGrade = Literal["Fe415", "Fe500", "Fe550"]
 GraphicsQuality = Literal["auto", "high", "balanced", "performance"]
 AssistantDetail = Literal["concise", "detailed"]
+UserLanguage = Literal["en", "hi", "te", "ta", "kn", "ml", "mr", "gu", "bn", "pa"]
 
 CODE_TO_JURISDICTION: dict[str, str] = {
     "IS_456": "IN",
@@ -51,6 +52,9 @@ class UserPreferences(BaseModel):
     enableLocalWorkers: bool = True
     enableLocalAssetCache: bool = True
     assistantDetail: AssistantDetail = "concise"
+    language: UserLanguage = "en"
+    showDualUnits: bool = True
+    bilingualDrawingLabels: bool = False
 
 
 class UserPreferencesPatch(BaseModel):
@@ -69,6 +73,9 @@ class UserPreferencesPatch(BaseModel):
     enableLocalWorkers: bool | None = None
     enableLocalAssetCache: bool | None = None
     assistantDetail: AssistantDetail | None = None
+    language: UserLanguage | None = None
+    showDualUnits: bool | None = None
+    bilingualDrawingLabels: bool | None = None
 
 
 class UserBillingProfile(BaseModel):

@@ -263,4 +263,25 @@ describe("synthetic remote editor workflow; mocked persistence", () => {
   it('does not treat Undo as resolution of an unconfirmed save or request another AI proposal',async()=>{
     const h=await open();edit(h);api.post.mockResolvedValueOnce(revision());await act(async()=>{await expect(h.result.current.save()).rejects.toThrow(/did not confirm/);});act(()=>h.result.current.undo());expect(h.result.current.dirty).toBe(false);expect(h.result.current.saveUnconfirmed).toBe(true);await expect(h.result.current.previewAiEdit('SYNTHETIC')).rejects.toThrow('resolve other operations');expect(api.post).toHaveBeenCalledOnce();
   });
+  it('fails closed when saved studio snapshots omit independent_verification or bim_qa',async()=>{
+    const { useProjectStore } = await import('@/stores/projectStore');
+    useProjectStore.getState().resetStudioState();
+    const d = doc();
+    d.metadata = {
+      ...(d.metadata ?? {}),
+      studios: {
+        structural: {
+          readiness_state: 'DETAILED',
+          owner_summary: { title: 'Snapshot' },
+        },
+      },
+    };
+    api.getOptional.mockResolvedValueOnce(revision(p, s, 1, d));
+    const h = await open();
+    expect(h.result.current.baseRevision?.id).toBe(1);
+    const st = useProjectStore.getState().studioResults.structural;
+    expect(st).toBeDefined();
+    expect(st?.independent_verification.passed).toBe(false);
+    expect(st?.bim_qa.passed).toBe(false);
+  });
 });

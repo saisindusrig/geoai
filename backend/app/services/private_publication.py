@@ -5,16 +5,18 @@ be committed as PUBLISHED. Uncertain writes/commits retain a non-downloadable
 record; reconciliation never deletes files or manufactures a receipt.
 """
 import hashlib
+import os
+from pathlib import Path
 import re
+import tempfile
 import uuid
 import json
 from fastapi import HTTPException
 from app.core.project_access import require_project_access
 from app.db.models import GeneratedFile,ModelRevision
-from app.api.routes.projects import get_owned_project
 from app.services.private_local import PrivateFileError,MAX_BYTES
 
-SUPPORTED_GENERATED_KINDS=('glb','pdf','excavation_glb','ifc','nc1','landxml')
+SUPPORTED_GENERATED_KINDS=('glb','pdf','excavation_glb','ifc','nc1','landxml','step','dxf','zip')
 
 def context(db,user,project,scenario,revision,*,min_role='viewer'):
     require_project_access(db,project,user,min_role=min_role)
@@ -35,7 +37,7 @@ class PostCommitPublication:
     prepare or changed document can never be promoted into successful output.
     """
     def __init__(self,db,user,project,store):
-        get_owned_project(project,db,user)
+        require_project_access(db,project,user,min_role='editor')
         self.db,self.user,self.project,self.store=db,user,project,store
         self.staged=None;self.prepared=None
 
@@ -153,6 +155,7 @@ def reserve_generated(db,user,project,scenario,revision,kind,digest,data,*,filen
     default_filename={
         'excavation_glb':'model_excavation.glb',
         'landxml':'alignment_landxml.xml',
+        'zip':'deliverables.zip',
     }.get(kind,f'model.{kind}')
     filename=filename_override if (filename_override and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}',filename_override)) else default_filename
     key=f'projects/{project}/private/{uuid.uuid4().hex}/{filename}'
@@ -175,9 +178,11 @@ def find_generated(db,project,scenario,revision,kind):
     if len(found)>1:raise HTTPException(409,'Duplicate generated receipts require operator review')
     return found[0] if found else None
 
-def finish_generated(db,user,project,key,data,store):
+def finish_generated(db,user,project,key,data,store,*,allow_non_pg:bool=False):
     # Only committed reservations are eligible. Caller must have committed and
     # callers must not use this helper inside an outer model-save transaction.
+    from app.core.config import settings
+    from app.core.startup_security import is_secure_environment
     from app.services.assistant.storage import lock_project
     lock_project(db,project)
     row=receipt_row(db,user,project,key);m=row.metadata_json
@@ -187,18 +192,45 @@ def finish_generated(db,user,project,key,data,store):
     from sqlalchemy.orm import Session
     from sqlalchemy.engine import Engine
     bind=db.get_bind()
-    if not isinstance(bind,Engine) or bind.dialect.name!='postgresql':
-        raise HTTPException(503,'Independent PostgreSQL reservation visibility is required')
-    with Session(bind=bind) as committed:
-        saved=committed.get(GeneratedFile,file_id)
+    if isinstance(bind,Engine) and bind.dialect.name=='postgresql':
+        with Session(bind=bind) as committed:
+            saved=committed.get(GeneratedFile,file_id)
+            if saved is None or saved.metadata_json!=m:
+                raise HTTPException(503,'Generated reservation is not independently visible as committed')
+    else:
+        if not allow_non_pg or is_secure_environment(settings.ENVIRONMENT):
+            raise HTTPException(503,'Independent PostgreSQL reservation visibility is required')
+        saved=db.get(GeneratedFile,file_id)
         if saved is None or saved.metadata_json!=m:
-            raise HTTPException(503,'Generated reservation is not independently visible as committed')
+            raise HTTPException(503,'Generated reservation is not visible as committed')
     if m['publication_state']=='PUBLISHED':return download(db,user,project,key,store)
     try:
         if len(data)!=m['size_bytes'] or hashlib.sha256(data).hexdigest()!=m['sha256']:raise PrivateFileError('GENERATED_BYTES_CHANGED')
-        returned=store.write(db,user,project,key,data)
-        if any(returned.get(k)!=m[k] for k in ('key','generation','sha256')) or returned.get('url')!=row.file_url:raise PrivateFileError('RECEIPT_MISMATCH')
-        return reconcile(db,user,project,key,store)
+        if store is not None:
+            returned=store.write(db,user,project,key,data)
+            if any(returned.get(k)!=m[k] for k in ('key','generation','sha256')) or returned.get('url')!=row.file_url:raise PrivateFileError('RECEIPT_MISMATCH')
+            return reconcile(db,user,project,key,store)
+        storage_root=Path(settings.LOCAL_STORAGE_DIR).resolve()
+        target=(storage_root/key).resolve()
+        if not target.is_relative_to(storage_root):raise PrivateFileError('INVALID_PATH')
+        target.parent.mkdir(parents=True,exist_ok=True)
+        tmp_name=None
+        try:
+            with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as tf:
+                tmp_name=tf.name
+                tf.write(data)
+                tf.flush()
+                os.fsync(tf.fileno())
+            os.replace(tmp_name,target)
+            tmp_name=None
+        finally:
+            if tmp_name:
+                Path(tmp_name).unlink(missing_ok=True)
+        read_back=target.read_bytes()
+        if len(read_back)!=m['size_bytes'] or hashlib.sha256(read_back).hexdigest()!=m['sha256']:
+            raise PrivateFileError('INTEGRITY')
+        mark(db,row,'PUBLISHED')
+        return row,read_back
     except Exception:
         db.rollback()
         raise HTTPException(503,detail={'message':'Generated file unconfirmed; saved reservation requires reconciliation','file_id':file_id,'model_revision_id':revision_id}) from None
@@ -321,6 +353,9 @@ def publish(db,user,project,scenario,revision,name,data,store):
         raise HTTPException(503,'Private file write unconfirmed; retained for reconciliation') from None
 
 def download(db,user,project,key,store):
+    from app.services.assistant.artifact_outbox import assert_artifacts_published_or_409
     row=receipt_row(db,user,project,key)
-    if row.metadata_json.get('publication_state')!='PUBLISHED':raise HTTPException(404,'Private file unavailable')
+    assert_artifacts_published_or_409(db,project,revision_id=row.model_revision_id,kind=row.metadata_json.get('generated_kind'),key=key)
+    if row.metadata_json.get('publication_state')!='PUBLISHED':
+        raise HTTPException(409,detail={'code':'ARTIFACT_PUBLISHING','message':'Artifact publication is still in progress.'})
     return reconcile(db,user,project,key,store)

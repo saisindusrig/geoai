@@ -10,7 +10,12 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   api: { post: vi.fn() },
 }));
 const context = { project_id: 4, revision_id: 17, selected_ids: ["beam"], dirty: false };
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  useProjectStore.getState().resetDraftWorkspace();
+  useProjectStore.getState().resetPipelineState();
+});
 
 it("runs inspection on demand without sending a chat turn", async () => {
   vi.mocked(api.post).mockResolvedValue({
@@ -334,4 +339,112 @@ it("keeps Ask Assistant to Fix on the matching master/steel tool rather than for
   const prompt = onRequestFix.mock.calls[0][0] as string;
   expect(prompt).toContain("build_master_structure");
   expect(prompt).not.toContain("simulate_universal_blueprint");
+});
+
+it("routes draft-backed proposals through Owner/draft gateway role-aware and supports Dismiss without saving", async () => {
+  vi.mocked(api.post).mockResolvedValue({
+    receiptId: "rcpt-draft-1",
+    draftId: "draft-99",
+    projectId: 4,
+    modelRevisionId: 18,
+    clientRequestId: "accept-1",
+    acceptedTarget: "project_head",
+    publicationState: "PUBLISHED",
+    pendingArtifactJobs: 0,
+    createdAt: "2026-12-23T00:00:00Z",
+  });
+
+  const draftResult = {
+    name: "synthesize_universal_structure",
+    title: "Warehouse Portal Draft",
+    projectId: 4,
+    requestRevisionId: 17,
+    taskId: "task-draft",
+    proposalId: "prop-draft",
+    draftId: "draft-99",
+    packageHash: "hash-99-fallback",
+    selectedIds: ["beam"],
+    draft: {
+      draftId: "draft-99",
+      versionNumber: 1,
+      projectId: 4,
+      targetScope: "project_head" as const,
+      status: "ACTIVE" as const,
+      sourceSnapshot: {
+        projectId: 4,
+        capturedAt: "2026-12-23T00:00:00Z",
+      },
+      packageHash: "hash-99",
+      summary: "Warehouse Portal Draft",
+      createdAt: "2026-12-23T00:00:00Z",
+    },
+  };
+
+  const { rerender } = render(
+    <ProposalReview result={draftResult} context={context} busy={false} actorRole="owner" />,
+  );
+
+  // Dismiss leaves saved model untouched and calls /drafts/draft-99/dismiss
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(await screen.findByText(/Draft proposal dismissed/i)).toBeInTheDocument();
+  expect(api.post).toHaveBeenCalledWith("/api/assistant/drafts/draft-99/dismiss", {});
+
+  // Owner accepts into project_head
+  vi.mocked(api.post).mockClear();
+  vi.mocked(api.post).mockResolvedValue({
+    receiptId: "rcpt-draft-1",
+    draftId: "draft-99",
+    projectId: 4,
+    modelRevisionId: 18,
+    clientRequestId: "accept-1",
+    acceptedTarget: "project_head",
+    publicationState: "PUBLISHED",
+    pendingArtifactJobs: 0,
+    createdAt: "2026-12-23T00:00:00Z",
+  });
+  rerender(
+    <ProposalReview key="fresh-owner" result={draftResult} context={context} busy={false} actorRole="owner" />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Accept Working Revision" }));
+  expect(await screen.findByText("Revision #18")).toBeInTheDocument();
+  expect(api.post).toHaveBeenCalledWith(
+    "/api/assistant/drafts/draft-99/accept",
+    expect.objectContaining({ target: "project_head", expectedPackageHash: "hash-99" }),
+  );
+
+  // Editor submits to working_branch and falls back to result.packageHash when draft/reviewPackage absent
+  vi.mocked(api.post).mockClear();
+  vi.mocked(api.post).mockResolvedValue({
+    receiptId: "rcpt-draft-2",
+    draftId: "draft-99",
+    projectId: 4,
+    modelRevisionId: null,
+    clientRequestId: "accept-2",
+    acceptedTarget: "working_branch",
+    publicationState: "PUBLISHED",
+    pendingArtifactJobs: 0,
+    createdAt: "2026-12-23T00:00:00Z",
+  });
+  const idOnlyDraftResult = {
+    name: "synthesize_universal_structure",
+    title: "Warehouse Portal Draft",
+    projectId: 4,
+    requestRevisionId: 17,
+    taskId: "task-draft-2",
+    proposalId: "prop-draft-2",
+    draftId: "draft-99",
+    packageHash: "hash-99-fallback",
+    selectedIds: ["beam"],
+  };
+  rerender(
+    <ProposalReview key="fresh-editor" result={idOnlyDraftResult} context={context} busy={false} actorRole="editor" />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Save to Studio Draft & Submit for Owner" }),
+  );
+  expect(await screen.findByText(/Structure Applied & Saved/i)).toBeInTheDocument();
+  expect(api.post).toHaveBeenCalledWith(
+    "/api/assistant/drafts/draft-99/accept",
+    expect.objectContaining({ target: "working_branch", expectedPackageHash: "hash-99-fallback" }),
+  );
 });

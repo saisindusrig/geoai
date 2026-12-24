@@ -276,6 +276,8 @@ def test_format_dual_audience_output_owner_plain_english_and_engineer_deliverabl
 @pytest.fixture
 def steel_assistant_client(site_db, tmp_path, monkeypatch):
     prepare(site_db)
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(tmp_path / "storage"))
+    monkeypatch.setattr(settings, "PRIVATE_GENERATED_FILES_ENABLED", False)
     monkeypatch.setattr(settings, "ASSISTANT_HISTORY_DB", str(tmp_path / "history.db"))
     monkeypatch.setattr(settings, "ASSISTANT_INFERENCE_APPROVED", True)
     monkeypatch.setattr(settings, "ASSISTANT_BUDGET_USD", 2.0)
@@ -584,6 +586,7 @@ def test_design_steel_structure_persists_matching_document_identity_for_workspac
     from types import SimpleNamespace
     from app.api.routes.model_revisions import revision_out
     from app.db.models import ModelRevision, Project
+    from app.services.assistant.draft_service import AssistantDraftService
 
     _client, db, _monkeypatch = steel_assistant_client
     project = db.get(Project, 1)
@@ -611,12 +614,24 @@ def test_design_steel_structure_persists_matching_document_identity_for_workspac
         1,
         turn_req,
     )
-    assert res["saved"] is True
-    rev = db.get(ModelRevision, res["revisionId"])
+    assert res["saved"] is False
+    assert res.get("draftId") and res.get("packageHash")
+    accepted = AssistantDraftService().accept_draft(
+        db,
+        1,
+        res["draftId"],
+        client_request_id=f"accept-{uuid4().hex[:12]}",
+        target="project_head",
+        expected_package_hash=res["packageHash"],
+        include_execution_result=True,
+    )
+    rev_id = accepted["modelRevisionId"]
+    scen_id = accepted["_executionResult"]["scenarioId"]
+    rev = db.get(ModelRevision, rev_id)
     assert rev is not None
     assert rev.document_json["schema_version"] == 1
     assert rev.document_json["project_id"] == project.id
-    assert rev.document_json["scenario_id"] == res["scenarioId"]
+    assert rev.document_json["scenario_id"] == scen_id
     assert rev.document_json["project_type"] == project.project_type
     assert isinstance(rev.document_json.get("origin"), dict)
 
@@ -712,6 +727,7 @@ def test_peb_warehouse_connections_truss_option_and_2d_detail_sheets():
 
 def test_design_steel_structure_returns_structural_2d_sheets_and_hydrates_studio_metadata(steel_assistant_client):
     from app.db.models import ModelRevision
+    from app.services.assistant.draft_service import AssistantDraftService
 
     _client, db, _monkeypatch = steel_assistant_client
     turn_req = route.Turn(
@@ -736,13 +752,22 @@ def test_design_steel_structure_returns_structural_2d_sheets_and_hydrates_studio
         1,
         turn_req,
     )
+    assert res["saved"] is False
     assert res["kind"] == "dual_audience_steel_report"
     assert res["studio_id"] == "structural"
     assert len(res.get("views2d") or []) == 6
     assert {v["view_id"] for v in res["views2d"]} >= {"steel-framing-plan", "steel-moment-eave-detail", "steel-baseplate-anchor-detail"}
     assert len(res.get("schedules") or []) >= 1
 
-    rev = db.get(ModelRevision, res["revisionId"])
+    accepted = AssistantDraftService().accept_draft(
+        db,
+        1,
+        res["draftId"],
+        client_request_id=f"accept-{uuid4().hex[:12]}",
+        target="project_head",
+        expected_package_hash=res["packageHash"],
+    )
+    rev = db.get(ModelRevision, accepted["modelRevisionId"])
     assert rev is not None
     struct_snap = rev.document_json["metadata"]["studios"]["structural"]
     assert len(struct_snap["views_2d"]) == 6

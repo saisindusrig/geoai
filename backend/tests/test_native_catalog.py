@@ -193,3 +193,108 @@ assert model.by_type("IfcProject")[0].Description == "Revision 12"
         ],
         check=True,
     )
+
+
+def test_strict_universal_component_legacy_adapter_and_hardware_zone_keying():
+    from pydantic import ValidationError
+    from app.domain.universal_component import (
+        UniversalBim,
+        UniversalComponentProperties,
+        UniversalIdentity,
+        adapt_legacy_universal_component,
+        validate_universal_block,
+    )
+    from app.services.design.editable_model import (
+        document_to_geometry_spec,
+        normalize_historical_document,
+        validate_document,
+    )
+    from app.services.design.hardware_assemblies import (
+        BoltedPlateAssemblySpec,
+        generate_bolted_plate_assembly,
+        regenerate_hardware_assemblies,
+    )
+
+    ident = UniversalIdentity(component_id="col-1", catalog_id="str_steel_i_section", family="steel_structural", variant="ISMB-300")
+    assert ident.occurrence_id == "col-1"
+    assert ident.type_id == "str_steel_i_section:ISMB-300"
+    assert ident.zone_id == "default"
+    assert UniversalBim().achieved_lod == 200
+
+    legacy_universal = {
+        "identity": {"component_id": "legacy-1", "catalog_id": "str_steel_i_section", "family": "steel", "variant": "ISMB-300"},
+        "geometry": {"profile": "i_section", "dimensions_mm": {"h": 300.0, "b": 140.0, "tw": 7.5, "tf": 12.4, "length": 4000.0}, "depth_mm": 300.0},
+        "placement": {"position_m": [0.0, 0.0, 2.0], "storey": "L1", "parent_id": "pier-1"},
+        "connections": {"parent_id": "pier-1"},
+        "engineering": {"design_code": "IS 800:2007", "utilization_ratio": 0.72, "assumed_geotech_default": True},
+        "bim": {"ifc_entity": "IfcBeam", "lod": 350, "crs": "EPSG:32643", "usibd_loa": "LOA30", "gcp_rmse_m": 0.012},
+        "visualization": {"color": "#38bdf8"},
+        "construction": {"phase": "superstructure"},
+    }
+    with pytest.raises(ValidationError):
+        UniversalComponentProperties.model_validate(legacy_universal)
+
+    with pytest.raises(ValidationError):
+        UniversalComponentProperties.model_validate({
+            "identity": {"component_id": "nan-1", "catalog_id": "str_steel_i_section", "family": "steel", "variant": "ISMB-300"},
+            "geometry": {"profile": "i_section", "length_mm": float("nan")},
+        })
+
+    adapted = adapt_legacy_universal_component(legacy_universal)
+    validated = UniversalComponentProperties.model_validate(adapted)
+    assert validated.geometry.height_mm == 300.0
+    assert validated.geometry.crs == "EPSG:32643"
+    assert validated.bim.requested_lod == 350 and validated.bim.achieved_lod == 350
+    assert validated.bim.properties["usibd_loa"] == "LOA30"
+    assert validated.bim.properties["gcp_rmse_m"] == 0.012
+    assert validated.bim.properties["storey"] == "L1"
+    assert validated.bim.properties["CodeUtilizationRatio"] == 0.72
+    assert validated.connections.host_component_id == "pier-1"
+    assert validated.construction.parent_id == "pier-1"
+    assert validated.construction.installation_stage == "superstructure"
+    assert "IS 800:2007" in validated.engineering.standards
+    assert "SOIL_BEARING_CAPACITY" in validated.engineering.missing_evidence
+    assert validated.visualization.appearance["color"] == "#38bdf8"
+
+    legacy_doc = {
+        "schema_version": 1,
+        "project_id": 1,
+        "scenario_id": 2,
+        "project_type": "building",
+        "components": [
+            {
+                "id": "legacy-1",
+                "name": "Legacy Beam",
+                "category": "beams",
+                "geometry": {"kind": "box", "size": [4.0, 0.2, 0.3]},
+                "transform": {"position": [0.0, 0.0, 2.0], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+                "material": {"name": "Steel", "color": "#38bdf8"},
+                "universal": legacy_universal,
+            }
+        ],
+    }
+    assert validate_document(legacy_doc, project_id=1, scenario_id=2, project_type="building")
+    assert validate_universal_block(legacy_universal, legacy_read=True) == []
+    normalized_doc = normalize_historical_document(legacy_doc)
+    assert validate_document(normalized_doc, project_id=1, scenario_id=2, project_type="building") == []
+    spec = document_to_geometry_spec(legacy_doc)
+    assert UniversalComponentProperties.model_validate(spec["objects"][0]["universal"]).bim.properties["storey"] == "L1"
+
+    # Hardware assemblies: zone_id isolation + local_overrides preservation
+    asm_a = generate_bolted_plate_assembly(BoltedPlateAssemblySpec(assembly_id="asm-shared", origin_m=(0.0, 0.0, 0.0)))
+    asm_b = generate_bolted_plate_assembly(BoltedPlateAssemblySpec(assembly_id="asm-shared", origin_m=(10.0, 0.0, 0.0)))
+    for item in asm_a["components"]:
+        item["metadata"]["mega_zone_id"] = "zone_a"
+        item["universal"]["identity"]["zone_id"] = "zone_a"
+    for item in asm_b["components"]:
+        item["metadata"]["mega_zone_id"] = "zone_b"
+        item["universal"]["identity"]["zone_id"] = "zone_b"
+    asm_a["components"][1]["metadata"]["local_overrides"] = {"locked": True, "custom_note": "torque-checked"}
+    asm_b["components"][0]["transform"]["position"] = [12.0, 0.0, 0.0]
+
+    regen = regenerate_hardware_assemblies({"components": [*asm_a["components"], *asm_b["components"]]})
+    zone_a_bolts = [c for c in regen["components"] if c["metadata"].get("mega_zone_id") == "zone_a" and c["id"] == "asm-shared:bolt-r1c1"]
+    zone_b_plates = [c for c in regen["components"] if c["metadata"].get("mega_zone_id") == "zone_b" and c["id"] == "asm-shared:plate"]
+    assert len(zone_a_bolts) == 1 and zone_a_bolts[0]["locked"] is True
+    assert zone_a_bolts[0]["universal"]["geometry"]["custom_note"] == "torque-checked"
+    assert len(zone_b_plates) == 1 and zone_b_plates[0]["transform"]["position"][0] == 12.0

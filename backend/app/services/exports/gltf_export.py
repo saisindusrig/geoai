@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
+import struct
 from typing import Any
 
 import numpy as np
@@ -244,6 +246,8 @@ def _make_universal_hardware_mesh_local(
         if isinstance(shell_raw, list) and len(shell_raw) >= 2 and isinstance(shell_raw[0], list)
         else None
     )
+    fr_raw = geom.get("freeform_recipe")
+    fr_sig = json.dumps(fr_raw, sort_keys=True, allow_nan=False) if isinstance(fr_raw, dict) else None
     key = (
         identity.get("catalog_id"),
         identity.get("variant"),
@@ -278,6 +282,7 @@ def _make_universal_hardware_mesh_local(
         geom.get("lip_mm"),
         cl_key,
         shell_sig,
+        fr_sig,
         sections,
     )
     template = hw_cache.get(key) if not strict else None
@@ -953,12 +958,133 @@ def _node_bim_extras(obj: dict, tier: str, layer: str) -> dict[str, Any]:
     return extras
 
 
+def _decompose_matrix_trs(mat: np.ndarray) -> tuple[list[float], list[float], list[float]]:
+    """Decompose 4x4 homogeneous matrix into glTF (translation, quaternion_xyzw, scale)."""
+    t = [float(mat[0, 3]), float(mat[1, 3]), float(mat[2, 3])]
+    c0 = mat[:3, 0]
+    c1 = mat[:3, 1]
+    c2 = mat[:3, 2]
+    sx = float(np.linalg.norm(c0)) or 1.0
+    sy = float(np.linalg.norm(c1)) or 1.0
+    sz = float(np.linalg.norm(c2)) or 1.0
+    if float(np.linalg.det(mat[:3, :3])) < 0.0:
+        sx = -sx
+    rot_mat = np.eye(4, dtype=np.float64)
+    rot_mat[:3, 0] = c0 / sx
+    rot_mat[:3, 1] = c1 / sy
+    rot_mat[:3, 2] = c2 / sz
+    qw, qx, qy, qz = trimesh.transformations.quaternion_from_matrix(rot_mat)
+    return t, [float(qx), float(qy), float(qz), float(qw)], [sx, sy, sz]
+
+
+def _inject_ext_mesh_gpu_instancing(glb_bytes: bytes, batches: dict[str, dict[str, Any]]) -> bytes:
+    """Attach glTF 2.0 EXT_mesh_gpu_instancing accessors onto named batch nodes inside a GLB."""
+    if not batches or len(glb_bytes) < 20:
+        return glb_bytes
+    magic, version, total_len = struct.unpack_from("<III", glb_bytes, 0)
+    if magic != 0x46546C67 or version != 2:
+        return glb_bytes
+
+    offset = 12
+    json_bytes = b""
+    bin_bytes = b""
+    while offset + 8 <= len(glb_bytes):
+        chunk_len, chunk_type = struct.unpack_from("<II", glb_bytes, offset)
+        offset += 8
+        chunk_data = glb_bytes[offset : offset + chunk_len]
+        offset += chunk_len
+        if chunk_type == 0x4E4F534A:  # JSON
+            json_bytes = chunk_data
+        elif chunk_type == 0x004E4942:  # BIN
+            bin_bytes = chunk_data
+
+    if not json_bytes:
+        return glb_bytes
+
+    gltf = json.loads(json_bytes.decode("utf-8"))
+    ext_used = gltf.setdefault("extensionsUsed", [])
+    if "EXT_mesh_gpu_instancing" not in ext_used:
+        ext_used.append("EXT_mesh_gpu_instancing")
+
+    bin_buf = bytearray(bin_bytes)
+    while len(bin_buf) % 4 != 0:
+        bin_buf.append(0)
+
+    buffer_views = gltf.setdefault("bufferViews", [])
+    accessors = gltf.setdefault("accessors", [])
+
+    def _append_accessor(arr: np.ndarray, acc_type: str, include_minmax: bool = False) -> int:
+        while len(bin_buf) % 4 != 0:
+            bin_buf.append(0)
+        byte_offset = len(bin_buf)
+        raw = np.ascontiguousarray(arr, dtype="<f4").tobytes()
+        bin_buf.extend(raw)
+        bv_idx = len(buffer_views)
+        buffer_views.append(
+            {
+                "buffer": 0,
+                "byteOffset": byte_offset,
+                "byteLength": len(raw),
+            }
+        )
+        acc: dict[str, Any] = {
+            "bufferView": bv_idx,
+            "byteOffset": 0,
+            "componentType": 5126,  # FLOAT
+            "count": int(arr.shape[0]),
+            "type": acc_type,
+        }
+        if include_minmax and arr.shape[0] > 0:
+            acc["min"] = [float(x) for x in arr.min(axis=0)]
+            acc["max"] = [float(x) for x in arr.max(axis=0)]
+        acc_idx = len(accessors)
+        accessors.append(acc)
+        return acc_idx
+
+    for node in gltf.get("nodes") or []:
+        node_name = node.get("name")
+        if node_name not in batches:
+            continue
+        batch = batches[node_name]
+        for tf_key in ("matrix", "translation", "rotation", "scale"):
+            node.pop(tf_key, None)
+        attrs: dict[str, int] = {
+            "TRANSLATION": _append_accessor(batch["translations"], "VEC3", include_minmax=True),
+            "ROTATION": _append_accessor(batch["rotations"], "VEC4", include_minmax=False),
+        }
+        if batch.get("has_non_unit_scale"):
+            attrs["SCALE"] = _append_accessor(batch["scales"], "VEC3", include_minmax=False)
+        node.setdefault("extensions", {})["EXT_mesh_gpu_instancing"] = {"attributes": attrs}
+
+    while len(bin_buf) % 4 != 0:
+        bin_buf.append(0)
+    if gltf.get("buffers"):
+        gltf["buffers"][0]["byteLength"] = len(bin_buf)
+
+    new_json = bytearray(json.dumps(gltf, separators=(",", ":"), ensure_ascii=True).encode("utf-8"))
+    while len(new_json) % 4 != 0:
+        new_json.append(0x20)
+
+    total_size = 12 + 8 + len(new_json) + 8 + len(bin_buf)
+    header = struct.pack("<III", 0x46546C67, 2, total_size)
+    json_hdr = struct.pack("<II", len(new_json), 0x4E4F534A)
+    bin_hdr = struct.pack("<II", len(bin_buf), 0x004E4942)
+    return header + json_hdr + bytes(new_json) + bin_hdr + bytes(bin_buf)
+
+
 def generate_glb(geometry_spec: dict, *, quality: str = "final", strict: bool = False) -> bytes:
     """Export multi-layer GLB with true extruded profiles, glTF PBR materials, nested 5-tier graph, and BIM extras."""
     sections = 12 if quality == "preview" else 28
     raw_items = geometry_spec.get("objects")
     if not raw_items and isinstance(geometry_spec.get("components"), list):
-        raw_items = geometry_spec.get("components")
+        if geometry_spec.get("occurrence_patterns"):
+            from app.services.design.editable_model import expand_occurrence_patterns
+            raw_items = expand_occurrence_patterns(geometry_spec)
+        else:
+            raw_items = geometry_spec.get("components")
+    elif not raw_items and geometry_spec.get("occurrence_patterns"):
+        from app.services.design.editable_model import expand_occurrence_patterns
+        raw_items = expand_occurrence_patterns(geometry_spec)
     objects = _filter_objects(list(raw_items or []), quality)
     scene = trimesh.Scene()
     pier_meshes: list[trimesh.Trimesh] = []
@@ -969,38 +1095,63 @@ def generate_glb(geometry_spec: dict, *, quality: str = "final", strict: bool = 
     created_layer_groups: set[str] = set()
     z2y_inv = _Z_UP_TO_Y_UP.T
 
-    for idx, obj in enumerate(objects):
+    regular_objects: list[dict] = []
+    pattern_groups: dict[tuple[Any, ...], list[dict]] = {}
+    for obj in objects:
+        if obj.get("pattern_id"):
+            color = _resolve_color(obj, quality)
+            metallic, roughness = _pbr_params_for_object(obj, color)
+            meta = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
+            size_val = obj.get("size") or (obj.get("geometry") or {}).get("size")
+            size_key = tuple(round(float(v), 6) for v in size_val) if isinstance(size_val, (list, tuple)) else ()
+            gkey = (
+                str(obj.get("type_id") or obj.get("pattern_id")),
+                str(meta.get("variant_id") or ""),
+                str(obj.get("kind") or (obj.get("geometry") or {}).get("kind") or "box"),
+                size_key,
+                str(obj.get("layer") or obj.get("category") or "misc"),
+                color,
+                round(metallic, 3),
+                round(roughness, 3),
+            )
+            pattern_groups.setdefault(gkey, []).append(obj)
+        else:
+            regular_objects.append(obj)
+
+    def _build_local_mesh_and_world(obj: dict) -> tuple[trimesh.Trimesh | None, np.ndarray | None]:
         world_zup: np.ndarray | None = None
-        try:
-            mesh = _make_universal_hardware_mesh_local(obj, sections=sections, hw_cache=hw_cache, strict=strict)
-            if mesh is not None:
-                world_zup = _object_world_matrix_zup(obj)
-            if mesh is None:
-                mesh = _make_batched_mesh(obj, sections=sections)
-                if mesh is not None and not mesh.is_empty:
-                    # Transform world-space batched meshes (e.g. rebar cages on inclined piers/beams)
-                    # back into local cage coordinates so identical rotated cages share 1 glTF mesh.
-                    ref_center = obj.get("center")
-                    if isinstance(ref_center, (list, tuple)) and len(ref_center) >= 3:
-                        world_zup = _object_world_matrix_zup(obj)
-                        mesh.apply_transform(np.linalg.inv(world_zup))
-                    else:
-                        origin = np.asarray(mesh.bounds.mean(axis=0), dtype=np.float64)
-                        mesh.apply_translation(-origin)
-                        world_zup = trimesh.transformations.translation_matrix(origin)
-            if mesh is None:
-                kind = obj.get("kind", "box")
-                if kind == "extrusion":
-                    mesh = _make_extrusion_local(obj)
+        mesh = _make_universal_hardware_mesh_local(obj, sections=sections, hw_cache=hw_cache, strict=strict)
+        if mesh is not None:
+            world_zup = _object_world_matrix_zup(obj)
+        if mesh is None:
+            mesh = _make_batched_mesh(obj, sections=sections)
+            if mesh is not None and not mesh.is_empty:
+                ref_center = obj.get("center") or (obj.get("transform") or {}).get("position")
+                if isinstance(ref_center, (list, tuple)) and len(ref_center) >= 3:
                     world_zup = _object_world_matrix_zup(obj)
-                elif kind == "box":
-                    mesh = _make_box_local(obj)
-                    world_zup = _object_world_matrix_zup(obj)
-                elif kind == "cylinder" or not strict:
-                    mesh = _make_cylinder(obj, sections=sections)
-                    world_zup = np.eye(4, dtype=np.float64)
+                    mesh.apply_transform(np.linalg.inv(world_zup))
                 else:
-                    raise ValueError(f"Unsupported geometry kind: {kind}")
+                    origin = np.asarray(mesh.bounds.mean(axis=0), dtype=np.float64)
+                    mesh.apply_translation(-origin)
+                    world_zup = trimesh.transformations.translation_matrix(origin)
+        if mesh is None:
+            kind = obj.get("kind") or (obj.get("geometry") or {}).get("kind") or "box"
+            if kind == "extrusion":
+                mesh = _make_extrusion_local(obj)
+                world_zup = _object_world_matrix_zup(obj)
+            elif kind == "box":
+                mesh = _make_box_local(obj)
+                world_zup = _object_world_matrix_zup(obj)
+            elif kind == "cylinder" or not strict:
+                mesh = _make_cylinder(obj, sections=sections)
+                world_zup = np.eye(4, dtype=np.float64)
+            else:
+                raise ValueError(f"Unsupported geometry kind: {kind}")
+        return mesh, world_zup
+
+    for idx, obj in enumerate(regular_objects):
+        try:
+            mesh, world_zup = _build_local_mesh_and_world(obj)
         except Exception:
             if strict or "_native_mesh" in obj:
                 raise
@@ -1008,7 +1159,7 @@ def generate_glb(geometry_spec: dict, *, quality: str = "final", strict: bool = 
         if mesh is None or mesh.is_empty or len(mesh.faces) == 0:
             continue
         color = _resolve_color(obj, quality)
-        layer = str(obj.get("layer") or "misc")
+        layer = str(obj.get("layer") or obj.get("category") or "misc")
         tier = str(obj.get("structural_tier") or classify_layer(layer).tier)
 
         if quality == "preview" and layer == "piers":
@@ -1064,6 +1215,83 @@ def generate_glb(geometry_spec: dict, *, quality: str = "final", strict: bool = 
             metadata=extras,
         )
 
+    instanced_batches: dict[str, dict[str, Any]] = {}
+    for b_idx, (_, grp_objs) in enumerate(pattern_groups.items()):
+        rep_obj = grp_objs[0]
+        try:
+            mesh, _ = _build_local_mesh_and_world(rep_obj)
+        except Exception:
+            if strict or "_native_mesh" in rep_obj:
+                raise
+            continue
+        if mesh is None or mesh.is_empty or len(mesh.faces) == 0:
+            continue
+        color = _resolve_color(rep_obj, quality)
+        layer = str(rep_obj.get("layer") or rep_obj.get("category") or "misc")
+        tier = str(rep_obj.get("structural_tier") or classify_layer(layer).tier)
+
+        mesh.apply_transform(_Z_UP_TO_Y_UP)
+        pbr_mat = _get_or_create_pbr_material(mat_cache, rep_obj, color)
+        mesh.visual = trimesh.visual.TextureVisuals(material=pbr_mat)
+
+        if tier not in created_tiers:
+            scene.graph.update(frame_to=tier, frame_from=scene.graph.base_frame)
+            created_tiers.add(tier)
+        group_node = f"{tier}/{layer}"
+        if group_node not in created_layer_groups:
+            scene.graph.update(frame_to=group_node, frame_from=tier)
+            created_layer_groups.add(group_node)
+
+        q_verts = np.round(mesh.vertices, 4).astype(np.float32)
+        q_faces = np.asarray(mesh.faces, dtype=np.int32)
+        sig = hashlib.sha1()
+        sig.update(
+            f"{pbr_mat.name}|{pbr_mat.metallicFactor:.3f}|{pbr_mat.roughnessFactor:.3f}|{pbr_mat.alphaMode}|"
+            f"{q_verts.shape}|{q_faces.shape}".encode("utf-8")
+        )
+        sig.update(q_verts.tobytes())
+        sig.update(q_faces.tobytes())
+        geom_key = f"inst_{sig.hexdigest()[:16]}"
+        if geom_key not in shared_geom_keys:
+            scene.geometry[geom_key] = mesh
+            shared_geom_keys.add(geom_key)
+
+        n_inst = len(grp_objs)
+        translations = np.empty((n_inst, 3), dtype=np.float32)
+        rotations = np.empty((n_inst, 4), dtype=np.float32)
+        scales = np.empty((n_inst, 3), dtype=np.float32)
+        has_non_unit_scale = False
+        for i_inst, inst_obj in enumerate(grp_objs):
+            world_zup_i = _object_world_matrix_zup(inst_obj)
+            world_yup_i = _Z_UP_TO_Y_UP @ world_zup_i @ z2y_inv
+            t, q, s = _decompose_matrix_trs(world_yup_i)
+            translations[i_inst] = t
+            rotations[i_inst] = q
+            scales[i_inst] = s
+            if abs(s[0] - 1.0) > 1e-4 or abs(s[1] - 1.0) > 1e-4 or abs(s[2] - 1.0) > 1e-4:
+                has_non_unit_scale = True
+
+        batch_node = f"{tier}/{layer}/gpu_inst_{b_idx + 1}"
+        extras = {
+            **_node_bim_extras(rep_obj, tier, layer),
+            "type_id": str(rep_obj.get("type_id") or ""),
+            "pattern_id": str(rep_obj.get("pattern_id") or ""),
+            "instance_count": n_inst,
+        }
+        scene.graph.update(
+            frame_to=batch_node,
+            frame_from=group_node,
+            matrix=np.eye(4, dtype=np.float64),
+            geometry=geom_key,
+            metadata=extras,
+        )
+        instanced_batches[batch_node] = {
+            "translations": translations,
+            "rotations": rotations,
+            "scales": scales,
+            "has_non_unit_scale": has_non_unit_scale,
+        }
+
     if quality == "preview" and pier_meshes:
         merged = _merge_boxes(pier_meshes)
         if merged is not None:
@@ -1087,4 +1315,7 @@ def generate_glb(geometry_spec: dict, *, quality: str = "final", strict: bool = 
         fallback = trimesh.creation.box(extents=[1, 1, 1])
         fallback.apply_transform(_Z_UP_TO_Y_UP)
         scene.add_geometry(fallback)
-    return scene.export(file_type="glb", include_normals=True)
+    glb_bytes = scene.export(file_type="glb", include_normals=True)
+    if instanced_batches:
+        glb_bytes = _inject_ext_mesh_gpu_instancing(glb_bytes, instanced_batches)
+    return glb_bytes

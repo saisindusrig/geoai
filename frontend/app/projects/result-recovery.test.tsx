@@ -5,7 +5,12 @@ vi.mock("next/navigation", () => ({ useParams: () => ({ id: "805" }), useRouter:
 vi.mock("next/link", () => ({ default: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
 vi.mock("@/components/project-results/ProjectResultShell", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("@/hooks/useProjectData", () => ({ useProjectData: vi.fn() }));
-vi.mock("@/lib/api", () => ({ api: { getOptional: vi.fn(), post: vi.fn() }, apiUrl: (path: string) => path }));
+vi.mock("@/lib/api", () => ({
+  api: { getOptional: vi.fn(), post: vi.fn() },
+  apiUrl: (path: string) => path,
+  authRequired: () => true,
+  getAuthToken: () => null,
+}));
 import { useProjectData } from "@/hooks/useProjectData";
 import { api } from "@/lib/api";
 import TimelinePage from "./[id]/timeline/page";

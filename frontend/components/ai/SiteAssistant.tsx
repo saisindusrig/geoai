@@ -7,18 +7,23 @@ import WorkspaceControlHint from "@/components/workspace/WorkspaceControlHint";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { AlertTriangle, ArrowDown, ArrowUp, Bot, Check, Copy, Cpu, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Search, SlidersHorizontal, Sparkles, Square, Terminal, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, Bot, Check, Copy, Cpu, Download, Eye, FileText, History, Image as ImageIcon, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Paperclip, Pencil, Plus, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Sparkles, Square, Terminal, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { ASSISTANT_ACCEPTED_EXTENSIONS, AssistantRequestError, createImageThumbnail, fillCanvasWhite, getLatestAssistantContext, parseAutonomousEvents, sendAssistant, uploadAssistantAttachment, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type DualAudienceReport, type EngineeringPlanArtifact, type IngestedAttachmentSummary, type StepPlanItem, type StudioId, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
+import { ASSISTANT_ACCEPTED_EXTENSIONS, AssistantRequestError, createImageThumbnail, fillCanvasWhite, getAssistantDraft, getLatestAssistantContext, listAssistantDrafts, normalizeStaged2DDiff, parseAutonomousEvents, sendAssistant, uploadAssistantAttachment, type AssistantAvailability, type AssistantContext, type AssistantEvent, type AssistantTask, type AssistantThreadSummary, type DualAudienceReport, type EngineeringPlanArtifact, type IngestedAttachmentSummary, type StepPlanItem, type StudioId, type ToolResult, type TradeoffOption, type UniversalVerificationReport } from "@/lib/site-assistant";
 import { downloadEngineeringDossier } from "@/lib/dossier-export";
 import { useProjectStore } from "@/stores/projectStore";
 import { resolveProjectPreferences, useUserPreferences } from "@/lib/user-preferences";
 
 import {waitForWorkspace,type WorkspaceCommand,type WorkspaceOutcome} from "@/lib/workspace-assistant";
+import AlternativesComparisonMatrix, {
+  type TradeoffAlternativeOption,
+  type TradeoffHeadingKey,
+} from "./AlternativesComparisonMatrix";
 import ArchitecturalSiteCard from "./ArchitecturalSiteCard";
 import AssistantMarkdown from "./AssistantMarkdown";
 import DesktopProjectAgent from "./DesktopProjectAgent";
 import { ProposalReview, SavedCadInspection, StructureAppliedCard } from "./SavedCadInspection";
+import ProjectMemoryDrawer from "@/components/studio/ProjectMemoryDrawer";
 import { PipelineStageCard, type PipelineStageCardPayload } from "./PipelineStageCard";
 import SlashCommandPalette, { filterSlashCommands, type SlashCommandItem } from "./SlashCommandPalette";
 import ToolActivityGroup, { AutonomousAgentPanel, PASSIVE_READ_TOOLS, WorkflowTracePanel } from "./ToolActivityGroup";
@@ -434,10 +439,24 @@ export default function SiteAssistant() {
   const [uploadingAttachmentName, setUploadingAttachmentName] = useState<string | null>(null);
   const [dismissedDrawingRef, setDismissedDrawingRef] = useState<string | null>(null);
   const [approvedRevisionsByTask, setApprovedRevisionsByTask] = useState<Record<string, number>>({});
+  const [clarificationAnswers, setClarificationAnswers] = useState<
+    Record<string, { selections: Record<string, number[]>; customNote: string; submitted: boolean }>
+  >({});
+  const activeDraft = useProjectStore((s) => s.activeDraft);
+  const setActiveDraft = useProjectStore((s) => s.setActiveDraft);
+  const setActiveReviewPackage = useProjectStore((s) => s.setActiveReviewPackage);
+  const setStaged2dDiff = useProjectStore((s) => s.setStaged2dDiff);
+  const setStaged3dDiff = useProjectStore((s) => s.setStaged3dDiff);
+  const setIsDraftPreviewActive = useProjectStore((s) => s.setIsDraftPreviewActive);
+  const setReviewDrawerOpen = useProjectStore((s) => s.setReviewDrawerOpen);
+  const setConflicts = useProjectStore((s) => s.setConflicts);
+  const setAssistantStreaming = useProjectStore((s) => s.setAssistantStreaming);
+  const setGatewayDisabled = useProjectStore((s) => s.setGatewayDisabled);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
   const [threadId, setThreadId] = useState<string | null>(() => readStoredThreadId(projectId));
   const [threads, setThreads] = useState<AssistantThreadSummary[]>([]);
   const [threadsMenuOpen, setThreadsMenuOpen] = useState(false);
+  const [memoryDrawerOpen, setMemoryDrawerOpen] = useState(false);
   const threadsMenuRef = useRef<HTMLDivElement>(null);
   const [copiedTaskId, setCopiedTaskId] = useState<string | null>(null);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
@@ -592,7 +611,7 @@ export default function SiteAssistant() {
     pane.focus({ preventScroll: true });
   };
 
-  const controller = useRef<AbortController | null>(null), sending = useRef(false);
+  const controller = useRef<AbortController | null>(null), abortRequestedRef = useRef(false), sending = useRef(false);
   const dispatchedGhostProposals = useRef<Set<string>>(new Set());
   const dispatchCad2dGhostProposal = (res: ToolResult, fallbackId?: string) => {
     const ops = Array.isArray(res.proposedOps) ? res.proposedOps : [];
@@ -622,6 +641,7 @@ export default function SiteAssistant() {
     setThreadId(readStoredThreadId(projectId));
     setThreads([]);
     setThreadsMenuOpen(false);
+    setMemoryDrawerOpen(false);
     setOutgoing(null);
     setError(null);
     setIngestedAttachments([]);
@@ -713,16 +733,24 @@ export default function SiteAssistant() {
     const threadsReq = projectId
       ? api.get<{ threads?: AssistantThreadSummary[] }>(`/api/assistant/threads?project_id=${projectId}`).catch(() => ({ threads: [] }))
       : Promise.resolve({ threads: [] });
+    const draftsReq = projectId
+      ? listAssistantDrafts(projectId, "active").catch(() => [])
+      : Promise.resolve([]);
     void Promise.allSettled([
       api.get<AssistantAvailability>("/api/assistant/status"),
       api.get<{ tasks: AssistantTask[] }>(historyUrl),
       threadsReq,
+      draftsReq,
     ])
-      .then(([statusRes, historyRes, threadsRes]) => {
+      .then(([statusRes, historyRes, threadsRes, draftsRes]) => {
         if (!active) return;
         if (statusRes.status === "fulfilled") {
           const s = statusRes.value;
           setStatus(s);
+          setGatewayDisabled(
+            Boolean(s?.mode === "read_only_preview" || s?.draftGatewayEnabled === false),
+            s?.message ?? null,
+          );
           if (s?.defaultModel && !modelTouchedRef.current) {
             setModel(s.defaultModel);
           }
@@ -731,7 +759,7 @@ export default function SiteAssistant() {
         }
         if (!sending.current) {
           if (historyRes.status === "fulfilled") {
-            const loadedTasks = historyRes.value.tasks || [];
+            const loadedTasks = Array.isArray(historyRes.value?.tasks) ? historyRes.value.tasks : [];
             setTasks(loadedTasks);
             setError(null);
             if (!threadId && loadedTasks.length > 0) {
@@ -749,11 +777,16 @@ export default function SiteAssistant() {
         }
         if (threadsRes.status === "fulfilled" && Array.isArray(threadsRes.value?.threads)) {
           setThreads(threadsRes.value.threads);
+        } else {
+          setThreads([]);
+        }
+        if (draftsRes.status === "fulfilled" && Array.isArray(draftsRes.value) && draftsRes.value.length > 0) {
+          setActiveDraft(draftsRes.value[0]);
         }
       })
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
-  }, [open, projectId, threadId, desktopProject]);
+  }, [open, projectId, threadId, desktopProject, setActiveDraft, setGatewayDisabled]);
   useEffect(()=>{if(!open||desktopProject)return;let active=true;void api.get<{outcomes:(WorkspaceOutcome&{taskId:string})[]}>('/api/assistant/workspace/history').then(data=>{if(active)setWorkspaceOutcomes(old=>({...Object.fromEntries((data.outcomes||[]).map(o=>[`${o.taskId}:${o.actionId}`,o])),...old}));}).catch(()=>{});return()=>{active=false;};},[open,desktopProject]);
   const refreshAvailability = async () => {
     try { setStatus(await api.get<AssistantAvailability>("/api/assistant/status")); }
@@ -886,6 +919,9 @@ export default function SiteAssistant() {
         concrete_grade: effectivePrefs.concreteGrade,
         steel_grade: effectivePrefs.steelGrade,
         assistant_detail: effectivePrefs.assistantDetail,
+        language: effectivePrefs.language,
+        show_dual_units: effectivePrefs.showDualUnits,
+        bilingual_drawing_labels: effectivePrefs.bilingualDrawingLabels,
       },
     };
     const body: Record<string, unknown> =
@@ -916,13 +952,83 @@ export default function SiteAssistant() {
             ...(ingestedAttachments.length > 0 ? { attachment_ids: ingestedAttachments.map((a) => a.attachment_id) } : {}),
           };
     if (!retry && !messageText) return;
-    frozen.current = body; setRetryAvailable(true); setOutgoing(String(body.message || "")); setStopped(false); follow.current = true; setActionStatus(null); setCancelled(old => old.filter(id => !id.startsWith("active:"))); sending.current = true; setBusy(true); setError(null); setEvents([]);
-    controller.current = new AbortController();
-    let idleTimeout = window.setTimeout(() => controller.current?.abort(), 180000);
-    const maxTimeout = window.setTimeout(() => controller.current?.abort(), 600000);
+    frozen.current = body; setRetryAvailable(true); setOutgoing(String(body.message || "")); abortRequestedRef.current = false; setStopped(false); follow.current = true; setActionStatus(null); setCancelled(old => old.filter(id => !id.startsWith("active:"))); sending.current = true; setBusy(true); setAssistantStreaming(true); setError(null); setEvents([]);
+    const reqController = new AbortController();
+    controller.current = reqController;
+    let idleTimeout = window.setTimeout(() => reqController.abort(), 180000);
+    const maxTimeout = window.setTimeout(() => reqController.abort(), 600000);
     const resetIdleTimeout = () => {
       window.clearTimeout(idleTimeout);
-      idleTimeout = window.setTimeout(() => controller.current?.abort(), 180000);
+      idleTimeout = window.setTimeout(() => reqController.abort(), 180000);
+    };
+    const fetchedDraftIds = new Set<string>();
+    const applyDraftStagedPayload = (payload: {
+      draft?: AssistantEvent["draft"] | null;
+      draftId?: string | null;
+      reviewPackage?: AssistantEvent["reviewPackage"] | null;
+      conflicts?: AssistantEvent["conflicts"] | null;
+      staged2dDiff?: AssistantEvent["staged2dDiff"] | null;
+      staged2dSummary?: AssistantEvent["staged2dSummary"] | null;
+      staged3dDiff?: AssistantEvent["staged3dDiff"] | null;
+      staged3dSummary?: AssistantEvent["staged3dSummary"] | null;
+    }) => {
+      if (payload.draft) {
+        setActiveDraft(payload.draft);
+      }
+      if (payload.reviewPackage) {
+        setActiveReviewPackage(payload.reviewPackage);
+      }
+      if (Array.isArray(payload.conflicts)) {
+        setConflicts(payload.conflicts);
+      }
+      const diff2d = payload.staged2dDiff ?? payload.staged2dSummary;
+      if (diff2d) {
+        setStaged2dDiff(normalizeStaged2DDiff(diff2d));
+      }
+      const diff3d = payload.staged3dDiff ?? payload.staged3dSummary;
+      if (diff3d) {
+        setStaged3dDiff({
+          added: diff3d.added ?? 0,
+          modified: diff3d.modified ?? 0,
+          removed: diff3d.removed ?? 0,
+          ghostBoxes: diff3d.ghostBoxes,
+        });
+      }
+      const resolvedDraftId =
+        payload.draftId ?? payload.draft?.draftId ?? payload.reviewPackage?.draftId ?? null;
+      if (!payload.draft && resolvedDraftId) {
+        const currentDraft = useProjectStore.getState().activeDraft;
+        if (currentDraft?.draftId !== resolvedDraftId && !fetchedDraftIds.has(resolvedDraftId)) {
+          fetchedDraftIds.add(resolvedDraftId);
+          void getAssistantDraft(resolvedDraftId)
+            .then((detail) => {
+              if (activeScope.current !== scope || !detail) return;
+              if (detail.draft) setActiveDraft(detail.draft);
+              if (detail.reviewPackage) setActiveReviewPackage(detail.reviewPackage);
+              if (Array.isArray(detail.conflicts)) setConflicts(detail.conflicts);
+              const detail2d = detail.staged2dDiff ?? detail.staged2dSummary;
+              if (detail2d) {
+                setStaged2dDiff(normalizeStaged2DDiff(detail2d));
+              }
+              const detail3d = detail.staged3dDiff ?? detail.staged3dSummary;
+              if (detail3d) {
+                setStaged3dDiff({
+                  added: detail3d.added ?? 0,
+                  modified: detail3d.modified ?? 0,
+                  removed: detail3d.removed ?? 0,
+                  ghostBoxes: detail3d.ghostBoxes,
+                });
+              }
+              setIsDraftPreviewActive(true);
+              setReviewDrawerOpen(true);
+            })
+            .catch(() => {
+              // Keep optimistic reviewPackage / staged diffs if detail fetch fails
+            });
+        }
+      }
+      setIsDraftPreviewActive(true);
+      setReviewDrawerOpen(true);
     };
     try {
       await sendAssistant(body, event => {
@@ -948,6 +1054,9 @@ export default function SiteAssistant() {
               }
               if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "auto_verify_report" && tr.result.repairJobId) {
                 window.dispatchEvent(new CustomEvent("geoai:design-job-started", { detail: { projectId: tr.result.projectId, jobId: tr.result.repairJobId, scenarioId: tr.result.repairScenarioId } }));
+              }
+              if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "tradeoff_studio") {
+                window.dispatchEvent(new CustomEvent("struvo:tradeoff-studio", { detail: tr.result }));
               }
               if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "studio_switch" && tr.result.studio_id) {
                 const st = useProjectStore.getState();
@@ -1084,6 +1193,20 @@ export default function SiteAssistant() {
               if (tr.type === "tool_result" && tr.ok && tr.result?.kind === "cad2d_ghost_proposal") {
                 dispatchCad2dGhostProposal(tr.result, task.id);
               }
+              if (tr.type === "tool_result" && tr.ok && tr.result && (tr.result.draft || tr.result.draftId)) {
+                applyDraftStagedPayload(tr.result);
+              }
+              if (tr.type === "draft_staged" && (tr.draft || tr.draftId || tr.reviewPackage)) {
+                applyDraftStagedPayload(tr);
+              }
+              if (tr.type === "draft_conflicts" && Array.isArray(tr.conflicts)) {
+                setConflicts(tr.conflicts);
+                setReviewDrawerOpen(true);
+              }
+              if (tr.type === "review_package_ready" && tr.reviewPackage) {
+                setActiveReviewPackage(tr.reviewPackage);
+                setReviewDrawerOpen(true);
+              }
             }
             void runWorkspace(task.events.filter(e=>e.type==="tool_result"&&e.ok&&e.result?.kind==="workspace_action").map(e=>e.result as WorkspaceCommand),task.id);
           }
@@ -1092,6 +1215,23 @@ export default function SiteAssistant() {
           if (event.type === "tool_result" && event.ok && event.result?.kind === "position_preview") setPreviewPending(true);
           if (event.type === "tool_result" && event.ok && event.result?.kind === "cad2d_ghost_proposal") {
             dispatchCad2dGhostProposal(event.result);
+          }
+          if (event.type === "tool_result" && event.ok && event.result && (event.result.draft || event.result.draftId)) {
+            applyDraftStagedPayload(event.result);
+          }
+          if (event.type === "draft_staged" && (event.draft || event.draftId || event.reviewPackage)) {
+            applyDraftStagedPayload(event);
+          }
+          if (event.type === "draft_conflicts" && Array.isArray(event.conflicts)) {
+            setConflicts(event.conflicts);
+            setReviewDrawerOpen(true);
+          }
+          if (event.type === "review_package_ready" && event.reviewPackage) {
+            setActiveReviewPackage(event.reviewPackage);
+            setReviewDrawerOpen(true);
+          }
+          if (event.type === "turn_status_update" && event.message) {
+            setActionStatus(event.message);
           }
           if (event.type === "error" && event.availability) {
             const hardLock = event.availability === "RATE_LIMITED" || event.code === "ACCOUNTING_REVIEW_REQUIRED";
@@ -1105,9 +1245,26 @@ export default function SiteAssistant() {
           }
           setEvents(old => [...old, event]);
         }
-      }, controller.current.signal);
+      }, reqController.signal);
     } catch (e) { if (activeScope.current === scope) {
-      setError(controller.current?.signal.aborted ? "Response stopped or timed out. Usage may be unknown and remains reserved. Refresh history or Retry manually; no automatic request is sent." : e instanceof Error ? e.message : "Inference failed. Retry manually.");
+      const isAbortError =
+        (e instanceof DOMException && e.name === "AbortError") ||
+        (e instanceof Error && (e.name === "AbortError" || /\baborted\b/i.test(e.message)));
+      const wasAborted =
+        abortRequestedRef.current ||
+        reqController.signal.aborted ||
+        Boolean(controller.current?.signal.aborted) ||
+        isAbortError;
+      if (wasAborted) {
+        setStopped(true);
+      }
+      setError(
+        wasAborted
+          ? "Response stopped or timed out. Usage may be unknown and remains reserved. Refresh history or Retry manually; no automatic request is sent."
+          : e instanceof Error
+            ? e.message
+            : "Inference failed. Retry manually.",
+      );
       if (e instanceof AssistantRequestError && e.availability) {
         const hardLock =
           e.availability === "RATE_LIMITED" ||
@@ -1119,7 +1276,7 @@ export default function SiteAssistant() {
         }
       }
     } }
-    finally { clearTimeout(idleTimeout); clearTimeout(maxTimeout); sending.current = false; setBusy(false); }
+    finally { clearTimeout(idleTimeout); clearTimeout(maxTimeout); sending.current = false; setBusy(false); setAssistantStreaming(false); }
   };
   const triggerAutonomousFix = (fixPrompt: string) => {
     setAutonomousMode(true);
@@ -1308,57 +1465,89 @@ export default function SiteAssistant() {
           }}
         />
       )}
-      {event.ok && result?.kind === "tradeoff_studio" && Array.isArray(result.options) && (
-        <div className="assistant-tradeoff-studio" aria-label="Multi-Option Site Trade-Off Studio">
-          {(result.options as TradeoffOption[]).map((opt) => (
-            <div key={opt.id} className={`assistant-tradeoff-card${opt.recommended ? " is-recommended" : ""}`}>
-              <div className="assistant-tradeoff-head">
-                <strong>{opt.title}</strong>
-                <div className="flex items-center gap-1">
-                  {opt.recommended && <span className="assistant-tradeoff-rec">Recommended</span>}
-                  <span className="assistant-metric-pill">Fit {opt.siteFitScore}/100</span>
-                </div>
-              </div>
-              <p className="assistant-tradeoff-spec">{opt.keySpec}</p>
-              <div className="assistant-tradeoff-grid">
-                <div><span>Cost</span><strong>₹{opt.costCrInr} Cr</strong></div>
-                <div><span>BOQ</span><strong>{Math.round(opt.concreteM3)} m³ · {opt.steelTonnes} t</strong></div>
-                <div><span>Carbon</span><strong>{opt.embodiedCarbonTco2e} tCO₂e</strong></div>
-                <div><span>Schedule</span><strong>{opt.durationMonths} mo</strong></div>
-              </div>
-              <p className="assistant-tradeoff-note">{opt.tradeoffNote}</p>
-              <button
-                type="button"
-                disabled={busy}
-                className="assistant-tradeoff-cta"
-                onClick={() => {
-                  setInput(opt.generatePrompt);
-                  inputRef.current?.focus();
-                }}
-              >
-                Generate in 3D
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      {event.ok && result?.kind === "tradeoff_studio" && Array.isArray(result.options) && (() => {
+        const toMatrixOpt = (opt: TradeoffOption): TradeoffAlternativeOption => ({
+          id: opt.id,
+          title: opt.title,
+          archetype: opt.archetype,
+          foundationType: opt.foundationType,
+          siteFitScore: opt.siteFitScore,
+          keySpec: opt.keySpec,
+          tradeoffNote: opt.tradeoffNote,
+          recommended: opt.recommended,
+          costCrInr: opt.costCrInr ?? null,
+          costMUsd: opt.costMUsd ?? null,
+          costStatus:
+            opt.costStatus === "COMPLETE"
+              ? "PRICED"
+              : opt.costStatus,
+          unpricedItemCodes: opt.unpricedItemCodes,
+          concreteM3: opt.concreteM3 ?? null,
+          steelTonnes: opt.steelTonnes ?? null,
+          embodiedCarbonTco2e: opt.embodiedCarbonTco2e ?? null,
+          durationMonths: opt.durationMonths ?? null,
+          headingCategory: opt.headingCategory,
+          evidencedMeasures: opt.evidencedMeasures,
+          generatePrompt: opt.generatePrompt,
+        });
+        const matrixOptions = (result.options as TradeoffOption[]).map(toMatrixOpt);
+        const mappedGroups: Partial<Record<TradeoffHeadingKey, TradeoffAlternativeOption[]>> | undefined =
+          result.multiHeadingGroups
+            ? (Object.fromEntries(
+                (["lowest_cost", "greater_capacity", "easier_construction"] as const)
+                  .map((k) => {
+                    const g = result.multiHeadingGroups?.[k];
+                    if (!g) return [k, undefined];
+                    const arr = Array.isArray(g) ? g : g.options;
+                    return [k, arr.map(toMatrixOpt)];
+                  })
+                  .filter(([, v]) => Array.isArray(v)),
+              ) as Partial<Record<TradeoffHeadingKey, TradeoffAlternativeOption[]>>)
+            : undefined;
+        return (
+          <AlternativesComparisonMatrix
+            options={matrixOptions}
+            rejectedOptions={result.rejectedOptions}
+            noOptionImprovesBaseline={Boolean(result.noOptionImprovesBaseline)}
+            multiHeadingGroups={mappedGroups}
+            onSelectOption={(opt) => {
+              if (opt.generatePrompt) {
+                setInput(opt.generatePrompt);
+                inputRef.current?.focus();
+              }
+            }}
+          />
+        );
+      })()}
       {event.ok &&
         (result?.kind === "engineering_clarification" ||
           (Boolean((result as Record<string, unknown> | undefined)?.clarificationRequired) &&
-            Array.isArray((result as Record<string, unknown> | undefined)?.questions))) && (
-        <EngineeringClarificationCard
-          clarification={result as unknown as EngineeringClarificationArtifact}
-          disabled={busy}
-          onSubmitAnswers={(replyPrompt) => {
-            if (!busy && !sending.current && canSendAssistant(status)) {
-              void request(false, replyPrompt);
-            } else {
-              setInput(replyPrompt);
-              inputRef.current?.focus();
-            }
-          }}
-        />
-      )}
+            Array.isArray((result as Record<string, unknown> | undefined)?.questions))) && (() => {
+          const clar = result as unknown as EngineeringClarificationArtifact;
+          const clarKey = clar.clarificationId || `${String(key)}:clar`;
+          const savedClar = clarificationAnswers[clarKey];
+          return (
+            <EngineeringClarificationCard
+              clarification={clar}
+              disabled={busy}
+              initialSelections={savedClar?.selections}
+              initialNote={savedClar?.customNote}
+              initialSubmitted={savedClar?.submitted}
+              turnFailed={Boolean(opts?.taskFailed || (opts?.taskId === undefined && error))}
+              onAnswersChange={(st) => {
+                setClarificationAnswers((prev) => ({ ...prev, [clarKey]: st }));
+              }}
+              onSubmitAnswers={(replyPrompt) => {
+                if (!busy && !sending.current && canSendAssistant(status)) {
+                  void request(false, replyPrompt);
+                } else {
+                  setInput(replyPrompt);
+                  inputRef.current?.focus();
+                }
+              }}
+            />
+          );
+        })()}
       {event.ok && result?.kind === "engineering_plan" && (
         <EngineeringPlanCard
           plan={result as unknown as EngineeringPlanArtifact}
@@ -1613,6 +1802,42 @@ export default function SiteAssistant() {
       }
       return -1;
     })();
+    const directClarifications = items.filter(
+      (e) => e.type === "engineering_clarification" && e.clarification,
+    );
+    const hasToolClarification = toolResults.some(
+      (e) => e.ok && (e.result?.kind === "engineering_clarification" || Boolean((e.result as Record<string, unknown> | undefined)?.clarificationRequired)),
+    );
+    const renderDirectClarifications = () =>
+      !hasToolClarification
+        ? directClarifications.map((ev, cIdx) => {
+            const clar = ev.clarification!;
+            const clarKey = ev.clarification_id || clar.clarificationId || `${scope}:direct-clar:${cIdx}`;
+            const savedClar = clarificationAnswers[clarKey];
+            return (
+              <EngineeringClarificationCard
+                key={clarKey}
+                clarification={clar}
+                disabled={busy}
+                initialSelections={savedClar?.selections}
+                initialNote={savedClar?.customNote}
+                initialSubmitted={savedClar?.submitted}
+                turnFailed={Boolean(taskFailed || (scope === "active" && error))}
+                onAnswersChange={(st) => {
+                  setClarificationAnswers((prev) => ({ ...prev, [clarKey]: st }));
+                }}
+                onSubmitAnswers={(replyPrompt) => {
+                  if (!busy && !sending.current && canSendAssistant(status)) {
+                    void request(false, replyPrompt);
+                  } else {
+                    setInput(replyPrompt);
+                    inputRef.current?.focus();
+                  }
+                }}
+              />
+            );
+          })
+        : null;
 
     const succeededTools = new Set(toolResults.filter(e => e.ok && e.name).map(e => e.name as string));
     const isTransientSelfCorrection = (ev: AssistantEvent) =>
@@ -1683,6 +1908,7 @@ export default function SiteAssistant() {
           {nonProposalActions.map(({ ev, idx }) =>
             tool(ev, `${scope}:${idx}`, { taskId: scope === "active" ? undefined : scope, taskFailed }),
           )}
+          {renderDirectClarifications()}
           {canonicalReport && (
             <VerificationSummaryCard
               report={canonicalReport}
@@ -1760,6 +1986,7 @@ export default function SiteAssistant() {
           onExportDossier={() => downloadEngineeringDossier({ projectId, tasks })}
         />
       )}
+      {renderDirectClarifications()}
     </>;
   };
   const latestStepPlanActive = [...events].reverse().find(e => e.type === "step_plan");
@@ -2005,9 +2232,35 @@ export default function SiteAssistant() {
           </div>
         </div>
         <div className="assistant-header-actions">
+          {activeDraft && (activeDraft.status === "ACTIVE" || activeDraft.status === "STALE" || activeDraft.status === "CONFLICT") && (
+            <button
+              type="button"
+              data-testid="assistant-open-review-drawer"
+              onClick={() => {
+                setIsDraftPreviewActive(true);
+                setReviewDrawerOpen(true);
+              }}
+              className="!w-auto !px-2 text-[11px] font-semibold text-primary"
+              title="Open Draft Review Drawer"
+            >
+              Review Draft
+            </button>
+          )}
           {projectId && !desktopProject && <SavedCadInspection key={JSON.stringify(context)} context={context} inHeader />}
           {!desktopProject && (
             <>
+              {projectId && (
+                <button
+                  type="button"
+                  aria-label="Project Memory"
+                  aria-expanded={memoryDrawerOpen}
+                  title="View & confirm project memory"
+                  className={memoryDrawerOpen ? "bg-primary/10 text-primary" : undefined}
+                  onClick={() => setMemoryDrawerOpen((o) => !o)}
+                >
+                  <ShieldCheck size={14} />
+                </button>
+              )}
               <button type="button" aria-label="New chat thread" title="New chat thread (/new)" disabled={busy} onClick={startNewThread}>
                 <MessageSquarePlus size={14} />
               </button>
@@ -2124,6 +2377,15 @@ export default function SiteAssistant() {
           workspace={isWorkspaceRoute} onPreviewOpened={() => setOpen(false)} />
       ) : <>
       {detail && <div id="assistant-notice" className="assistant-notice flex items-center justify-between gap-2" data-tone={error ? "error" : "warning"} role={error ? "alert" : undefined}><p>{detail}</p><button type="button" className="assistant-link shrink-0" disabled={busy} onClick={() => void refreshAvailability()}>Refresh</button></div>}
+      {projectId && memoryDrawerOpen && (
+        <div className="px-3 pt-2">
+          <ProjectMemoryDrawer
+            projectId={projectId}
+            open={memoryDrawerOpen}
+            onClose={() => setMemoryDrawerOpen(false)}
+          />
+        </div>
+      )}
       {chatSearchOpen && (
         <div role="search" aria-label="Search and filter chat" className="assistant-search-bar">
           <div className="assistant-search-input-wrap">
@@ -2803,7 +3065,7 @@ export default function SiteAssistant() {
               title={busy ? "Stop response" : "Send message"}
               className="assistant-send"
               disabled={!busy && ((!input.trim() && !attachedImage && !attachedFile && ingestedAttachments.length === 0) || !!uploadingAttachmentName || !!workspaceProgress || !canSendAssistant(status))}
-              onClick={busy ? () => { setStopped(true); controller.current?.abort(); inputRef.current?.focus(); } : undefined}
+              onClick={busy ? (e) => { e.preventDefault(); e.stopPropagation(); abortRequestedRef.current = true; setStopped(true); controller.current?.abort(); inputRef.current?.focus(); } : undefined}
             >
               {busy ? <Square size={11} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={16} strokeWidth={2.4} aria-hidden="true" />}
             </button>

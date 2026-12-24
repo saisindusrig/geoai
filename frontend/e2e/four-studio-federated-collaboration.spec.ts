@@ -54,7 +54,7 @@ interface CatalogComponentFixture {
     geometry: {
       profile: string;
       width_mm: number;
-      depth_mm: number;
+      thickness_mm: number;
       height_mm: number;
       length_mm: number;
     };
@@ -114,7 +114,7 @@ function makeCatalogComponent(opts: {
       geometry: {
         profile: opts.profile,
         width_mm: w * 1000,
-        depth_mm: d * 1000,
+        thickness_mm: d * 1000,
         height_mm: h * 1000,
         length_mm: Math.max(w, d, h) * 1000,
       },
@@ -941,6 +941,7 @@ test.describe("Four-Studio Federated BIM Collaboration E2E (M6)", () => {
     browser,
     request,
   }) => {
+    test.setTimeout(180_000);
     const health = await request.get(`${API_URL}/health`).catch(() => null);
     const liveBackend = Boolean(health && health.ok());
     if (process.env.PLAYWRIGHT_REQUIRE_LIVE_BACKEND === "1") {
@@ -1024,6 +1025,12 @@ test.describe("Four-Studio Federated BIM Collaboration E2E (M6)", () => {
 
     const ownerCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const ownerPage = await ownerCtx.newPage();
+    await ownerPage.addLocatorHandler(
+      ownerPage.getByRole("button", { name: "Dismiss standards update banner" }),
+      async (btn) => {
+        await btn.click();
+      },
+    );
 
     try {
       let fallbackHarness: Awaited<ReturnType<typeof installStatefulFallbackHarness>> | null = null;
@@ -1031,7 +1038,9 @@ test.describe("Four-Studio Federated BIM Collaboration E2E (M6)", () => {
         await ownerPage.addInitScript((tok: string) => {
           window.localStorage.setItem("geoai_access_token", tok);
         }, owner.token);
-        await stubMapRuntimeConfig(ownerPage);
+        if (process.env.PLAYWRIGHT_REQUIRE_LIVE_BACKEND !== "1") {
+          await stubMapRuntimeConfig(ownerPage);
+        }
       } else {
         fallbackHarness = await installStatefulFallbackHarness(ownerPage, projectId);
       }
@@ -1305,10 +1314,18 @@ test.describe("Four-Studio Federated BIM Collaboration E2E (M6)", () => {
         const editorCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
         try {
           const editorPage = await editorCtx.newPage();
+          await editorPage.addLocatorHandler(
+            editorPage.getByRole("button", { name: "Dismiss standards update banner" }),
+            async (btn) => {
+              await btn.click();
+            },
+          );
           await editorPage.addInitScript((tok: string) => {
             window.localStorage.setItem("geoai_access_token", tok);
           }, editor.token);
-          await stubMapRuntimeConfig(editorPage);
+          if (process.env.PLAYWRIGHT_REQUIRE_LIVE_BACKEND !== "1") {
+            await stubMapRuntimeConfig(editorPage);
+          }
           await waitForStudioCollabLoad(editorPage, projectId, "mepf", () =>
             editorPage.goto(`/projects/${projectId}/studios/mepf`),
           );

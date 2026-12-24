@@ -2,7 +2,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import Studio2DCanvasPane from "./Studio2DCanvasPane";
 import { DualAudienceEngineeringCard } from "@/components/ai/UniversalEngineeringCards";
+import { resolveModelUrls } from "@/lib/model-url-resolution";
 import type { DualAudienceReport, Studio2DViewPayload, StudioRunPayload } from "@/lib/site-assistant";
+import type { GeneratedFileInfo, ScenarioSummary } from "@/lib/types";
 import { useProjectStore } from "@/stores/projectStore";
 
 describe("Gate 2 Cross-Stack Contract Regressions", () => {
@@ -205,5 +207,44 @@ describe("Gate 2 Cross-Stack Contract Regressions", () => {
     useProjectStore.getState().setActive2dView(eaveDetailView);
     render(<Studio2DCanvasPane view={eaveDetailView} />);
     expect(screen.getByText("MOMENT EAVE HAUNCH CONNECTION")).toBeInTheDocument();
+  });
+
+  it("never falls back to another scenario GLB when the active scenario has no matching model and scopes by revisionId", () => {
+    const otherSummary = {
+      scenario_id: 8,
+      name: "Other Scenario",
+      status: "completed",
+      created_at: "2026-10-01T00:00:00Z",
+      model_url: "http://localhost:8000/files/scenario_8/model.glb",
+    } as ScenarioSummary;
+    const activeSummary = {
+      scenario_id: 4,
+      name: "Active Empty Scenario",
+      status: "completed",
+      created_at: "2026-10-02T00:00:00Z",
+      model_url: null,
+    } as ScenarioSummary;
+
+    const noLeak = resolveModelUrls({
+      scenarioId: 4,
+      activeSummary,
+      scenarioSummaries: [otherSummary, activeSummary],
+      projectFiles: [
+        { id: 1, file_type: "glb", file_url: "http://localhost:8000/files/scenario_8/model.glb", scenario_id: 8, created_at: "" } as GeneratedFileInfo,
+      ],
+    });
+    expect(noLeak.modelUrl).toBeNull();
+    expect(noLeak.modelSource).toBeNull();
+
+    const scoped = resolveModelUrls({
+      scenarioId: 4,
+      revisionId: 12,
+      projectFiles: [
+        { id: 2, file_type: "glb", file_url: "http://localhost:8000/files/rev_11.glb", scenario_id: 4, model_revision_id: 11, created_at: "" } as GeneratedFileInfo & { model_revision_id?: number },
+        { id: 3, file_type: "glb", file_url: "http://localhost:8000/files/rev_12.glb", scenario_id: 4, model_revision_id: 12, created_at: "" } as GeneratedFileInfo & { model_revision_id?: number },
+      ],
+    });
+    expect(scoped.modelUrl).toBe("http://localhost:8000/files/rev_12.glb");
+    expect(scoped.revisionId).toBe(12);
   });
 });

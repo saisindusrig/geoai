@@ -269,7 +269,9 @@ def test_all_4_studio_adapters_pass_plain_english_questions_and_owner_summary(st
     assert res["governance"].readiness_state != "PROFESSIONALLY_APPROVED"
 
 
-def test_7_studio_tools_strict_schemas_and_execution(db_session):
+def test_7_studio_tools_strict_schemas_and_execution(db_session, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(tmp_path / "storage"))
+    monkeypatch.setattr(settings, "PRIVATE_GENERATED_FILES_ENABLED", False)
     p1, _p2 = _seed_users_and_projects(db_session)
 
     expected_tools = {
@@ -344,7 +346,7 @@ def test_7_studio_tools_strict_schemas_and_execution(db_session):
     assert sw["viewport_mode"] == "cesium"
     assert sw["saved"] is False
 
-    # design_architecture_studio executes and returns dual_audience_report
+    # design_architecture_studio stages a DraftGateway proposal and returns dual_audience_report
     arch_out = site_tools.execute(
         "design_architecture_studio",
         {"project_id": p1.id, "prompt": "3-storey 24m x 16m office in Pune", "jurisdiction": "IN"},
@@ -354,8 +356,27 @@ def test_7_studio_tools_strict_schemas_and_execution(db_session):
     )
     assert arch_out["kind"] == "dual_audience_report"
     assert arch_out["studio_id"] == "architecture"
-    assert arch_out["saved"] is True
+    assert arch_out["saved"] is False
+    assert arch_out["requiresApproval"] is True
+    assert str(arch_out.get("draftId") or "").startswith("drft-")
+    assert bool(arch_out.get("packageHash"))
     assert arch_out["qaGate"]["passed"] is True
+    assert db_session.query(ModelRevision).filter(ModelRevision.project_id == p1.id).count() == 0
+
+    from app.services.assistant.draft_service import AssistantDraftService
+
+    accepted_arch = AssistantDraftService().accept_draft(
+        db_session,
+        1,
+        arch_out["draftId"],
+        client_request_id=f"accept-{uuid4().hex[:12]}",
+        target="project_head",
+        expected_package_hash=arch_out["packageHash"],
+        include_execution_result=True,
+    )
+    assert accepted_arch.get("modelRevisionId") is not None
+    assert db_session.get(ModelRevision, accepted_arch["modelRevisionId"]) is not None
+    assert db_session.query(ModelRevision).filter(ModelRevision.project_id == p1.id).count() >= 1
 
     # generate_studio_2d_sheet returns kind="studio_2d_sheet"
     sheet_out = site_tools.execute(

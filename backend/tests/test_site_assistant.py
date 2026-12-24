@@ -140,14 +140,41 @@ def test_stale_dirty_preview_and_consequential_tools_absent(assistant):
 
 
 def test_concurrency_quota_and_durable_unknown_usage(assistant):
-    c,db,m,app=assistant
-    p=payload();task={'request':p,'status':'RUNNING'}
-    assert site_store.reserve(1,1,p['request_id'],p.get('model','flash'),.1,100,task) is None
-    with pytest.raises(Exception) as err:site_store.reserve(1,1,str(uuid4()),'flash',.1,100,task)
-    assert err.value.status_code==429
-    task['status']='FAILED';site_store.finish(1,p['request_id'],task)
-    m.setattr(settings,'ASSISTANT_BUDGET_USD',.1)
-    assert c.post('/api/assistant/turn',json=payload()).status_code==429
+    from fastapi import HTTPException
+    from app.services.ai import billing as ai_billing
+
+    c, db, m, app = assistant
+    p = payload()
+    task = {'id': p['request_id'], 'request': p, 'status': 'RUNNING'}
+    row, replayed = ai_billing.reserve_spend(
+        db,
+        1,
+        request_id=p['request_id'],
+        round_index=0,
+        model=p.get('model', 'flash'),
+        reserved_usd=0.1,
+        reserved_tokens=100,
+        project_id=1,
+        task=task,
+    )
+    assert row is not None and replayed is False
+    with pytest.raises(HTTPException) as err:
+        ai_billing.reserve_spend(
+            db,
+            1,
+            request_id=str(uuid4()),
+            round_index=0,
+            model=p.get('model', 'flash'),
+            reserved_usd=0.1,
+            reserved_tokens=100,
+            project_id=1,
+            task=task,
+        )
+    assert err.value.status_code == 429
+    task['status'] = 'FAILED'
+    ai_billing.finish_spend(db, 1, request_id=p['request_id'], task=task)
+    m.setattr(settings, 'ASSISTANT_BUDGET_USD', 0.1)
+    assert c.post('/api/assistant/turn', json=payload()).status_code == 429
 
 
 def test_context_saved_evidence_and_secret_rejection(assistant):

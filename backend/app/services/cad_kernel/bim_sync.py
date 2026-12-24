@@ -197,6 +197,8 @@ def _synthesize_wall_components(
                     "cum_start": cum_dist,
                     "cum_end": cum_dist + chord_len,
                     "z_base": z_base,
+                    "storey_index": int(w.storey_index),
+                    "is_exterior": bool(w.is_exterior),
                     "wall_h": float(w.height_m),
                     "thickness_m": float(w.thickness_m),
                 }
@@ -224,6 +226,41 @@ def _synthesize_wall_components(
     return comps, wall_segments_meta, telemetry
 
 
+def _resolve_opening_variant_id(op: Any, *, is_exterior: bool = True) -> str:
+    xdata = getattr(op, "xdata", None) if isinstance(getattr(op, "xdata", None), dict) else {}
+    explicit = str(xdata.get("variant_id") or "").strip()
+    tag_up = str(getattr(op, "tag", "") or "").upper()
+    if getattr(op, "opening_kind", "door") == "door":
+        valid_doors = {"DOOR-RES-1000X2100", "DOOR-INT-900X2100", "DOOR-FD120-PANIC"}
+        if explicit in valid_doors:
+            return explicit
+        if getattr(op, "is_exit", False) or any(tok in tag_up for tok in ("FD", "FIRE", "EXIT", "PANIC")):
+            return "DOOR-FD120-PANIC"
+        if is_exterior or float(getattr(op, "width_m", 0.9)) >= 0.98:
+            return "DOOR-RES-1000X2100"
+        return "DOOR-INT-900X2100"
+    valid_wins = {"WIN-SLIDE-1800X1400", "WIN-CASE-1200X1500", "WIN-VENT-600X600"}
+    if explicit in valid_wins:
+        return explicit
+    if "VENT" in tag_up or float(getattr(op, "width_m", 1.5)) <= 0.75:
+        return "WIN-VENT-600X600"
+    if "CASE" in tag_up or float(getattr(op, "width_m", 1.5)) <= 1.35:
+        return "WIN-CASE-1200X1500"
+    return "WIN-SLIDE-1800X1400"
+
+
+def _resolve_wall_cardinal(w: Wall2D, cx_b: float, cy_b: float) -> str:
+    if not w.is_exterior:
+        return "INT"
+    mx = 0.5 * (w.start[0] + w.end[0])
+    my = 0.5 * (w.start[1] + w.end[1])
+    dx = abs(w.end[0] - w.start[0])
+    dy = abs(w.end[1] - w.start[1])
+    if dx >= dy:
+        return "N" if my >= cy_b else "S"
+    return "E" if mx >= cx_b else "W"
+
+
 def _synthesize_opening_components(
     cad_doc: CadDocumentV1,
     wall_segments_meta: dict[str, list[dict[str, Any]]],
@@ -243,10 +280,12 @@ def _synthesize_opening_components(
         wx = host_seg["p0"][0] + (host_seg["p1"][0] - host_seg["p0"][0]) * t
         wy = host_seg["p0"][1] + (host_seg["p1"][1] - host_seg["p0"][1]) * t
         z_center = round(host_seg["z_base"] + float(op.sill_height_m) + 0.5 * float(op.height_m), 4)
+        st_idx = int(host_seg.get("storey_index", 0))
+        is_ext = bool(host_seg.get("is_exterior", True))
 
         is_door = op.opening_kind == "door"
         cat_id = "arch_door_assembly" if is_door else "arch_window_assembly"
-        var_id = "DOOR-FD120-PANIC" if is_door else "WIN-SLIDE-1800X1400"
+        var_id = _resolve_opening_variant_id(op, is_exterior=is_ext)
         comp = build_arch_component(
             catalog_id=cat_id,
             variant_id=var_id,
@@ -256,17 +295,25 @@ def _synthesize_opening_components(
             category="door" if is_door else "window",
             position_m=(round(wx, 4), round(wy, 4), z_center),
             rotation_deg=(0.0, 0.0, round(host_seg["ang_deg"], 4)),
+            dimension_overrides_mm={
+                "width_mm": round(float(op.width_m) * 1000.0, 2),
+                "height_mm": round(float(op.height_m) * 1000.0, 2),
+                "thickness_mm": round(float(host_seg.get("thickness_m", 0.2)) * 1000.0, 2),
+            },
             opening_width_m=float(op.width_m),
             opening_height_m=float(op.height_m),
             sill_height_m=float(op.sill_height_m),
+            floor_index=st_idx,
             host_component_id=host_seg["comp_id"],
             extras={
                 "owner_studio": "architecture",
                 "cad_opening_id": op.entity_id,
                 "cad_wall_id": op.host_wall_id,
                 "tag": op.tag,
+                "type_tag": op.tag or var_id,
+                "storey_index": st_idx,
                 "ownership": {
-                    "zone_id": "storey_0",
+                    "zone_id": f"storey_{st_idx}",
                     "owner_studio": "architecture",
                     "part_id": f"opening_{op.entity_id}",
                 },
@@ -357,10 +404,128 @@ def _inspect_ownership_and_preservation(
 # ---------------------------------------------------------------------------
 
 
+def _shoelace_area_2d(pts: list[tuple[float, float]]) -> float:
+    if len(pts) < 3:
+        return 0.0
+    acc = 0.0
+    n = len(pts)
+    for i in range(n):
+        x0, y0 = float(pts[i][0]), float(pts[i][1])
+        x1, y1 = float(pts[(i + 1) % n][0]), float(pts[(i + 1) % n][1])
+        acc += x0 * y1 - x1 * y0
+    return abs(0.5 * acc)
+
+
+def _point_strictly_in_poly_2d(px: float, py: float, poly: list[tuple[float, float]]) -> bool:
+    n = len(poly)
+    if n < 3:
+        return False
+    for i in range(n):
+        ax, ay = float(poly[i][0]), float(poly[i][1])
+        bx, by = float(poly[(i + 1) % n][0]), float(poly[(i + 1) % n][1])
+        dx, dy = bx - ax, by - ay
+        seg2 = dx * dx + dy * dy
+        if seg2 > 1e-12:
+            t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / seg2))
+            cx, cy = ax + t * dx, ay + t * dy
+            if math.hypot(px - cx, py - cy) < 1e-3:
+                return False
+    inside = False
+    j = n - 1
+    for i in range(n):
+        xi, yi = float(poly[i][0]), float(poly[i][1])
+        xj, yj = float(poly[j][0]), float(poly[j][1])
+        if ((yi > py) != (yj > py)) and (px < (xj - xi) * (py - yi) / ((yj - yi) or 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def _segments_properly_cross_2d(
+    a0: tuple[float, float],
+    a1: tuple[float, float],
+    b0: tuple[float, float],
+    b1: tuple[float, float],
+) -> bool:
+    def _orient(p: tuple[float, float], q: tuple[float, float], r: tuple[float, float]) -> float:
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    o1 = _orient(a0, a1, b0)
+    o2 = _orient(a0, a1, b1)
+    o3 = _orient(b0, b1, a0)
+    o4 = _orient(b0, b1, a1)
+    eps = 1e-4
+    return (o1 * o2 < -eps) and (o3 * o4 < -eps)
+
+
+def _validate_room_polygons_and_areas(
+    cad_doc: CadDocumentV1,
+    storey_specs: list[StoreySpec],
+) -> list[str]:
+    errs: list[str] = []
+    if not cad_doc.rooms:
+        return errs
+
+    gross_by_storey = {int(s.storey_index): float(s.gross_area_m2) for s in storey_specs}
+    rooms_by_storey: dict[int, list[Any]] = {}
+    for rm in cad_doc.rooms:
+        pts = [(float(p[0]), float(p[1])) for p in rm.polygon_xy]
+        poly_area = _shoelace_area_2d(pts)
+        if len(pts) < 3 or poly_area < 0.05:
+            errs.append(
+                f"Room '{rm.name}' ({rm.room_id}) has unclosed or degenerate polygon (area={poly_area:.4f} m^2)."
+            )
+            continue
+        if abs(poly_area - float(rm.area_m2)) > max(0.10, 0.02 * max(poly_area, float(rm.area_m2))):
+            errs.append(
+                f"Room '{rm.name}' ({rm.room_id}) area_m2={float(rm.area_m2):.3f} contradicts polygon area {poly_area:.3f} m^2."
+            )
+        rooms_by_storey.setdefault(int(rm.storey_index), []).append((rm, pts))
+
+    for s_idx, items in rooms_by_storey.items():
+        net_sum = sum(float(rm.area_m2) for rm, _ in items)
+        gross_s = gross_by_storey.get(s_idx)
+        if gross_s is not None and net_sum > gross_s + 1e-3:
+            errs.append(
+                f"Storey {s_idx} net room area ({net_sum:.3f} m^2) exceeds gross envelope ({gross_s:.3f} m^2)."
+            )
+        for i in range(len(items)):
+            rm_a, pts_a = items[i]
+            axs = [p[0] for p in pts_a]
+            ays = [p[1] for p in pts_a]
+            for j in range(i + 1, len(items)):
+                rm_b, pts_b = items[j]
+                bxs = [p[0] for p in pts_b]
+                bys = [p[1] for p in pts_b]
+                if min(max(axs), max(bxs)) - max(min(axs), min(bxs)) <= 1e-2:
+                    continue
+                if min(max(ays), max(bys)) - max(min(ays), min(bys)) <= 1e-2:
+                    continue
+                overlapped = False
+                for ia in range(len(pts_a)):
+                    a0, a1 = pts_a[ia], pts_a[(ia + 1) % len(pts_a)]
+                    for ib in range(len(pts_b)):
+                        if _segments_properly_cross_2d(a0, a1, pts_b[ib], pts_b[(ib + 1) % len(pts_b)]):
+                            overlapped = True
+                            break
+                    if overlapped:
+                        break
+                if not overlapped:
+                    ca = (sum(axs) / len(axs), sum(ays) / len(ays))
+                    cb = (sum(bxs) / len(bxs), sum(bys) / len(bys))
+                    if _point_strictly_in_poly_2d(ca[0], ca[1], pts_b) or _point_strictly_in_poly_2d(cb[0], cb[1], pts_a):
+                        overlapped = True
+                if overlapped:
+                    errs.append(
+                        f"Rooms '{rm_a.name}' and '{rm_b.name}' overlap geometrically on storey {s_idx}."
+                    )
+    return errs
+
+
 def _build_spatial_and_solver_bundle(
     cad_doc: CadDocumentV1,
     all_components: list[dict[str, Any]],
-) -> tuple[ArchSpatialModel, dict[str, Any], dict[str, Any], dict[str, Any]]:
+) -> tuple[ArchSpatialModel, dict[str, Any], dict[str, Any], dict[str, Any], list[str]]:
     """Build deterministic ``ArchSpatialModel``, run ``evaluate_arch_physics_and_code``, and build verifier inputs."""
     xs: list[float] = []
     ys: list[float] = []
@@ -489,9 +654,15 @@ def _build_spatial_and_solver_bundle(
             )
         )
 
+    cx_b = min_x + 0.5 * span_x
+    cy_b = min_y + 0.5 * span_y
+    wall_by_id = {w.entity_id: w for w in cad_doc.walls}
     wall_specs: list[WallSegmentSpec] = []
+    wall_cardinal_by_id: dict[str, str] = {}
     for w in cad_doc.walls:
         wlen = max(0.1, math.hypot(w.end[0] - w.start[0], w.end[1] - w.start[1]))
+        card = _resolve_wall_cardinal(w, cx_b, cy_b)
+        wall_cardinal_by_id[w.entity_id] = card
         wall_specs.append(
             WallSegmentSpec(
                 wall_id=w.entity_id,
@@ -501,7 +672,7 @@ def _build_spatial_and_solver_bundle(
                 length_m=round(wlen, 4),
                 height_m=float(w.height_m),
                 thickness_m=float(w.thickness_m),
-                facade_cardinal="N" if w.is_exterior else "INT",
+                facade_cardinal=card,  # type: ignore[arg-type]
                 is_exterior=bool(w.is_exterior),
                 is_curtain_wall=False,
                 catalog_id="arch_masonry_cavity_wall" if w.is_exterior else "arch_drywall_partition",
@@ -512,13 +683,19 @@ def _build_spatial_and_solver_bundle(
 
     opening_specs: list[OpeningScheduleItem] = []
     for op in cad_doc.openings:
+        host_w = wall_by_id.get(op.host_wall_id)
+        host_storey = int(host_w.storey_index) if host_w is not None else 0
+        host_card = wall_cardinal_by_id.get(op.host_wall_id, "S")
+        host_ext = bool(host_w.is_exterior) if host_w is not None else True
+        var_id = _resolve_opening_variant_id(op, is_exterior=host_ext)
+        room_label = (op.xdata.get("room_name") if isinstance(op.xdata, dict) else None) or None
         opening_specs.append(
             OpeningScheduleItem(
                 opening_id=op.entity_id,
                 kind="door" if op.opening_kind == "door" else "window",
                 host_wall_id=op.host_wall_id,
-                storey_index=0,
-                facade_cardinal="S",
+                storey_index=host_storey,
+                facade_cardinal=host_card,  # type: ignore[arg-type]
                 offset_m=float(op.offset_m),
                 width_m=max(0.3, float(op.width_m)),
                 height_m=max(0.3, float(op.height_m)),
@@ -527,7 +704,8 @@ def _build_spatial_and_solver_bundle(
                 shgc=0.35,
                 vlt=0.65,
                 catalog_id="arch_door_assembly" if op.opening_kind == "door" else "arch_window_assembly",
-                variant_id="DOOR-FD120-PANIC" if op.opening_kind == "door" else "WIN-SLIDE-1800X1400",
+                variant_id=var_id,
+                room_name=room_label,
                 accessible=bool(op.accessible),
             )
         )
@@ -543,15 +721,28 @@ def _build_spatial_and_solver_bundle(
         metrics={},
         summary="Synced from CAD 2D document",
     )
+    room_geo_errors = _validate_room_polygons_and_areas(cad_doc, storey_specs)
     physics_report = evaluate_arch_physics_and_code(spatial)
     design_basis = dict(physics_report.design_basis)
     solver_results = dict(physics_report.solver_results)
     if cad_doc.rooms:
         room_areas = [float(r.area_m2) for r in cad_doc.rooms]
-        solver_results["total_program_area_m2"] = sum(room_areas)
+        total_net_area = sum(room_areas)
+        solver_results["total_program_area_m2"] = total_net_area
         solver_results["room_areas_m2"] = room_areas
+        gfa_m2 = float(solver_results.get("gross_floor_area_m2") or 0.0)
+        if not room_geo_errors and total_net_area <= gfa_m2 + 1e-4:
+            wall_and_void = round(max(0.0, gfa_m2 - total_net_area), 8)
+            solver_results["wall_and_void_area_m2"] = wall_and_void
+            solver_results["area_balance_residual_m2"] = round(
+                abs((total_net_area + wall_and_void) - gfa_m2),
+                8,
+            )
+            design_basis["wall_and_void_area_m2"] = wall_and_void
+        else:
+            solver_results["area_balance_residual_m2"] = round(abs(total_net_area - gfa_m2), 8)
 
-    return spatial, physics_report.model_dump(), design_basis, solver_results
+    return spatial, physics_report.model_dump(), design_basis, solver_results, room_geo_errors
 
 
 def build_synced_bim_document(
@@ -600,7 +791,7 @@ def build_synced_bim_document(
     doc_3d["components"] = all_components
 
     # Populate semantic architecture arrays on the 3D BIM document (F12)
-    spatial, physics_dump, design_basis, solver_results = _build_spatial_and_solver_bundle(
+    spatial, physics_dump, design_basis, solver_results, room_geo_errors = _build_spatial_and_solver_bundle(
         cad_doc, all_components
     )
     doc_3d["walls"] = [w.model_dump() for w in spatial.walls]
@@ -610,7 +801,7 @@ def build_synced_bim_document(
 
     # Run 6-Gate BIM QA + ArchitectureIndependentVerifier (guard 0-wall / 0-exterior-wall docs cleanly)
     qa_report = evaluate_pre_save_bim_qa(doc_3d, strict_catalog_identity=True) if all_components else None
-    sync_errors: list[str] = []
+    sync_errors: list[str] = list(room_geo_errors)
     facade_area = float(solver_results.get("facade_wall_area_m2") or 0.0)
     if not cad_doc.walls:
         sync_errors.append("No walls present in 2D CAD document; at least one exterior wall is required for 3D BIM sync.")

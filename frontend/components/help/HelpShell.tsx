@@ -61,9 +61,9 @@ export default function HelpShell({ children }: { children: React.ReactNode }) {
   }, [query]);
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-white text-foreground dark:bg-[#18191C]">
+    <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-background text-foreground">
       {/* Single clean docs header */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-5 py-3 lg:px-8 dark:bg-[#1D1F23]">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-5 py-3 lg:px-8">
         <div className="flex min-w-0 items-center gap-2.5">
           <Link
             href="/dashboard"
@@ -75,7 +75,7 @@ export default function HelpShell({ children }: { children: React.ReactNode }) {
           </Link>
           <Link
             href="/dashboard"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border bg-white px-3 py-1.5 text-xs font-semibold text-foreground-secondary transition hover:border-[#cbd5e1] hover:bg-[#f8fafc] dark:bg-[#25272B] dark:hover:border-[#4A505A] dark:hover:bg-[#2E3137]"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground-secondary transition hover:border-ring hover:bg-surface-hover hover:text-foreground"
           >
             <ArrowLeft className="size-3.5" aria-hidden="true" />
             Dashboard
@@ -122,7 +122,7 @@ export default function HelpShell({ children }: { children: React.ReactNode }) {
               }}
               placeholder="Jump to a help topic…"
               aria-label="Search help topics"
-              className="h-9 w-full rounded-xl border border-border bg-[#f8fafc] pl-9 pr-8 text-xs text-foreground placeholder:text-muted-foreground dark:bg-[#18191C] dark:text-[#F1F2F4]"
+              className="h-9 w-full rounded-xl border border-border bg-background-secondary pl-9 pr-8 text-xs text-foreground placeholder:text-muted-foreground"
             />
             {query && (
               <button
@@ -139,7 +139,7 @@ export default function HelpShell({ children }: { children: React.ReactNode }) {
               <div
                 role="listbox"
                 aria-label="Matching help topics"
-                className="absolute right-0 left-0 top-10 z-50 rounded-xl border border-border bg-white p-1.5 shadow-lg dark:bg-[#25272B]"
+                className="absolute right-0 left-0 top-10 z-50 rounded-xl border border-border bg-card p-1.5 shadow-lg"
               >
                 {searchMatches.length === 0 ? (
                   <p className="px-3 py-2 text-xs text-muted-foreground">
@@ -175,13 +175,13 @@ export default function HelpShell({ children }: { children: React.ReactNode }) {
 
           <Link
             href="/settings"
-            className="inline-flex h-9 shrink-0 items-center rounded-xl border border-border bg-white px-3 text-xs font-medium text-foreground-secondary transition hover:bg-muted hover:text-foreground dark:bg-[#25272B]"
+            className="inline-flex h-9 shrink-0 items-center rounded-xl border border-border bg-card px-3 text-xs font-medium text-foreground-secondary transition hover:bg-surface-hover hover:text-foreground"
           >
             Settings
           </Link>
           <Link
             href="/projects/new"
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 text-xs font-semibold text-white transition hover:bg-[#115E59] dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-primary bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 dark:border-[#75D4C5]"
           >
             <Plus className="size-3.5" aria-hidden="true" />
             New project
@@ -191,7 +191,7 @@ export default function HelpShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         {/* Left topic navigation */}
-        <aside className="shrink-0 border-b border-border bg-[#f8fafc] px-3 py-3 lg:flex lg:h-full lg:w-64 lg:flex-col lg:justify-between lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-4 lg:py-6 dark:bg-[#1B1D21]">
+        <aside className="shrink-0 border-b border-border bg-background-secondary px-3 py-3 lg:flex lg:h-full lg:w-64 lg:flex-col lg:justify-between lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-4 lg:py-6">
           <nav aria-label="Help topics" className="flex gap-1 overflow-x-auto lg:flex-col lg:gap-0.5">
             <p className="hidden px-3 pb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground lg:block">
               Topics
@@ -206,8 +206,8 @@ export default function HelpShell({ children }: { children: React.ReactNode }) {
                   aria-current={isActive ? "page" : undefined}
                   className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
                     isActive
-                      ? "bg-primary/10 font-semibold text-primary"
-                      : "text-foreground-secondary hover:bg-muted/70 hover:text-foreground"
+                      ? "bg-[#F0FDFA] font-semibold text-[#0F766E] dark:bg-[#1D4140] dark:text-[#75D4C5]"
+                      : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
                   }`}
                 >
                   <Icon
@@ -245,7 +245,7 @@ export default function HelpShell({ children }: { children: React.ReactNode }) {
         </aside>
 
         {/* Full-width open editorial document body */}
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-white px-6 py-8 pb-20 lg:px-10 lg:py-9 dark:bg-[#18191C]">
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background px-6 py-8 pb-20 lg:px-10 lg:py-9">
           <article className="w-full space-y-10">{children}</article>
         </main>
       </div>

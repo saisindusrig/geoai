@@ -20,6 +20,7 @@ from app.services.cad_2d.sandbox import (
     validate_input_bytes,
     validate_output_file,
     validate_safe_filename,
+    validate_work_dir_containment,
 )
 
 CADCRAFT_ENGINE_ID = "cadcraft"
@@ -96,7 +97,7 @@ def probe_cadcraft() -> CadCraftProbeResult:
 
     try:
         with SandboxedTempDir("struvo-cc-probe-") as work_dir:
-            res = run_sandboxed_subprocess(exe, ["--version"], work_dir=work_dir, timeout_s=10)
+            res = run_sandboxed_subprocess(exe, ["info"], work_dir=work_dir, timeout_s=10)
         text = (res.stdout + b"\n" + res.stderr).decode("utf-8", errors="replace").strip()
         if res.returncode != 0:
             return CadCraftProbeResult(
@@ -107,7 +108,7 @@ def probe_cadcraft() -> CadCraftProbeResult:
                 pinned_spec=spec_text,
                 supported_formats=(),
                 license=CADCRAFT_LICENSE,
-                reason=f"cadcraft-cli --version exited with code {res.returncode}: {text[:200]}",
+                reason=f"cadcraft-cli info exited with code {res.returncode}: {text[:200]}",
             )
         ver = parse_cadcraft_version(text)
         ver_ok = check_cadcraft_version_spec(ver, spec_text)
@@ -153,9 +154,9 @@ def validate_dxf_with_cadcraft(dxf_bytes: bytes, *, filename: str = "input.dxf")
         raise RuntimeError(probe.reason or "CADCraft CLI is unavailable.")
 
     with SandboxedTempDir("struvo-cc-val-") as work_dir:
-        in_path = work_dir / safe_name
+        in_path = validate_work_dir_containment(work_dir / safe_name, work_dir=work_dir)
         in_path.write_bytes(dxf_bytes)
-        res = run_sandboxed_subprocess(probe.binary_path, ["validate", str(in_path)], work_dir=work_dir)
+        res = run_sandboxed_subprocess(probe.binary_path, ["run", "--cmd", "audit", str(in_path)], work_dir=work_dir)
         out_text = res.stdout.decode("utf-8", errors="replace").strip()
         err_text = res.stderr.decode("utf-8", errors="replace").strip()
         return {
@@ -186,19 +187,18 @@ def convert_with_cadcraft(
     if not probe.available or not probe.binary_path:
         raise RuntimeError(probe.reason or "CADCraft CLI is unavailable.")
 
-    subcmd = "render" if ext_only in ("svg", "png", "pdf") else "convert"
     with SandboxedTempDir("struvo-cc-conv-") as work_dir:
-        in_path = work_dir / safe_in
-        out_path = work_dir / norm_ext
+        in_path = validate_work_dir_containment(work_dir / safe_in, work_dir=work_dir)
+        out_path = validate_work_dir_containment(work_dir / norm_ext, work_dir=work_dir)
         in_path.write_bytes(raw_bytes)
         res = run_sandboxed_subprocess(
             probe.binary_path,
-            [subcmd, str(in_path), "-o", str(out_path)],
+            ["convert", str(in_path), str(out_path)],
             work_dir=work_dir,
         )
         if res.returncode != 0 or not out_path.is_file():
             err_msg = (res.stderr or res.stdout).decode("utf-8", errors="replace").strip()
-            raise RuntimeError(f"CADCraft {subcmd} failed (exit {res.returncode}): {err_msg[:400]}")
+            raise RuntimeError(f"CADCraft convert failed (exit {res.returncode}): {err_msg[:400]}")
         validated_out = validate_output_file(out_path, trusted_root=work_dir)
         return {
             "engine_id": CADCRAFT_ENGINE_ID,

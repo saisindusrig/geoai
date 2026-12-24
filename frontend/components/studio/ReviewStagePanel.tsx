@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -92,6 +92,99 @@ export default function ReviewStagePanel({
   const [rollbackModalRevId, setRollbackModalRevId] = useState<number | null>(null);
   const [rollbackReason, setRollbackReason] = useState("Restore earlier verified version");
   const [signoffOpen, setSignoffOpen] = useState(false);
+
+  const rejectTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const rejectDialogRef = useRef<HTMLDivElement | null>(null);
+  const rollbackTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const rollbackDialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!rejectModalOpen) return;
+    const dialogEl = rejectDialogRef.current;
+    const triggerEl = rejectTriggerRef.current;
+    if (dialogEl && !dialogEl.contains(document.activeElement)) {
+      const focusables = dialogEl.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusables.length > 0) {
+        focusables[0].focus();
+      } else {
+        dialogEl.focus();
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setRejectModalOpen(false);
+        return;
+      }
+      if (e.key === "Tab" && dialogEl) {
+        const focusables = dialogEl.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      triggerEl?.focus();
+    };
+  }, [rejectModalOpen]);
+
+  useEffect(() => {
+    if (rollbackModalRevId === null) return;
+    const dialogEl = rollbackDialogRef.current;
+    const triggerEl = rollbackTriggerRef.current;
+    if (dialogEl) {
+      const focusables = dialogEl.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusables.length > 0) {
+        focusables[0].focus();
+      } else {
+        dialogEl.focus();
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setRollbackModalRevId(null);
+        return;
+      }
+      if (e.key === "Tab" && dialogEl) {
+        const focusables = dialogEl.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      triggerEl?.focus();
+    };
+  }, [rollbackModalRevId]);
 
   useEffect(() => {
     let active = true;
@@ -445,6 +538,7 @@ export default function ReviewStagePanel({
               Latest published version #{rollbackTargets[0].federated_revision_id}
             </span>
             <button
+              ref={rollbackTriggerRef}
               type="button"
               onClick={() => setRollbackModalRevId(rollbackTargets[0].federated_revision_id ?? null)}
               className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[10.5px] font-medium text-[#0F172A] hover:bg-slate-100 dark:bg-[#25272B] dark:hover:bg-[#2E3137] dark:border-[#383C44] dark:text-[#F1F2F4]"
@@ -484,6 +578,7 @@ export default function ReviewStagePanel({
           </button>
 
           <button
+            ref={rejectTriggerRef}
             type="button"
             data-testid="review-reject-btn"
             disabled={!canReject || busyAction !== null}
@@ -504,7 +599,13 @@ export default function ReviewStagePanel({
         </button>
 
         {signoffOpen && (
-          <div className="pt-1">
+          <div className="space-y-1.5 pt-1">
+            <p className="rounded-lg bg-[#F8FAFC] px-2.5 py-1.5 text-[10.5px] text-[#475569] dark:bg-[#18191C] dark:text-[#B8C0CC]">
+              Requires <strong>COMPUTATIONALLY_VERIFIED</strong> readiness, exact revision SHA-256 binding, and an active verified PE/SE credential.
+              {(workingState?.federated_head_revision_id ?? workingState?.base_federated_revision_id)
+                ? ` Active federated rev: #${workingState?.federated_head_revision_id ?? workingState?.base_federated_revision_id}.`
+                : ""}
+            </p>
             <EngineeringDossierDrawer projectId={project.id} />
           </div>
         )}
@@ -513,9 +614,14 @@ export default function ReviewStagePanel({
       {/* Accessible React Rejection Modal (zero window.prompt) */}
       {rejectModalOpen && (
         <div
+          ref={rejectDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="studio-reject-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRejectModalOpen(false);
+          }}
           className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
         >
           <form
@@ -575,9 +681,14 @@ export default function ReviewStagePanel({
       {/* Accessible React Rollback Confirmation Modal */}
       {rollbackModalRevId !== null && (
         <div
+          ref={rollbackDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="studio-rollback-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRollbackModalRevId(null);
+          }}
           className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
         >
           <form

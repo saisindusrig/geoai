@@ -301,3 +301,132 @@ def test_all_15_compiler_archetypes_and_expander_pass_bim_qa_gate():
     comp = compile_universal_blueprint(expand_parametric_blueprint(bp))
     qa_bp = evaluate_pre_save_bim_qa(comp, strict_catalog_identity=True)
     assert qa_bp["passed"], f"Expander all_7_combined failed BIM QA Gate: {qa_bp['summary']}"
+
+
+def test_model_revisions_post_allows_supervised_primitive_on_legacy_base_while_blocking_uncataloged_edit(client, db_session):
+    from app.api.routes.site_assistant import Context
+    from app.db.models import ModelRevision
+    from app.services.assistant.workspace_tools import execute
+
+    user = User(email="desktop.primitive@struvocivil.test", name="Desktop User", password_hash="x")
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+
+    project = Project(user_id=user.id, name="Desktop Supervised Primitive", project_type="unclassified")
+    db_session.add(project)
+    db_session.commit()
+    db_session.refresh(project)
+
+    scenario = DesignScenario(project_id=project.id, name="Agent fixture", input_parameters_json={}, status="completed")
+    db_session.add(scenario)
+    db_session.commit()
+    db_session.refresh(scenario)
+
+    legacy_comp = {
+        "id": "local-only-component",
+        "name": "Local-only column",
+        "category": "column",
+        "parent_id": None,
+        "visible": True,
+        "locked": False,
+        "geometry": {"kind": "box", "size": [0.4, 0.4, 3]},
+        "transform": {"position": [0, 0, 1.5], "rotation_deg": [0, 0, 0], "scale": [1, 1, 1]},
+        "material": {"name": "Appearance", "color": "#60A5FA"},
+    }
+    base_doc = {
+        "schema_version": 1,
+        "project_id": project.id,
+        "scenario_id": scenario.id,
+        "project_type": "unclassified",
+        "units": "metric",
+        "origin": {"lng": 77, "lat": 12, "elevation_m": 0, "heading_deg": 0},
+        "generator_parameters": {},
+        "metadata": {"frame": "local_enu_meters"},
+        "components": [legacy_comp],
+    }
+    rev1 = ModelRevision(
+        project_id=project.id,
+        design_scenario_id=scenario.id,
+        revision_number=1,
+        document_json=base_doc,
+        source="manual_edit",
+        user_id=user.id,
+    )
+    db_session.add(rev1)
+    db_session.commit()
+    db_session.refresh(rev1)
+
+    proposal = execute(
+        "prepare_primitive_preview",
+        {
+            "project_id": project.id,
+            "revision_id": rev1.id,
+            "primitive": "column",
+            "name": "Preview column",
+            "units": "m",
+            "dimensions": [0.4, 0.5, 3.0],
+            "position": [5.0, 0.0, 1.5],
+            "position_reference": "local_enu_center",
+            "rotation_deg": [0.0, 0.0, 0.0],
+            "parent_id": None,
+            "provenance": "user_dimensions_conceptual",
+        },
+        db_session,
+        user.id,
+        Context(project_id=project.id, revision_id=rev1.id, dirty=False),
+        revision=rev1,
+    )
+    candidate_comp = proposal["candidate"]
+    headers = {"Authorization": f"Bearer {create_access_token(user.id)}"}
+
+    # New uncataloged regular component (without supervised conceptual flags) MUST still fail 422 under BOTH manual_edit & ai_edit
+    for edit_src in ("manual_edit", "ai_edit"):
+        bad_edit_doc = deepcopy(base_doc)
+        bad_edit_doc["components"].append(
+            {
+                "id": f"rogue-uncataloged-box-{edit_src}",
+                "name": "Rogue Box",
+                "category": "beams",
+                "visible": True,
+                "locked": False,
+                "geometry": {"kind": "box", "size": [2.0, 0.3, 0.4]},
+                "transform": {"position": [5.0, 0.0, 1.5], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1, 1, 1]},
+                "material": {"name": "Concrete", "color": "#94a3b8"},
+            }
+        )
+        bad_res = client.post(
+            f"/api/projects/{project.id}/scenarios/{scenario.id}/model-revisions",
+            headers=headers,
+            json={"base_revision_id": rev1.id, "document": bad_edit_doc, "source": edit_src},
+        )
+        assert bad_res.status_code == 422
+        assert bad_res.json()["detail"]["counts"]["identity_and_catalog"] >= 1
+
+    # Applying the supervised conceptual column preview on top of legacy base_doc succeeds cleanly under BOTH ai_edit & manual_edit
+    save_doc_ai = deepcopy(base_doc)
+    save_doc_ai["components"].append(candidate_comp)
+    ok_ai = client.post(
+        f"/api/projects/{project.id}/scenarios/{scenario.id}/model-revisions",
+        headers=headers,
+        json={"base_revision_id": rev1.id, "document": save_doc_ai, "source": "ai_edit"},
+    )
+    assert ok_ai.status_code in (200, 201), ok_ai.text
+    rev2_id = ok_ai.json()["id"]
+    assert ok_ai.json()["revision_number"] == 2
+    assert any(c["name"] == "Preview column" for c in ok_ai.json()["document"]["components"])
+
+    save_doc_man = deepcopy(ok_ai.json()["document"])
+    second_col = deepcopy(candidate_comp)
+    second_col["id"] = "assistant-column:secondpreview"
+    second_col["name"] = "Preview column 2"
+    second_col["transform"]["position"] = [9.0, 0.0, 1.5]
+    save_doc_man["components"].append(second_col)
+    ok_man = client.post(
+        f"/api/projects/{project.id}/scenarios/{scenario.id}/model-revisions",
+        headers=headers,
+        json={"base_revision_id": rev2_id, "document": save_doc_man, "source": "manual_edit"},
+    )
+    assert ok_man.status_code in (200, 201), ok_man.text
+    assert ok_man.json()["revision_number"] == 3
+    assert any(c["name"] == "Preview column 2" for c in ok_man.json()["document"]["components"])

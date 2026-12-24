@@ -1,0 +1,472 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ids:ids xmlns:ids="http://standards.buildingsmart.org/IDS"
+         xmlns:xs="http://www.w3.org/2001/XMLSchema"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://standards.buildingsmart.org/IDS http://standards.buildingsmart.org/IDS/1.0/ids.xsd">
+  <ids:info>
+    <ids:title>StruvoCivil Verified BIM IDS 1.0 Governance Ruleset v2</ids:title>
+    <ids:copyright>StruvoCivil Engineering Platform</ids:copyright>
+    <ids:version>2.0</ids:version>
+    <ids:description>
+      Strict buildingSMART IDS 1.0 verification ruleset required for COMPUTATIONALLY_VERIFIED
+      and construction_release gates. Enforces required Pset_StruvoCivil_UniversalComponent
+      properties on every physical element and single-facet discipline-scoped property sets
+      (Pset_StruvoIS800, Pset_StruvoRCC, Pset_StruvoMEPF, Pset_StruvoCivilAlignment, Pset_StruvoTimber).
+    </ids:description>
+    <ids:author>bim-governance@struvocivil.local</ids:author>
+    <ids:date>2026-12-23</ids:date>
+    <ids:purpose>Computationally Verified OpenBIM Delivery Gate</ids:purpose>
+  </ids:info>
+  <ids:specifications>
+
+    <ids:specification name="S01_Project_Identity_And_Disclaimer" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="1" maxOccurs="1">
+        <ids:entity>
+          <ids:name>
+            <ids:simpleValue>IFCPROJECT</ids:simpleValue>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:attribute cardinality="required" instructions="IfcProject.Name must be non-empty and free of placeholders.">
+          <ids:name>
+            <ids:simpleValue>Name</ids:simpleValue>
+          </ids:name>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|UNSPECIFIED|NONE)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:attribute>
+        <ids:attribute cardinality="required" instructions="IfcProject.Description must preserve revision or engineering disclaimer.">
+          <ids:name>
+            <ids:simpleValue>Description</ids:simpleValue>
+          </ids:name>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:attribute>
+      </ids:requirements>
+    </ids:specification>
+
+    <ids:specification name="S02_Universal_Component_Required_Properties" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="0" maxOccurs="unbounded">
+        <ids:entity>
+          <ids:name>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="IFCWALL" />
+              <xs:enumeration value="IFCWALLSTANDARDCASE" />
+              <xs:enumeration value="IFCCOLUMN" />
+              <xs:enumeration value="IFCBEAM" />
+              <xs:enumeration value="IFCSLAB" />
+              <xs:enumeration value="IFCSLABSTANDARDCASE" />
+              <xs:enumeration value="IFCMEMBER" />
+              <xs:enumeration value="IFCFOOTING" />
+              <xs:enumeration value="IFCPILE" />
+              <xs:enumeration value="IFCRAILING" />
+              <xs:enumeration value="IFCSTAIR" />
+              <xs:enumeration value="IFCRAMP" />
+              <xs:enumeration value="IFCBEARING" />
+              <xs:enumeration value="IFCPLATE" />
+              <xs:enumeration value="IFCDOOR" />
+              <xs:enumeration value="IFCWINDOW" />
+              <xs:enumeration value="IFCCURTAINWALL" />
+              <xs:enumeration value="IFCROOF" />
+              <xs:enumeration value="IFCCOVERING" />
+              <xs:enumeration value="IFCMECHANICALFASTENER" />
+              <xs:enumeration value="IFCFASTENER" />
+              <xs:enumeration value="IFCREINFORCINGBAR" />
+              <xs:enumeration value="IFCREINFORCINGMESH" />
+              <xs:enumeration value="IFCTENDON" />
+              <xs:enumeration value="IFCFLOWSEGMENT" />
+              <xs:enumeration value="IFCFLOWFITTING" />
+              <xs:enumeration value="IFCFLOWTERMINAL" />
+              <xs:enumeration value="IFCPIPESEGMENT" />
+              <xs:enumeration value="IFCDUCTSEGMENT" />
+              <xs:enumeration value="IFCCABLECARRIERSEGMENT" />
+              <xs:enumeration value="IFCCOURSE" />
+              <xs:enumeration value="IFCRAIL" />
+              <xs:enumeration value="IFCBOREHOLE" />
+              <xs:enumeration value="IFCGEOTECHNICALSTRATUM" />
+            </xs:restriction>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:attribute cardinality="required" instructions="Every modeled element must carry a non-empty Name without placeholder text.">
+          <ids:name>
+            <ids:simpleValue>Name</ids:simpleValue>
+          </ids:name>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|UNNAMED)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:attribute>
+        <ids:property dataType="IFCTEXT" cardinality="required" instructions="ComponentId is required.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>ComponentId</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required" instructions="Discipline must be canonical lowercase.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>Discipline</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="structural_steel" />
+              <xs:enumeration value="structural_rcc" />
+              <xs:enumeration value="mepf" />
+              <xs:enumeration value="civil_alignment" />
+              <xs:enumeration value="timber" />
+              <xs:enumeration value="architecture" />
+              <xs:enumeration value="geotech" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required" instructions="CatalogId must reference a registered SKU without placeholder text.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>CatalogId</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required" instructions="MaterialFamily must be canonical lowercase.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>MaterialFamily</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="steel" />
+              <xs:enumeration value="concrete" />
+              <xs:enumeration value="timber" />
+              <xs:enumeration value="aluminum" />
+              <xs:enumeration value="composite" />
+              <xs:enumeration value="masonry" />
+              <xs:enumeration value="earth" />
+              <xs:enumeration value="other" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCINTEGER" cardinality="required" instructions="RequestedLOD must fall within BIMForum LOD 100-500.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>RequestedLOD</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:integer">
+              <xs:minInclusive value="100" />
+              <xs:maxInclusive value="500" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCINTEGER" cardinality="required" instructions="AchievedLOD must fall within BIMForum LOD 100-500.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>AchievedLOD</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:integer">
+              <xs:minInclusive value="100" />
+              <xs:maxInclusive value="500" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required" instructions="DesignStatus is required.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>DesignStatus</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:string">
+              <xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required" instructions="CodeUtilizationRatio must be finite and non-negative.">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>CodeUtilizationRatio</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <xs:restriction base="xs:double">
+              <xs:minInclusive value="0.0" />
+            </xs:restriction>
+          </ids:value>
+        </ids:property>
+        <ids:material cardinality="required" instructions="Every physical component must associate an IfcMaterial." />
+      </ids:requirements>
+    </ids:specification>
+
+    <ids:specification name="S03_Steel_IS800_Required_Properties" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="0" maxOccurs="unbounded">
+        <ids:property dataType="IFCTEXT">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>Discipline</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <ids:simpleValue>structural_steel</ids:simpleValue>
+          </ids:value>
+        </ids:property>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoIS800</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>DesignCode</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoIS800</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>SteelGrade</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoIS800</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>SectionProfile</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoIS800</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>CodeUtilizationRatio</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoIS800</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>SlendernessRatio</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoIS800</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>FabricationStatus</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+      </ids:requirements>
+    </ids:specification>
+
+    <ids:specification name="S04_RCC_Required_Properties" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="0" maxOccurs="unbounded">
+        <ids:property dataType="IFCTEXT">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>Discipline</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <ids:simpleValue>structural_rcc</ids:simpleValue>
+          </ids:value>
+        </ids:property>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoRCC</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>DesignCode</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoRCC</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>ConcreteGrade</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoRCC</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>RebarGrade</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoRCC</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>ClearCoverMm</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoRCC</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>RebarRatio</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoRCC</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>CodeUtilizationRatio</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+      </ids:requirements>
+    </ids:specification>
+
+    <ids:specification name="S05_MEPF_Required_Properties" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="0" maxOccurs="unbounded">
+        <ids:property dataType="IFCTEXT">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>Discipline</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <ids:simpleValue>mepf</ids:simpleValue>
+          </ids:value>
+        </ids:property>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoMEPF</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>DesignCode</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoMEPF</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>MepfSystem</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoMEPF</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>FlowRateOrLoad</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoMEPF</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>VelocityOrDrop</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoMEPF</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>ClearanceMm</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoMEPF</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>CodeUtilizationRatio</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+      </ids:requirements>
+    </ids:specification>
+
+    <ids:specification name="S06_Civil_Alignment_Required_Properties" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="0" maxOccurs="unbounded">
+        <ids:property dataType="IFCTEXT">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>Discipline</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <ids:simpleValue>civil_alignment</ids:simpleValue>
+          </ids:value>
+        </ids:property>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoCivilAlignment</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>DesignCode</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoCivilAlignment</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>ChainageStartM</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double" /></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoCivilAlignment</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>ChainageEndM</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double" /></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoCivilAlignment</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>DesignSpeedKmh</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoCivilAlignment</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>SuperelevationPct</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double" /></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoCivilAlignment</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>CodeUtilizationRatio</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+      </ids:requirements>
+    </ids:specification>
+
+    <ids:specification name="S07_Timber_Required_Properties" ifcVersion="IFC4 IFC4X3_ADD2">
+      <ids:applicability minOccurs="0" maxOccurs="unbounded">
+        <ids:property dataType="IFCTEXT">
+          <ids:propertySet>
+            <ids:simpleValue>Pset_StruvoCivil_UniversalComponent</ids:simpleValue>
+          </ids:propertySet>
+          <ids:baseName>
+            <ids:simpleValue>Discipline</ids:simpleValue>
+          </ids:baseName>
+          <ids:value>
+            <ids:simpleValue>timber</ids:simpleValue>
+          </ids:value>
+        </ids:property>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoTimber</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>DesignCode</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoTimber</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>TimberGrade</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoTimber</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>ServiceClass</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoTimber</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>MoisturePct</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCTEXT" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoTimber</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>LoadDurationClass</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:string"><xs:pattern value="(?i)^(?!\s*$)(?!\s*(?:TBD|N/?A|UNKNOWN|TODO|NONE|NULL)\s*$).+$" /></xs:restriction></ids:value>
+        </ids:property>
+        <ids:property dataType="IFCREAL" cardinality="required">
+          <ids:propertySet><ids:simpleValue>Pset_StruvoTimber</ids:simpleValue></ids:propertySet>
+          <ids:baseName><ids:simpleValue>CodeUtilizationRatio</ids:simpleValue></ids:baseName>
+          <ids:value><xs:restriction base="xs:double"><xs:minInclusive value="0.0" /></xs:restriction></ids:value>
+        </ids:property>
+      </ids:requirements>
+    </ids:specification>
+
+  </ids:specifications>
+</ids:ids>

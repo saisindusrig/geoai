@@ -6,8 +6,6 @@ export const MARKETING_LIGHT_PATHS = new Set([
   "/contact",
   "/formats",
   "/help-center",
-  "/login",
-  "/privacy",
   "/security",
   "/terms",
   "/walkthrough",

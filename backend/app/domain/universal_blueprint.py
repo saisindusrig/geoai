@@ -20,6 +20,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.domain.universal_component import FreeformRecipeSpec
+
 PRELIMINARY_ENGINEERING_DISCLAIMER = (
     "PRELIMINARY AUTOMATED STRUCTURAL ANALYSIS & DETAILING — "
     "All calculations, member sizing, foundation pressures, and bar bending schedules "
@@ -396,3 +398,72 @@ class UniversalStructureBlueprint(BaseModel):
 
     def node_map(self) -> dict[str, BlueprintNode]:
         return {n.id: n for n in self.nodes}
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class BespokeSpecialistBadge(_StrictModel):
+    """Plain-English + discipline specialist review flag for exotic bespoke checks."""
+
+    code: str = Field(min_length=1, max_length=64)
+    label: str = Field(default="Needs Specialist Review", min_length=1, max_length=80)
+    discipline: str = Field(min_length=1, max_length=64)
+    reason: str = Field(min_length=1, max_length=400)
+    check_ids: list[str] = Field(default_factory=list)
+
+
+class BespokeZoneDecomposition(_StrictModel):
+    """Coordinated spatial/structural/MEPF zone inside a first-principles bespoke plan."""
+
+    zone_id: str = Field(min_length=1, max_length=40)
+    title: str = Field(min_length=2, max_length=160)
+    occupancy_domain: str = Field(min_length=2, max_length=80)
+    structural_system: str = Field(min_length=2, max_length=160)
+    morphology: Literal[
+        "curved_shell",
+        "helical_ramp",
+        "twisted_diagrid",
+        "cantilever_canopy",
+        "cable_stayed_canopy",
+        "asymmetrical_grid",
+        "freeform_boolean",
+        "hybrid_bespoke",
+    ]
+    catalog_id: str = Field(min_length=1, max_length=120)
+    variant_id: str = Field(min_length=1, max_length=80)
+    profile: str = Field(min_length=1, max_length=64)
+    origin_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    yaw_deg: float = 0.0
+    load_path_summary: str = Field(min_length=4, max_length=400)
+
+    @model_validator(mode="after")
+    def _validate_zone_pose(self) -> "BespokeZoneDecomposition":
+        self.origin_m = _assert_finite_vec3(self.origin_m, f"zone '{self.zone_id}'.origin_m")
+        if not math.isfinite(float(self.yaw_deg)):
+            raise ValueError(f"zone '{self.zone_id}'.yaw_deg must be finite, got {self.yaw_deg!r}")
+        self.yaw_deg = float(self.yaw_deg)
+        return self
+
+
+class BespokeAssemblyPlan(_StrictModel):
+    """Complete first-principles bespoke structural/spatial assembly plan."""
+
+    plan_id: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=2, max_length=200)
+    occupancy_domain: str = Field(min_length=2, max_length=80)
+    admission_mode: Literal["bespoke_first_principles"] = "bespoke_first_principles"
+    jurisdiction: Literal["IN", "US", "EU", "UK"] = "IN"
+    design_code: Literal[
+        "IS 456 / IS 800",
+        "ACI 318 / AISC 360",
+        "Eurocode 2 / Eurocode 3",
+        "Eurocode 5",
+    ] = "IS 456 / IS 800"
+    zones: list[BespokeZoneDecomposition] = Field(min_length=1, max_length=12)
+    blueprint: UniversalStructureBlueprint
+    freeform_recipes: dict[str, FreeformRecipeSpec] = Field(default_factory=dict)
+    specialist_review_badges: list[BespokeSpecialistBadge] = Field(default_factory=list)
+    assumed_inputs: list[str] = Field(default_factory=list)
+    clarification_questions: list[str] = Field(default_factory=list)

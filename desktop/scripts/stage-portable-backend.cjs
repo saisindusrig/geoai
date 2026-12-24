@@ -34,7 +34,37 @@ if (process.argv.includes('--runtime-only')) process.exit(0);
 const catalogs = fs.readdirSync(path.join(staged, 'core'))
   .filter(name => /^(?:[a-z_]+_catalog|coverage_registry)\.json$/.test(name))
   .map(name => 'core/' + name);
-const optionalAssets = ['services/exports/assets/fonts/Osifont.ttf']
+const exportFontAssets = [
+  'services/exports/assets/fonts/manifest.json',
+  'services/exports/assets/fonts/Osifont.ttf',
+  'services/exports/assets/fonts/Inter-Regular.ttf',
+  'services/exports/assets/fonts/Inter-Medium.ttf',
+  'services/exports/assets/fonts/Inter-SemiBold.ttf',
+  'services/exports/assets/fonts/Inter-Bold.ttf',
+  'services/exports/assets/fonts/JetBrainsMono-Regular.ttf',
+  'services/exports/assets/fonts/JetBrainsMono-Medium.ttf',
+  'services/exports/assets/fonts/JetBrainsMono-SemiBold.ttf',
+  'services/exports/assets/fonts/JetBrainsMono-Bold.ttf',
+  'services/exports/assets/fonts/NotoSans-Regular.ttf',
+  'services/exports/assets/fonts/NotoSans-Bold.ttf',
+  'services/exports/assets/fonts/NotoSansDevanagari-Regular.ttf',
+  'services/exports/assets/fonts/NotoSansDevanagari-Bold.ttf',
+  'services/exports/assets/fonts/NotoSansTelugu-Regular.ttf',
+  'services/exports/assets/fonts/NotoSansTelugu-Bold.ttf',
+  'services/exports/assets/fonts/NotoSansTamil-Regular.ttf',
+  'services/exports/assets/fonts/NotoSansTamil-Bold.ttf',
+  'services/exports/assets/fonts/NotoSansKannada-Regular.ttf',
+  'services/exports/assets/fonts/NotoSansKannada-Bold.ttf',
+  'services/exports/assets/fonts/NotoSansMalayalam-Regular.ttf',
+  'services/exports/assets/fonts/NotoSansMalayalam-Bold.ttf',
+  'services/exports/assets/fonts/NotoSansGujarati-Regular.ttf',
+  'services/exports/assets/fonts/NotoSansGujarati-Bold.ttf',
+  'services/exports/assets/fonts/NotoSansBengali-Regular.ttf',
+  'services/exports/assets/fonts/NotoSansBengali-Bold.ttf',
+  'services/exports/assets/fonts/NotoSansGurmukhi-Regular.ttf',
+  'services/exports/assets/fonts/NotoSansGurmukhi-Bold.ttf',
+];
+const optionalAssets = exportFontAssets
   .filter(asset => fs.existsSync(path.join(staged, asset)));
 for (const asset of [...catalogs, 'core/asset-types.json', 'services/exports/assets/struvocivil-main-light.png', 'experimental/cad_review.html', ...optionalAssets]) {
   const target = path.join(portable, 'app', asset);

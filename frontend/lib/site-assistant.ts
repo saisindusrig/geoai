@@ -1,6 +1,16 @@
 import { api, authenticatedFetch } from "./api";
 import { assertSession, sessionRevision } from "./firebase-auth";
 import { parseApiErrorPayload } from "./api-errors";
+import type {
+  AcceptanceReceiptContract,
+  DraftConflictContract,
+  DraftVersionContract,
+  EvidencedTradeoffMeasureContract,
+  ReviewPackageContract,
+  StandardsImpactItemContract,
+} from "./generated/stage1";
+import type { VisualConflictDetail } from "./cad2d-api";
+import type { Staged2DDiffSummary } from "@/stores/slices/draftWorkspaceSlice";
 
 export type AssistantContext = { project_id: number | null; revision_id: number | null; selected_ids: string[]; dirty: boolean; active_studio?: StudioId | null };
 export type EngineeringCheckItem = { check: string; demand: string; capacity: string; utilization: number; status: "PASS" | "WARNING" | "FAIL" };
@@ -62,22 +72,51 @@ export type EvidenceBoundaryItem = {
   status: string;
   rule: string;
 };
+export type TradeoffCostStatus = "COMPLETE" | "PRICED" | "PARTIAL_EXCLUSIONS" | "UNKNOWN";
+
+export type TradeoffHeadingKey =
+  | "lowest_cost"
+  | "greater_capacity"
+  | "easier_construction";
+
+export type RejectedTradeoffOption = {
+  id: string;
+  title: string;
+  archetype?: string;
+  violatedConstraints: string[];
+  rejectedReason: string;
+};
+
 export type TradeoffOption = {
   id: string;
+  optionKey?: string;
   title: string;
   archetype: string;
   foundationType: string;
   siteFitScore: number;
+  capacityScore?: number;
+  constructabilityScore?: number;
   keySpec: string;
   tradeoffNote: string;
   recommended: boolean;
-  costCrInr: number;
-  costMUsd: number;
-  concreteM3: number;
-  steelTonnes: number;
-  embodiedCarbonTco2e: number;
-  durationMonths: number;
+  costCrInr: number | null;
+  costMUsd: number | null;
+  costStatus?: TradeoffCostStatus;
+  unpricedItemCodes?: string[];
+  concreteM3: number | null;
+  steelTonnes: number | null;
+  embodiedCarbonTco2e: number | null;
+  durationMonths: number | null;
+  headingCategory?: TradeoffHeadingKey | "balanced";
+  evidencedMeasures?: EvidencedTradeoffMeasureContract[];
   generatePrompt: string;
+};
+
+export type TradeoffMultiHeadingGroup = {
+  key: TradeoffHeadingKey;
+  heading: string;
+  optionIds: string[];
+  options: TradeoffOption[];
 };
 export type StepPlanItem = {
   id?: string;
@@ -119,6 +158,39 @@ export type EngineeringClarificationArtifact = {
   nextActionAfterAnswers?: "propose_engineering_plan" | "generate_3d_directly" | (string & {});
   saved?: boolean;
 };
+export type BespokeSpecialistBadge = {
+  code?: string;
+  label?: string;
+  discipline?: string;
+  reason?: string;
+  check_ids?: string[];
+  zone_id?: string;
+  title?: string;
+  coverage_state?: "SUPPORTED" | "PARTIAL" | "UNSUPPORTED" | string;
+  code_clause?: string;
+  limitations?: string[];
+  [key: string]: unknown;
+};
+
+export type BespokeZoneDecomposition = {
+  zone_id?: string;
+  title?: string;
+  occupancy_domain?: string;
+  structural_system?: string;
+  morphology?: string;
+  catalog_id?: string;
+  variant_id?: string;
+  profile?: string;
+  origin_m?: [number, number, number] | number[];
+  yaw_deg?: number;
+  load_path_summary?: string;
+  name?: string;
+  label?: string;
+  catalog_tag?: string;
+  needs_specialist_review?: boolean;
+  [key: string]: unknown;
+};
+
 export type EngineeringPlanArtifact = {
   kind?: "engineering_plan";
   planId?: string;
@@ -129,6 +201,8 @@ export type EngineeringPlanArtifact = {
   executionEngine?: "master_structure" | "universal_blueprint" | "federated_mega_project";
   masterRegistryHint?: string | null;
   zones?: PlannedProjectZone[];
+  zone_decomposition?: BespokeZoneDecomposition[];
+  specialist_review_badges?: BespokeSpecialistBadge[];
   morphologyDecomposition: string[];
   structuralSystem: string;
   loadPath: string[];
@@ -283,8 +357,25 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
   completenessScore?: number;
   bimLayerCount?: number;
   priority?: string;
-  recommendedOptionId?: string;
+  domain?: string;
+  sourceRevisionId?: number | null;
+  recommendedOptionId?: string | null;
+  recommendedTitle?: string | null;
+  noOptionImprovesBaseline?: boolean;
+  baselineComparisonMessage?: string | null;
   options?: Array<TradeoffOption | ArchitectureMassingOption>;
+  rejectedOptions?: RejectedTradeoffOption[];
+  evidencedMeasures?: EvidencedTradeoffMeasureContract[];
+  multiHeadingGroups?: Partial<
+    Record<TradeoffHeadingKey, TradeoffMultiHeadingGroup | TradeoffOption[]>
+  >;
+  rateBasis?: {
+    region?: string;
+    jurisdiction?: string;
+    currency?: string;
+    usesFallbackDefaults?: boolean;
+    rateOverridesApplied?: string[];
+  };
   coreElements?: {
     locationContext?: Record<string, unknown>;
     topographyWatershed?: Record<string, unknown>;
@@ -353,6 +444,10 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
     }>;
   };
   clarificationId?: string;
+  contextSummary?: string;
+  detectedAmbiguities?: string[];
+  questions?: ClarificationQuestionItem[];
+  nextActionAfterAnswers?: string;
   // Universal Structural Architect (Engineering Plan + FEA Verification + Synthesis)
   planId?: string;
   title?: string;
@@ -421,6 +516,37 @@ export type ToolResult = Partial<Omit<import("./workspace-assistant").WorkspaceC
   requiresApproval?: boolean;
   dirtyWorkspaceDetected?: boolean;
   label?: string;
+  draftId?: string;
+  packageHash?: string;
+  draft?: DraftVersionContract;
+  reviewPackage?: ReviewPackageContract;
+  conflicts?: DraftConflictContract[];
+  staged2dDiff?: AssistantDraftDiff2D | null;
+  staged2dSummary?: AssistantDraftDiff2D | null;
+  staged3dDiff?: {
+    added?: number;
+    modified?: number;
+    removed?: number;
+    ghostBoxes?: Array<{
+      id?: string;
+      label: string;
+      center_m: [number, number, number];
+      size_m: [number, number, number];
+      color?: string;
+    }>;
+  } | null;
+  staged3dSummary?: {
+    added?: number;
+    modified?: number;
+    removed?: number;
+    ghostBoxes?: Array<{
+      id?: string;
+      label: string;
+      center_m: [number, number, number];
+      size_m: [number, number, number];
+      color?: string;
+    }>;
+  } | null;
 };
 
 export type DesignReadinessState =
@@ -447,6 +573,8 @@ export type OwnerSummary = {
   assumed_inputs: string[];
   signoff_notice: string;
   next_steps_plain?: string[];
+  specialist_review_badges?: BespokeSpecialistBadge[];
+  zone_decomposition?: BespokeZoneDecomposition[];
 };
 
 export type EngineerDossierRow = {
@@ -511,6 +639,8 @@ export type DualAudienceReport = {
   engineer_deliverables: EngineerDeliverables;
   governance_summary?: GovernanceSummary | Record<string, unknown>;
   escalation?: Record<string, unknown> | null;
+  specialist_review_badges?: BespokeSpecialistBadge[];
+  zone_decomposition?: BespokeZoneDecomposition[];
 };
 export type AssistantThreadSummary = {
   thread_id: string;
@@ -561,7 +691,7 @@ export type ParsedAutonomousTrace = {
   selfFixAttempts: SelfFixAttemptItem[];
   escalated?: boolean;
 };
-export type AssistantAvailability = { enabled: boolean; message: string; state?: "AVAILABLE" | "DISABLED" | "RATE_LIMITED" | "AWAITING_SPENDING_APPROVAL"; code?: string; requestAllowance?: number; canSend?: boolean; defaultModel?: string; models?: string[]; usage?: { daily_requests?: number; accounted_daily_tokens: number; accounted_usd: number }; dailyTokenAllowance?: number; maxToolCalls?: number; maxProviderRequests?: number };
+export type AssistantAvailability = { enabled: boolean; message: string; state?: "AVAILABLE" | "DISABLED" | "RATE_LIMITED" | "AWAITING_SPENDING_APPROVAL"; code?: string; mode?: "read_only_preview" | "draft_gateway" | string; draftGatewayEnabled?: boolean; requestAllowance?: number; canSend?: boolean; defaultModel?: string; models?: string[]; usage?: { daily_requests?: number; accounted_daily_tokens: number; accounted_usd: number }; dailyTokenAllowance?: number; maxToolCalls?: number; maxProviderRequests?: number };
 export type AssistantEvent = {
   type: string;
   text?: string;
@@ -570,10 +700,42 @@ export type AssistantEvent = {
   maxRounds?: number;
   plan?: EngineeringPlanArtifact | AgentPhasePlanStep[];
   clarification?: EngineeringClarificationArtifact;
+  clarification_id?: string;
   escalated?: boolean;
   report?: UniversalVerificationReport;
   dualAudienceReport?: DualAudienceReport;
   brief?: Record<string, unknown>;
+  draft?: DraftVersionContract;
+  draftId?: string;
+  reviewPackage?: ReviewPackageContract;
+  conflicts?: DraftConflictContract[];
+  receipt?: AcceptanceReceiptContract;
+  staged2dDiff?: AssistantDraftDiff2D | null;
+  staged2dSummary?: AssistantDraftDiff2D | null;
+  staged3dDiff?: {
+    added?: number;
+    modified?: number;
+    removed?: number;
+    ghostBoxes?: Array<{
+      id?: string;
+      label: string;
+      center_m: [number, number, number];
+      size_m: [number, number, number];
+      color?: string;
+    }>;
+  };
+  staged3dSummary?: {
+    added?: number;
+    modified?: number;
+    removed?: number;
+    ghostBoxes?: Array<{
+      id?: string;
+      label: string;
+      center_m: [number, number, number];
+      size_m: [number, number, number];
+      color?: string;
+    }>;
+  };
   name?: string;
   ok?: boolean;
   message?: string;
@@ -880,7 +1042,18 @@ export async function sendAssistant(body: object, onEvent: (event: AssistantEven
       let end: number;
       while ((end = buffer.indexOf("\n\n")) >= 0) {
         const frame = buffer.slice(0, end); buffer = buffer.slice(end + 2);
-        if (frame.startsWith("data: ")) { const event = JSON.parse(frame.slice(6)) as AssistantEvent; onEvent(event); if (event.type === "task") completed = true; }
+        const lines = frame.split("\n");
+        const eventLine = lines.find((line) => line.startsWith("event:"));
+        const dataLines = lines.filter((line) => line.startsWith("data:"));
+        if (dataLines.length > 0) {
+          const rawJson = dataLines.map((line) => line.slice(5).trimStart()).join("\n");
+          const parsed = JSON.parse(rawJson) as AssistantEvent;
+          if (!parsed.type && eventLine) {
+            parsed.type = eventLine.slice(6).trim();
+          }
+          onEvent(parsed);
+          if (parsed.type === "task") completed = true;
+        }
       }
       if (buffer.length > 2000000) throw new Error("Assistant response limit exceeded.");
       if (done) { finished = true; break; }
@@ -1302,5 +1475,269 @@ export async function fetchStudio2DViews(
 ): Promise<{ studio_id: StudioId; views: Studio2DViewPayload[] }> {
   return api.get<{ studio_id: StudioId; views: Studio2DViewPayload[] }>(
     `/api/projects/${encodeURIComponent(String(projectId))}/studios/${encodeURIComponent(studioId)}/2d-views`,
+  );
+}
+
+export interface AssistantDraftDiff2D {
+  proposalId?: string;
+  label?: string;
+  changed_count?: number;
+  added?: number;
+  modified?: number;
+  removed?: number;
+  added_ids?: string[];
+  modified_ids?: string[];
+  removed_ids?: string[];
+  ops?: Array<Record<string, unknown>>;
+  auto_merged_ops?: Array<Record<string, unknown>>;
+  preserved_omitted_ids?: string[];
+  uncertain_dual_kept_ids?: string[];
+  reference_only_ids?: string[];
+  conflict_details_by_id?: Record<string, VisualConflictDetail>;
+  recalculation_summary?: Record<string, unknown>;
+}
+
+export interface AssistantDraftDiff3D {
+  added?: number;
+  modified?: number;
+  removed?: number;
+  ghostBoxes?: Array<{
+    id?: string;
+    label: string;
+    center_m: [number, number, number];
+    size_m: [number, number, number];
+    color?: string;
+  }>;
+}
+
+export interface AssistantDraftDetailResponse {
+  draft: DraftVersionContract;
+  reviewPackage: ReviewPackageContract;
+  conflicts: DraftConflictContract[];
+  staged2dDiff?: AssistantDraftDiff2D | null;
+  staged2dSummary?: AssistantDraftDiff2D | null;
+  staged3dDiff?: AssistantDraftDiff3D | null;
+  staged3dSummary?: AssistantDraftDiff3D | null;
+}
+
+export interface AcceptAssistantDraftPayload {
+  clientRequestId: string;
+  target: "project_head" | "working_branch" | "new_project";
+  expectedPackageHash: string;
+  creationClientRequestId?: string;
+  discardManualEdits?: boolean;
+}
+
+export function normalizeStaged2DDiff(
+  raw: AssistantDraftDiff2D | null | undefined,
+): Staged2DDiffSummary | null {
+  if (!raw) return null;
+  const addedCount =
+    typeof raw.added === "number"
+      ? raw.added
+      : Array.isArray(raw.added_ids)
+        ? raw.added_ids.length
+        : 0;
+  const modifiedCount =
+    typeof raw.modified === "number"
+      ? raw.modified
+      : Array.isArray(raw.modified_ids)
+        ? raw.modified_ids.length
+        : 0;
+  const removedCount =
+    typeof raw.removed === "number"
+      ? raw.removed
+      : Array.isArray(raw.removed_ids)
+        ? raw.removed_ids.length
+        : 0;
+
+  return {
+    ...raw,
+    proposalId: raw.proposalId,
+    label: raw.label,
+    added: addedCount,
+    modified: modifiedCount,
+    removed: removedCount,
+    ...(raw.changed_count !== undefined ? { changed_count: raw.changed_count } : {}),
+    ...(raw.added_ids !== undefined ? { added_ids: raw.added_ids } : {}),
+    ...(raw.modified_ids !== undefined ? { modified_ids: raw.modified_ids } : {}),
+    ...(raw.removed_ids !== undefined ? { removed_ids: raw.removed_ids } : {}),
+    ...(raw.ops !== undefined ? { ops: raw.ops } : {}),
+    ...(raw.auto_merged_ops !== undefined ? { auto_merged_ops: raw.auto_merged_ops } : {}),
+    ...(raw.preserved_omitted_ids !== undefined
+      ? { preserved_omitted_ids: raw.preserved_omitted_ids }
+      : {}),
+    ...(raw.uncertain_dual_kept_ids !== undefined
+      ? { uncertain_dual_kept_ids: raw.uncertain_dual_kept_ids }
+      : {}),
+    ...(raw.reference_only_ids !== undefined ? { reference_only_ids: raw.reference_only_ids } : {}),
+    ...(raw.conflict_details_by_id !== undefined
+      ? { conflict_details_by_id: raw.conflict_details_by_id }
+      : {}),
+    ...(raw.recalculation_summary !== undefined
+      ? { recalculation_summary: raw.recalculation_summary }
+      : {}),
+  };
+}
+
+export function normalizeDraftDetailResponse(
+  res: AssistantDraftDetailResponse,
+): AssistantDraftDetailResponse {
+  if (!res) return res;
+  const raw2d = res.staged2dDiff ?? res.staged2dSummary;
+  const raw3d = res.staged3dDiff ?? res.staged3dSummary;
+  return {
+    ...res,
+    ...(raw2d !== undefined
+      ? { staged2dDiff: normalizeStaged2DDiff(raw2d) }
+      : {}),
+    ...(raw3d !== undefined
+      ? {
+          staged3dDiff: raw3d
+            ? {
+                ...raw3d,
+                added: raw3d.added ?? 0,
+                modified: raw3d.modified ?? 0,
+                removed: raw3d.removed ?? 0,
+                ghostBoxes: raw3d.ghostBoxes,
+              }
+            : null,
+        }
+      : {}),
+  };
+}
+
+export async function listAssistantDrafts(
+  projectId?: number | null,
+  status = "active",
+): Promise<DraftVersionContract[]> {
+  const params = new URLSearchParams();
+  if (typeof projectId === "number" && projectId > 0) {
+    params.set("project_id", String(projectId));
+  }
+  if (status) {
+    params.set("status", status);
+  }
+  const qs = params.toString();
+  const payload = await api.get<{ drafts?: DraftVersionContract[] } | DraftVersionContract[]>(
+    `/api/assistant/drafts${qs ? `?${qs}` : ""}`,
+  );
+  if (Array.isArray(payload)) return payload;
+  return Array.isArray(payload?.drafts) ? payload.drafts : [];
+}
+
+export async function getAssistantDraft(draftId: string): Promise<AssistantDraftDetailResponse> {
+  const res = await api.get<AssistantDraftDetailResponse>(
+    `/api/assistant/drafts/${encodeURIComponent(draftId)}`,
+  );
+  return normalizeDraftDetailResponse(res);
+}
+
+export async function resolveDraftConflict(
+  draftId: string,
+  conflictId: string,
+  resolution: NonNullable<DraftConflictContract["chosenResolution"]>,
+): Promise<AssistantDraftDetailResponse> {
+  const res = await api.post<AssistantDraftDetailResponse>(
+    `/api/assistant/drafts/${encodeURIComponent(draftId)}/conflicts/${encodeURIComponent(conflictId)}/resolve`,
+    { resolution },
+  );
+  return normalizeDraftDetailResponse(res);
+}
+
+export async function refreshStaleDraft(draftId: string): Promise<AssistantDraftDetailResponse> {
+  const res = await api.post<AssistantDraftDetailResponse>(
+    `/api/assistant/drafts/${encodeURIComponent(draftId)}/refresh-stale`,
+    {},
+  );
+  return normalizeDraftDetailResponse(res);
+}
+
+export async function acceptAssistantDraft(
+  draftId: string,
+  payload: AcceptAssistantDraftPayload,
+): Promise<AcceptanceReceiptContract> {
+  const wirePayload = { ...payload };
+  delete wirePayload.discardManualEdits;
+  return api.post<AcceptanceReceiptContract>(
+    `/api/assistant/drafts/${encodeURIComponent(draftId)}/accept`,
+    wirePayload,
+  );
+}
+
+export async function dismissAssistantDraft(
+  draftId: string,
+): Promise<{ draftId?: string; status?: string }> {
+  return api.post<{ draftId?: string; status?: string }>(
+    `/api/assistant/drafts/${encodeURIComponent(draftId)}/dismiss`,
+    {},
+  );
+}
+
+export async function reconcileReceiptArtifacts(
+  receiptId: string,
+): Promise<AcceptanceReceiptContract> {
+  return api.post<AcceptanceReceiptContract>(
+    `/api/assistant/receipts/${encodeURIComponent(receiptId)}/reconcile-artifacts`,
+    {},
+  );
+}
+
+export interface StandardsStatusResponse {
+  projectId: number;
+  revisionId: number | null;
+  jurisdiction: string;
+  currentSolverVersion: string;
+  savedSolverVersion: string | null;
+  items: StandardsImpactItemContract[];
+  signoffTransferred: false;
+  signoffWarning: string;
+  priorSignoffPresent: boolean;
+  priorSignoffInvalidated: boolean;
+  complianceClaimBlocked: boolean;
+  blockedClauses: string[];
+  advisoryNotices: string[];
+  unresolvedQuestions: string[];
+  stagedDraftId: string | null;
+  stagedDraft: DraftVersionContract | null;
+  evidenceIds: string[];
+  offlineOnly?: boolean;
+  cacheTtlSeconds?: number;
+  cachedRecordCount?: number;
+}
+
+export async function fetchProjectStandardsStatus(
+  projectId: number,
+  options?: { revisionId?: number | null; offlineOnly?: boolean },
+): Promise<StandardsStatusResponse> {
+  const params = new URLSearchParams();
+  if (typeof options?.revisionId === "number" && options.revisionId > 0) {
+    params.set("revision_id", String(options.revisionId));
+  }
+  if (typeof options?.offlineOnly === "boolean") {
+    params.set("offline_only", String(options.offlineOnly));
+  }
+  const qs = params.toString();
+  return api.get<StandardsStatusResponse>(
+    `/api/projects/${encodeURIComponent(String(projectId))}/standards/status${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export async function assessProjectStandardsImpact(
+  projectId: number,
+  payload: {
+    revision_id?: number | null;
+    code_ids?: string[];
+    studio_id?: StudioId | null;
+    stage_draft?: boolean;
+    offline_only?: boolean;
+  } = {},
+): Promise<StandardsStatusResponse> {
+  return api.post<StandardsStatusResponse>(
+    `/api/projects/${encodeURIComponent(String(projectId))}/standards/assess-impact`,
+    {
+      stage_draft: true,
+      ...payload,
+    },
   );
 }

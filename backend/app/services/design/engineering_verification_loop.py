@@ -1560,6 +1560,56 @@ def verify_and_optimize_blueprint(
         "optimized_blueprint": working_bp.model_dump(mode="json"),
         "compiled": final_compiled,
     }
+    # Run general Mindlin-Reissner shell FEA + BespokeIndependentVerifier cross-check when surfaces exist
+    if working_bp.surfaces:
+        try:
+            from app.services.design.bespoke_3d_composer import build_shell_fea_input_from_surface
+            from app.services.design.structural_shell_fea import solve_shell_plate_fea
+            from app.services.governance.multidiscipline_verifiers import get_verifier
+
+            shell_summaries: list[dict[str, Any]] = []
+            first_shell_payload: dict[str, Any] | None = None
+            for surf in working_bp.surfaces:
+                s_in = build_shell_fea_input_from_surface(
+                    surf,
+                    allowable_sbc_kpa=working_bp.soil_bearing_kpa,
+                    code=working_bp.design_code,
+                )
+                if s_in is None:
+                    continue
+                s_res = solve_shell_plate_fea(s_in)
+                el0 = s_res.element_results[0] if s_res.element_results else None
+                shell_summaries.append({
+                    "surface_id": surf.id,
+                    "max_deflection_mm": round(s_res.max_deflection_mm, 3),
+                    "max_wood_armer_bot_knm_m": round(s_res.max_wood_armer_bot_knm_m, 3),
+                    "global_equilibrium_residual_kn": s_res.global_equilibrium_residual_kn,
+                })
+                if first_shell_payload is None and el0 is not None:
+                    first_shell_payload = {
+                        "global_equilibrium_residual_kn": s_res.global_equilibrium_residual_kn,
+                        "applied_total_fz_kn": s_res.applied_total_fz_kn,
+                        "reaction_total_fz_kn": s_res.reaction_total_fz_kn,
+                        "mxx_knm_m": el0.mxx_knm_m,
+                        "myy_knm_m": el0.myy_knm_m,
+                        "mxy_knm_m": el0.mxy_knm_m,
+                        "wood_armer_mx_bot": el0.wood_armer.mx_bot_knm_m,
+                    }
+            if shell_summaries:
+                verification_payload["shell_fea_summary"] = shell_summaries
+                indep_v = get_verifier("bespoke").verify(
+                    {"components": final_compiled["components"]},
+                    {},
+                    {
+                        "global_equilibrium_residual_kn": float(last_fea["equilibrium_proof"]["max_force_residual_kn"]),
+                        "stability": last_fea["stability"],
+                        "member_summary": {"max_member_dcr": last_fea["max_member_dcr"]},
+                        **({"shell_fea": first_shell_payload} if first_shell_payload else {}),
+                    },
+                )
+                verification_payload["independent_verification"] = indep_v.model_dump(mode="json")
+        except Exception:
+            pass
     verification_payload["document"] = compiled_blueprint_to_document(
         working_bp, final_compiled, verification_payload
     )

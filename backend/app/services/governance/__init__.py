@@ -60,6 +60,10 @@ from app.services.governance.multidiscipline_verifiers import (
     RccStructuralIndependentVerifier,
     get_verifier,
 )
+from app.services.governance.timber_and_special_verifiers import (
+    SpecialInfraIndependentVerifier,
+    TimberIndependentVerifier,
+)
 from app.services.governance.readiness import (
     READINESS_LABELS,
     READINESS_ORDER,
@@ -129,8 +133,10 @@ __all__ = [
     "RccStructuralIndependentVerifier",
     "SelfHealingResult",
     "SolverIsolationError",
+    "SpecialInfraIndependentVerifier",
     "StrictModel",
     "StudioLiteral",
+    "TimberIndependentVerifier",
     "VERIFIER_REGISTRY",
     "assert_solver_isolation",
     "attach_governance_metadata",

@@ -27,7 +27,7 @@ def test_alembic_upgrade_head_sqlite(tmp_path):
     engine = create_engine(url)
     with engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
-        assert version == "018"
+        assert version == "021"
         for table in (
             "terrain_dataset_versions",
             "model_placements",
@@ -45,6 +45,21 @@ def test_alembic_upgrade_head_sqlite(tmp_path):
             "studio_revalidation_runs",
             "model_element_leases",
             "studio_presence",
+            "pre_project_conversations",
+            "pre_project_messages",
+            "project_creation_receipts",
+            "licensed_engineer_credentials",
+            "licensed_credential_audit_events",
+            "assistant_spend_reservations",
+            "assistant_draft_sessions",
+            "assistant_draft_blobs",
+            "assistant_draft_versions",
+            "assistant_review_packages",
+            "assistant_acceptance_receipts",
+            "artifact_publication_jobs",
+            "equipment_datasheet_records",
+            "model_zone_blobs",
+            "reference_source_records",
         ):
             assert conn.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name=:name"), {"name": table}).scalar() == table
 
@@ -122,3 +137,84 @@ def test_alembic_upgrade_head_sqlite(tmp_path):
 
         pk_blobs = tuple(inspector.get_pk_constraint("cad_document_blobs").get("constrained_columns") or ())
         assert pk_blobs == ("project_id", "blob_sha256")
+
+    # Exercise incremental 018 -> 019 -> 018 -> 019 parity and project_memory_states 'RETRACTED' check
+    from app.db.models import (
+        ArtifactPublicationJob,
+        AssistantAcceptanceReceipt,
+        AssistantDraftBlob,
+        AssistantDraftSession,
+        AssistantDraftVersion,
+        AssistantReviewPackage,
+        AssistantSpendReservation,
+        LicensedCredentialAuditEvent,
+        LicensedEngineerCredential,
+        PreProjectConversation,
+        PreProjectMessage,
+        ProjectCreationReceipt,
+    )
+
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=BACKEND_ROOT, env=env, check=True)
+    subprocess.run([sys.executable, "-m", "alembic", "downgrade", "018"], cwd=BACKEND_ROOT, env=env, check=True)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "018"
+        inspector = inspect(conn)
+        assert not inspector.has_table("assistant_draft_sessions")
+        checks = inspector.get_check_constraints("project_memory_states")
+        assert not any("RETRACTED" in (c.get("sqltext") or "") for c in checks)
+
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=BACKEND_ROOT, env=env, check=True)
+    wave2_models = (
+        PreProjectConversation,
+        PreProjectMessage,
+        ProjectCreationReceipt,
+        LicensedEngineerCredential,
+        LicensedCredentialAuditEvent,
+        AssistantSpendReservation,
+        AssistantDraftSession,
+        AssistantDraftBlob,
+        AssistantDraftVersion,
+        AssistantReviewPackage,
+        AssistantAcceptanceReceipt,
+        ArtifactPublicationJob,
+    )
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "021"
+        inspector = inspect(conn)
+        checks = inspector.get_check_constraints("project_memory_states")
+        assert any("RETRACTED" in (c.get("sqltext") or "") for c in checks)
+        for model in wave2_models:
+            table = model.__table__
+            assert inspector.has_table(table.name), f"missing table {table.name}"
+            actual_cols = {c["name"]: c for c in inspector.get_columns(table.name)}
+            assert set(actual_cols) == set(table.columns.keys()), f"column mismatch on {table.name}"
+            rel_errs = relational_contract_errors(inspector, table)
+            assert rel_errs == [], f"relational contract errors on {table.name}: {rel_errs}"
+
+    # Exercise incremental 021 -> 020 -> 019 -> 021 parity
+    from app.db.models import EquipmentDatasheetRecord, ModelZoneBlob, ReferenceSourceRecord
+
+    wave4_models = (EquipmentDatasheetRecord, ModelZoneBlob)
+    subprocess.run([sys.executable, "-m", "alembic", "downgrade", "020"], cwd=BACKEND_ROOT, env=env, check=True)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "020"
+        assert not inspect(conn).has_table("reference_source_records")
+
+    subprocess.run([sys.executable, "-m", "alembic", "downgrade", "019"], cwd=BACKEND_ROOT, env=env, check=True)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "019"
+        inspector = inspect(conn)
+        assert not inspector.has_table("equipment_datasheet_records")
+        assert not inspector.has_table("model_zone_blobs")
+
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=BACKEND_ROOT, env=env, check=True)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "021"
+        inspector = inspect(conn)
+        for model in (*wave4_models, ReferenceSourceRecord):
+            table = model.__table__
+            assert inspector.has_table(table.name), f"missing table {table.name}"
+            actual_cols = {c["name"]: c for c in inspector.get_columns(table.name)}
+            assert set(actual_cols) == set(table.columns.keys()), f"column mismatch on {table.name}"
+            rel_errs = relational_contract_errors(inspector, table)
+            assert rel_errs == [], f"relational contract errors on {table.name}: {rel_errs}"

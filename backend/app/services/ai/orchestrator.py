@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from copy import deepcopy
 from .billing import planner_actor
@@ -141,10 +143,49 @@ async def _resolve_design(
         design.update(ai_provider="gemini", planning=meta)
         return design, "gemini", meta, params
     chain = providers._provider_chain()
-    plan_key = scenario_input_hash(project.id, site_ctx, elevation_meta, {
-        "inputs":cache_key, "type":project.project_type, "mode":mode, "length":alignment_length_m,
-        "actor":user_id, "models":[(p, providers.model_for(p)) for p in chain],
-    })
+    site_snapshot_hash = hashlib.sha256(
+        json.dumps(
+            {
+                "site_ctx": site_ctx,
+                "center_lng": getattr(project, "center_lng", None),
+                "center_lat": getattr(project, "center_lat", None),
+                "origin_lng": getattr(project, "origin_lng", None),
+                "origin_lat": getattr(project, "origin_lat", None),
+                "offset_h_m": getattr(project, "offset_h_m", None),
+            },
+            sort_keys=True,
+            default=str,
+        ).encode()
+    ).hexdigest()
+    jurisdiction = str(
+        params.get("jurisdiction")
+        or (params.get("design_basis") or {}).get("jurisdiction")
+        or (params.get("design_spec") or {}).get("jurisdiction")
+        or "IN"
+    )
+    design_basis = params.get("design_basis") or (
+        {"archetype": params["design_spec"].get("archetype"), "foundation_type": params["design_spec"].get("foundation_type")}
+        if isinstance(params.get("design_spec"), dict)
+        else {}
+    )
+    plan_key = scenario_input_hash(
+        project.id,
+        site_ctx,
+        elevation_meta,
+        {
+            "inputs": cache_key,
+            "type": project.project_type,
+            "mode": mode,
+            "length": alignment_length_m,
+            "actor": user_id,
+            "models": [(p, providers.model_for(p)) for p in chain],
+        },
+        site_snapshot_hash=site_snapshot_hash,
+        jurisdiction=jurisdiction,
+        design_basis=design_basis,
+        mode=mode,
+        user_id=user_id,
+    )
     cached = deepcopy(get_cached(f"design:{plan_key}"))
     if cached:
         logger.info("Using cached design layout for project %s", project.id)
@@ -369,18 +410,44 @@ async def run_design_generation(
         job = jobs.get_status(job_id)
         if job:
             job_user_id = job.get("user_id")
-    cache_key = scenario_input_hash(
-        project.id,
-        project.boundary_geojson,
-        project.alignment_geojson,
-        params,
-    )
-
     _stage(job_id, "queued", message="Preparing generation")
     _stage(job_id, "analyzing_site", message="Reading site geometry")
 
     timer.start("site_geometry")
     site_ctx = _site_context(db, project)
+    site_snapshot_hash = hashlib.sha256(
+        json.dumps(
+            {
+                "site_ctx": site_ctx,
+                "center_lng": getattr(project, "center_lng", None),
+                "center_lat": getattr(project, "center_lat", None),
+                "origin_lng": getattr(project, "origin_lng", None),
+                "origin_lat": getattr(project, "origin_lat", None),
+                "offset_h_m": getattr(project, "offset_h_m", None),
+            },
+            sort_keys=True,
+            default=str,
+        ).encode()
+    ).hexdigest()
+    jurisdiction = str(
+        params.get("jurisdiction")
+        or (params.get("design_basis") or {}).get("jurisdiction")
+        or (params.get("design_spec") or {}).get("jurisdiction")
+        or "IN"
+    )
+    design_basis = params.get("design_basis") or (params.get("design_spec") if isinstance(params.get("design_spec"), dict) else {})
+    cache_key = scenario_input_hash(
+        project.id,
+        project.boundary_geojson,
+        project.alignment_geojson,
+        params,
+        scenario_id=scenario.id,
+        site_snapshot_hash=site_snapshot_hash,
+        jurisdiction=jurisdiction,
+        design_basis=design_basis,
+        mode=mode,
+        user_id=job_user_id,
+    )
     alignment_ctx = resolve_alignment_context(
         project.alignment_geojson,
         project.center_lng,
@@ -404,7 +471,17 @@ async def run_design_generation(
     timer.start("terrain_elevation")
     elevation_profile = None
     if family in ("flyover", "road"):
-        elev_cache_key = "elevation:" + scenario_input_hash(project.id, site_ctx, None, {"inputs":cache_key})
+        elev_cache_key = "elevation:" + scenario_input_hash(
+            project.id,
+            site_ctx,
+            None,
+            {"inputs": cache_key},
+            scenario_id=scenario.id,
+            site_snapshot_hash=site_snapshot_hash,
+            jurisdiction=jurisdiction,
+            mode=mode,
+            user_id=job_user_id,
+        )
         elevation_profile = get_cached(elev_cache_key)
         if elevation_profile is None:
             elevation_profile = await build_elevation_profile(
@@ -438,7 +515,18 @@ async def run_design_generation(
         spec_sig = str(params["design_spec"].get("archetype") or "") + ":" + str(params["design_spec"].get("foundation_type") or "")
     elif params.get("archetype"):
         spec_sig = str(params["archetype"])
-    resolved_key = scenario_input_hash(project.id, None, None, params)
+    resolved_key = scenario_input_hash(
+        project.id,
+        None,
+        None,
+        params,
+        scenario_id=scenario.id,
+        site_snapshot_hash=site_snapshot_hash,
+        jurisdiction=jurisdiction,
+        design_basis=design_basis,
+        mode=mode,
+        user_id=job_user_id,
+    )
     geom_cache_key = f"geometry:{cache_key}:{family}:{spec_sig}:{resolved_key}:{mode}"
     if elevation_profile is not None:
         geom_cache_key = f"{geom_cache_key}:{elevation_profile.cache_signature()}"
@@ -516,7 +604,12 @@ async def run_design_generation(
         jobs.ensure_not_cancelled(job_id)
         timer.start("glb_preview")
         preview_bytes = generate_glb(preview_spec, quality="preview")
-        preview_url = save_file(f"{prefix}/preview.glb", preview_bytes, "model/gltf-binary")
+        preview_digest = hashlib.sha256(preview_bytes).hexdigest()
+        preview_url = save_file(
+            f"{prefix}/artifacts/{preview_digest}/preview.glb",
+            preview_bytes,
+            "model/gltf-binary",
+        )
         timer.stop("glb_preview")
         _persist_preview_file(db, project, scenario, preview_url, provider)
 
@@ -642,12 +735,20 @@ async def run_design_generation(
         main_spec = {**spec, "objects": [o for o in spec["objects"] if o.get("layer") != "excavation"]}
         exc_spec = {**spec, "objects": [o for o in spec["objects"] if o.get("layer") == "excavation"]}
         quality = "final" if mode == "high_detail" else "final"
-        glb_url = save_file(f"{prefix}/model.glb", generate_glb(main_spec, quality=quality), "model/gltf-binary")
+        glb_bytes = generate_glb(main_spec, quality=quality)
+        glb_digest = hashlib.sha256(glb_bytes).hexdigest()
+        glb_key = f"{prefix}/artifacts/{glb_digest}/model.glb"
+        glb_url = save_file(glb_key, glb_bytes, "model/gltf-binary")
         excavation_glb_url = None
+        exc_glb_digest = None
+        exc_glb_key = None
         if exc_spec["objects"]:
+            exc_bytes = generate_glb(exc_spec, quality=quality)
+            exc_glb_digest = hashlib.sha256(exc_bytes).hexdigest()
+            exc_glb_key = f"{prefix}/artifacts/{exc_glb_digest}/excavation.glb"
             excavation_glb_url = save_file(
-                f"{prefix}/excavation.glb",
-                generate_glb(exc_spec, quality=quality),
+                exc_glb_key,
+                exc_bytes,
                 "model/gltf-binary",
             )
         timer.stop("glb_export")
@@ -724,7 +825,7 @@ async def run_design_generation(
                 model_revision_id=revision.id,
                 file_type="glb",
                 file_url=glb_url,
-                metadata_json={"frame": "local_meters", "provider": provider},
+                metadata_json={"frame": "local_meters", "provider": provider, "sha256": glb_digest, "key": glb_key},
             )
         )
         if excavation_glb_url:
@@ -735,7 +836,7 @@ async def run_design_generation(
                     model_revision_id=revision.id,
                     file_type="glb-excavation",
                     file_url=excavation_glb_url,
-                    metadata_json={"frame": "local_meters"},
+                    metadata_json={"frame": "local_meters", "sha256": exc_glb_digest, "key": exc_glb_key},
                 )
             )
         project.status = "designed"

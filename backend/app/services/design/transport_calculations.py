@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.engineering_constants import (
     ALPHA_THERMAL_CONCRETE_PER_C,
@@ -30,6 +30,7 @@ from app.services.design.transport_alignment import (
 
 
 class BridgeDeckScourRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     span_length_m: float = Field(default=30.0, gt=4.0, le=500.0)
     span_count: int = Field(default=3, ge=1, le=50)
     deck_width_m: float = Field(default=12.5, gt=2.0, le=45.0)
@@ -89,6 +90,7 @@ def calculate_bridge_deck_and_scour(req: BridgeDeckScourRequest) -> dict[str, An
 
 
 class AviationPavementRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     slab_thickness_m: float = Field(default=0.42, gt=0.12, le=1.5)
     concrete_ec_mpa: float = Field(default=31000.0, gt=15000.0)
     poisson_ratio: float = Field(default=0.15, ge=0.1, le=0.25)

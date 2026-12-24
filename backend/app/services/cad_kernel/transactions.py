@@ -21,9 +21,10 @@ from app.services.cad_kernel.geometry import (
     rectangular_array,
     rotate_entity,
     scale_entity,
+    stretch_entity,
     tessellate_polyline,
     translate_entity,
-    trim_entity,
+    trim_entity_split,
 )
 from app.services.cad_kernel.identity import HandleAllocator, new_entity_id
 from app.services.cad_kernel.models import (
@@ -55,7 +56,7 @@ from app.services.cad_kernel.models import (
     Wall2D,
     _validate_finite_nested,
 )
-from app.services.cad_kernel.topology import evaluate_document_topology
+from app.services.cad_kernel.topology import _wall_point_and_tangent, evaluate_document_topology
 
 _COMMAND_OP_ADAPTER = TypeAdapter(CadCommandOp)
 _ENTITY_ADAPTER = TypeAdapter(CadEntity)
@@ -281,9 +282,10 @@ def envelope_to_command_ops(envelope: CadToolOpEnvelope | dict[str, Any]) -> lis
         })]
 
     if op == "add_section_cut_marker":
-        p1 = env.points_xy[0] if env.points_xy and len(env.points_xy) >= 2 else (float(env.x1 or 0.0), float(env.y1 or 0.0))
-        p2 = env.points_xy[1] if env.points_xy and len(env.points_xy) >= 2 else (float(env.x2 or 0.0), float(env.y2 or 0.0))
-        return [_COMMAND_OP_ADAPTER.validate_python({
+        pts = list(env.points_xy or [])
+        p1 = pts[0] if len(pts) >= 2 else (float(env.x1 or 0.0), float(env.y1 or 0.0))
+        p2 = pts[-1] if len(pts) >= 2 else (float(env.x2 or 0.0), float(env.y2 or 0.0))
+        payload_sec: dict[str, Any] = {
             "op": "add_section_cut_marker",
             "entity_id": env.entity_id,
             "layer": layer or "A-ANNO-SYMB",
@@ -291,7 +293,17 @@ def envelope_to_command_ops(envelope: CadToolOpEnvelope | dict[str, Any]) -> lis
             "start": p1,
             "end": p2,
             "section_label": env.text or "A-A",
-        })]
+        }
+        if len(pts) >= 3:
+            payload_sec["path_points"] = pts
+            payload_sec["is_curved"] = bool(env.closed) if env.closed is not None else True
+        if env.angle_deg is not None:
+            payload_sec["azimuth_deg"] = float(env.angle_deg) % 360.0
+        if env.factor is not None and 5.0 <= float(env.factor) <= 175.0:
+            payload_sec["pitch_deg"] = float(env.factor)
+        if env.offset_m is not None and 0.1 < float(env.offset_m) <= 500.0:
+            payload_sec["cut_depth_m"] = float(env.offset_m)
+        return [_COMMAND_OP_ADAPTER.validate_python(payload_sec)]
 
     if op == "add_wall":
         p1 = env.points_xy[0] if env.points_xy and len(env.points_xy) >= 2 else (float(env.x1 or 0.0), float(env.y1 or 0.0))
@@ -332,6 +344,20 @@ def envelope_to_command_ops(envelope: CadToolOpEnvelope | dict[str, Any]) -> lis
             "dx": float(env.dx or 0.0),
             "dy": float(env.dy or 0.0),
         })]
+
+    if op == "stretch_entities":
+        payload_st: dict[str, Any] = {
+            "op": "stretch_entities",
+            "entity_ids": list(env.entity_ids or ([env.entity_id] if env.entity_id else [])),
+            "dx": float(env.dx or 0.0),
+            "dy": float(env.dy or 0.0),
+            "endpoint_mode": env.endpoint_mode or "inside_window",
+        }
+        if env.window_min is not None:
+            payload_st["window_min"] = env.window_min
+        if env.window_max is not None:
+            payload_st["window_max"] = env.window_max
+        return [_COMMAND_OP_ADAPTER.validate_python(payload_st)]
 
     if op == "rotate_entities":
         return [_COMMAND_OP_ADAPTER.validate_python({
@@ -649,6 +675,12 @@ class CadCommandDispatcher:
                     end=cmd.end,
                     section_label=cmd.section_label,
                     view_direction=cmd.view_direction,
+                    path_points=list(cmd.path_points),
+                    is_curved=bool(cmd.is_curved),
+                    pitch_deg=float(cmd.pitch_deg),
+                    azimuth_deg=cmd.azimuth_deg,
+                    flipped=bool(cmd.flipped),
+                    cut_depth_m=float(cmd.cut_depth_m),
                 )
                 _register_ent(ent)
             elif op_name == "add_wall":
@@ -690,14 +722,115 @@ class CadCommandDispatcher:
                 )
                 _register_ent(op_ent, kind_bucket="opening")
                 walls_touched = True
-            elif op_name in ("move_entities", "rotate_entities", "scale_entities", "mirror_entities"):
+            elif op_name in ("move_entities", "stretch_entities", "rotate_entities", "scale_entities", "mirror_entities"):
+                id_set = set(cmd.entity_ids)
+
+                def _transform_opening(op_item: Opening2D, mode_name: str, command: Any) -> Opening2D:
+                    nxt_op = op_item.model_copy(deep=True)
+                    host = next((w for w in next_doc.walls if w.entity_id == nxt_op.host_wall_id), None)
+                    host_also_selected = nxt_op.host_wall_id in id_set
+                    if host is None:
+                        return nxt_op
+                    wall_len = max(1e-6, math.hypot(host.end[0] - host.start[0], host.end[1] - host.start[1]))
+                    half_w = 0.5 * nxt_op.width_m
+
+                    if host_also_selected:
+                        if mode_name == "scale_entities":
+                            f = float(command.factor)
+                            nxt_op.width_m = max(0.1, nxt_op.width_m * f)
+                            nxt_op.offset_m = nxt_op.offset_m * f
+                            half_w = 0.5 * nxt_op.width_m
+                        elif mode_name == "mirror_entities":
+                            nxt_op.swing_side = "right" if nxt_op.swing_side == "left" else "left"
+                    else:
+                        pt_world, (ux, uy), _ = _wall_point_and_tangent(host, nxt_op.offset_m, nxt_op.offset_reference)
+                        if mode_name == "move_entities":
+                            new_pt = (pt_world[0] + float(command.dx), pt_world[1] + float(command.dy))
+                        elif mode_name == "stretch_entities":
+                            wmin, wmax = command.window_min, command.window_max
+                            ep_mode = str(command.endpoint_mode or "inside_window")
+                            move_pt = ep_mode == "all" or (
+                                wmin is None or wmax is None
+                            ) or (
+                                min(wmin[0], wmax[0]) - 1e-6 <= pt_world[0] <= max(wmin[0], wmax[0]) + 1e-6
+                                and min(wmin[1], wmax[1]) - 1e-6 <= pt_world[1] <= max(wmin[1], wmax[1]) + 1e-6
+                            )
+                            new_pt = (pt_world[0] + float(command.dx), pt_world[1] + float(command.dy)) if move_pt else pt_world
+                        elif mode_name == "rotate_entities":
+                            rad = math.radians(float(command.angle_deg))
+                            c, s = math.cos(rad), math.sin(rad)
+                            rx, ry = pt_world[0] - float(command.pivot[0]), pt_world[1] - float(command.pivot[1])
+                            new_pt = (float(command.pivot[0]) + rx * c - ry * s, float(command.pivot[1]) + rx * s + ry * c)
+                        elif mode_name == "scale_entities":
+                            f = float(command.factor)
+                            new_pt = (
+                                float(command.pivot[0]) + (pt_world[0] - float(command.pivot[0])) * f,
+                                float(command.pivot[1]) + (pt_world[1] - float(command.pivot[1])) * f,
+                            )
+                            nxt_op.width_m = max(0.1, nxt_op.width_m * f)
+                            half_w = 0.5 * nxt_op.width_m
+                        else:
+                            p1, p2 = command.axis_p1, command.axis_p2
+                            adx, ady = float(p2[0] - p1[0]), float(p2[1] - p1[1])
+                            l2 = adx * adx + ady * ady
+                            if l2 > 1e-15:
+                                aux, auy = adx / math.sqrt(l2), ady / math.sqrt(l2)
+                                proj = (pt_world[0] - p1[0]) * aux + (pt_world[1] - p1[1]) * auy
+                                fx, fy = p1[0] + proj * aux, p1[1] + proj * auy
+                                new_pt = (2.0 * fx - pt_world[0], 2.0 * fy - pt_world[1])
+                            else:
+                                new_pt = pt_world
+                            nxt_op.swing_side = "right" if nxt_op.swing_side == "left" else "left"
+
+                        # Project new_pt back onto host wall centerline
+                        wx, wy = host.end[0] - host.start[0], host.end[1] - host.start[1]
+                        w_len = max(1e-9, math.hypot(wx, wy))
+                        wux, wuy = wx / w_len, wy / w_len
+                        dist_from_start = (new_pt[0] - host.start[0]) * wux + (new_pt[1] - host.start[1]) * wuy
+                        if nxt_op.offset_reference == "start":
+                            nxt_op.offset_m = round(dist_from_start, 6)
+                        else:
+                            nxt_op.offset_m = round(dist_from_start - 0.5 * w_len, 6)
+
+                    # Clamp inside host wall span if wall is wide enough
+                    if wall_len >= nxt_op.width_m:
+                        if nxt_op.offset_reference == "start":
+                            nxt_op.offset_m = max(half_w, min(wall_len - half_w, nxt_op.offset_m))
+                        else:
+                            max_off = max(0.0, 0.5 * wall_len - half_w)
+                            nxt_op.offset_m = max(-max_off, min(max_off, nxt_op.offset_m))
+                    return nxt_op
+
                 for eid in cmd.entity_ids:
                     found = _find_ent(eid)
                     if found is None:
                         continue
                     bucket, idx, ent = found
+                    if bucket == "opening":
+                        transformed = _transform_opening(ent, op_name, cmd)
+                        if op_name == "mirror_entities" and cmd.keep_original:
+                            transformed.entity_id = new_entity_id("op")
+                            transformed.dxf_handle = None
+                            _register_ent(transformed, kind_bucket="opening")
+                            walls_touched = True
+                            continue
+                        next_doc.openings[idx] = transformed
+                        walls_touched = True
+                        modified_ids.append(eid)
+                        dirty_ids.add(eid)
+                        continue
+
                     if op_name == "move_entities":
                         transformed = translate_entity(ent, cmd.dx, cmd.dy)
+                    elif op_name == "stretch_entities":
+                        transformed = stretch_entity(
+                            ent,
+                            cmd.dx,
+                            cmd.dy,
+                            window_min=cmd.window_min,
+                            window_max=cmd.window_max,
+                            endpoint_mode=cmd.endpoint_mode,
+                        )
                     elif op_name == "rotate_entities":
                         transformed = rotate_entity(ent, cmd.pivot, cmd.angle_deg)
                     elif op_name == "scale_entities":
@@ -714,6 +847,9 @@ class CadCommandDispatcher:
                     if bucket == "wall":
                         next_doc.walls[idx] = transformed
                         walls_touched = True
+                        for op_item in next_doc.openings:
+                            if op_item.host_wall_id == eid:
+                                dirty_ids.add(op_item.entity_id)
                     elif bucket == "entity":
                         next_doc.entities[idx] = transformed
                     modified_ids.append(eid)
@@ -724,6 +860,13 @@ class CadCommandDispatcher:
                     if found is None:
                         continue
                     bucket, _, ent = found
+                    if bucket == "opening":
+                        cloned = ent.model_copy(deep=True)
+                        cloned.entity_id = new_entity_id("op")
+                        cloned.dxf_handle = None
+                        _register_ent(cloned, kind_bucket="opening")
+                        walls_touched = True
+                        continue
                     cloned = translate_entity(ent, cmd.dx, cmd.dy)
                     cloned.entity_id = new_entity_id(getattr(ent, "kind", "ent"))
                     cloned.dxf_handle = None
@@ -788,10 +931,13 @@ class CadCommandDispatcher:
                 ft = _find_ent(cmd.target_id)
                 if ft is not None and ft[0] == "entity":
                     cutters = [f[2] for cid in cmd.cutting_ids if (f := _find_ent(cid)) is not None]
-                    trimmed = trim_entity(ft[2], cutters, cmd.pick_point)
-                    next_doc.entities[ft[1]] = trimmed
-                    modified_ids.append(trimmed.entity_id)
-                    dirty_ids.add(trimmed.entity_id)
+                    pieces = trim_entity_split(ft[2], cutters, cmd.pick_point)
+                    if pieces:
+                        next_doc.entities[ft[1]] = pieces[0]
+                        modified_ids.append(pieces[0].entity_id)
+                        dirty_ids.add(pieces[0].entity_id)
+                        for extra_piece in pieces[1:]:
+                            _register_ent(extra_piece)
             elif op_name == "extend_entity":
                 ft = _find_ent(cmd.target_id)
                 if ft is not None and ft[0] == "entity":
@@ -804,14 +950,15 @@ class CadCommandDispatcher:
                 del_set = set(cmd.entity_ids)
                 next_doc.entities = [e for e in next_doc.entities if e.entity_id not in del_set]
                 old_wall_count = len(next_doc.walls)
+                old_op_count = len(next_doc.openings)
                 next_doc.walls = [w for w in next_doc.walls if w.entity_id not in del_set]
-                if len(next_doc.walls) != old_wall_count:
-                    walls_touched = True
                 # Cascade remove openings hosted on deleted walls
                 remaining_wall_ids = {w.entity_id for w in next_doc.walls}
                 next_doc.openings = [
                     o for o in next_doc.openings if o.entity_id not in del_set and o.host_wall_id in remaining_wall_ids
                 ]
+                if len(next_doc.walls) != old_wall_count or len(next_doc.openings) != old_op_count:
+                    walls_touched = True
                 deleted_ids.extend(sorted(del_set))
                 dirty_ids.update(del_set)
             elif op_name == "add_constraint":
@@ -845,12 +992,15 @@ class CadCommandDispatcher:
                     if cmd.locked is not None:
                         existing_ly.locked = cmd.locked
 
+        if refresh_topology and walls_touched:
+            evaluate_document_topology(next_doc)
+            for rm in next_doc.rooms:
+                dirty_ids.add(rm.entity_id)
+                dirty_ids.add(rm.room_id)
+
         assoc_updated: list[str] = []
         if recompute_associativity and dirty_ids:
             assoc_updated = recompute_dependents(next_doc, dirty_ids)
-
-        if refresh_topology and walls_touched:
-            evaluate_document_topology(next_doc)
 
         # Enforce finite float64 invariants across resulting document
         _validate_finite_nested(next_doc.model_dump(), "CadDocumentV1")

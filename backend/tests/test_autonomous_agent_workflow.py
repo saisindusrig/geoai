@@ -223,16 +223,19 @@ def test_forbidden_consequential_tools_absent_and_new_tools_registered():
 
 
 def test_autonomous_multistep_plan_create_execute_validate_selffix_complete(autonomous_client):
+    from app.services.assistant.draft_service import AssistantDraftService
+
     client, db, monkeypatch, _app = autonomous_client
     call_round = {"n": 0}
     created_pid = {"id": None}
+    draft_svc = AssistantDraftService()
 
     async def scripted_gemini(messages, model, tools, **kwargs):
         idx = call_round["n"]
         call_round["n"] += 1
 
         if idx == 0:
-            # Round 0: PLAN + PROJECT_SETUP (create_project)
+            # Round 0: PLAN + PROJECT_SETUP (create_project stages DraftGateway draft)
             assert tools, "Tools must be enabled during PLAN"
             yield {
                 "type": "completion",
@@ -261,16 +264,29 @@ def test_autonomous_multistep_plan_create_execute_validate_selffix_complete(auto
             return
 
         if idx == 1:
-            # Round 1: EXECUTE (generate_3d_model synchronously)
+            # Round 1: Verify create_project staged without direct DB write, accept draft, then EXECUTE (generate_3d_model)
             last_tool = json.loads(messages[-1]["content"])
-            pid = last_tool["result"]["project_id"]
+            assert "result" in last_tool, f"create_project failed: {last_tool}"
+            create_res = last_tool["result"]
+            assert create_res["saved"] is False
+            assert create_res["draftId"].startswith("drft-")
+            assert db.query(Project).filter_by(name="Autonomous Tower A").first() is None
+
+            accepted_proj = draft_svc.accept_draft(
+                db,
+                1,
+                create_res["draftId"],
+                client_request_id="auto-wf-accept-create",
+                expected_package_hash=create_res["packageHash"],
+            )
+            pid = accepted_proj["projectId"]
             created_pid["id"] = pid
             assert tools, "Tools must remain active after create_project"
             yield {
                 "type": "completion",
                 "message": {
                     "role": "assistant",
-                    "content": "Building initial WIP 3D model synchronously.",
+                    "content": "Building initial WIP 3D model via DraftGateway.",
                     "tool_calls": [
                         {
                             "id": "call_gen_3d",
@@ -294,11 +310,23 @@ def test_autonomous_multistep_plan_create_execute_validate_selffix_complete(auto
             return
 
         if idx == 2:
-            # Inject realistic multi-domain defects into the newly persisted WIP ModelRevision
-            # so VALIDATE genuinely catches cover, 4D, MEPF, IDS, and CDE issues.
+            # Verify generate_3d_model staged without direct ModelRevision write, accept draft, then inject multi-domain defects
             pid = created_pid["id"]
+            last_tool = json.loads(messages[-1]["content"])
+            gen_res = last_tool["result"]
+            assert gen_res["saved"] is False
+            assert gen_res["draftId"].startswith("drft-")
+            assert db.query(ModelRevision).filter_by(project_id=pid).count() == 0
+
+            draft_svc.accept_draft(
+                db,
+                1,
+                gen_res["draftId"],
+                client_request_id="auto-wf-accept-gen3d",
+                expected_package_hash=gen_res["packageHash"],
+            )
             rev = db.query(ModelRevision).filter_by(project_id=pid).order_by(ModelRevision.id.desc()).first()
-            assert rev is not None, "Autonomous generate_3d_model must persist ModelRevision synchronously"
+            assert rev is not None
             rev.document_json = _defective_bim_document(pid, rev.design_scenario_id)
             db.commit()
 
@@ -357,8 +385,19 @@ def test_autonomous_multistep_plan_create_execute_validate_selffix_complete(auto
             return
 
         if idx == 4:
-            # Round 4: Re-VALIDATE after SELF_FIX
+            # Round 4: Accept staged self-fix draft, then Re-VALIDATE
             pid = created_pid["id"]
+            last_tool = json.loads(messages[-1]["content"])
+            fix_res = last_tool["result"]
+            assert fix_res["saved"] is False
+            assert fix_res["draftId"].startswith("drft-")
+            draft_svc.accept_draft(
+                db,
+                1,
+                fix_res["draftId"],
+                client_request_id="auto-wf-accept-selffix",
+                expected_package_hash=fix_res["packageHash"],
+            )
             yield {
                 "type": "completion",
                 "message": {
@@ -399,10 +438,10 @@ def test_autonomous_multistep_plan_create_execute_validate_selffix_complete(auto
     assert "self_fix" in phases
     assert phases[-1] == "complete"
 
-    proj_ev = next(e for e in events if e.get("type") == "project_created")
-    assert proj_ev["project_id"] == created_pid["id"]
-    assert proj_ev["code_profile"] == "IN_IS456_2000_IS13920_2016"
-    assert proj_ev["cde_state"] == "WIP"
+    staged_evs = [e for e in events if e.get("type") == "draft_staged"]
+    assert [e["tool"] for e in staged_evs] == ["create_project", "generate_3d_model", "apply_autonomous_self_fix"]
+    create_tool_ev = next(e for e in events if e.get("type") == "tool_result" and e.get("name") == "create_project")
+    assert create_tool_ev["result"]["code_profile"] == "IN_IS456_2000_IS13920_2016"
 
     findings_ev = [e for e in events if e.get("type") == "validation_finding"]
     finding_codes = {e["code"] for e in findings_ev}
@@ -429,9 +468,12 @@ def test_autonomous_multistep_plan_create_execute_validate_selffix_complete(auto
     assert auto_state["escalated"] is False
     assert auto_state["stagnated"] is False
 
-    # Verify AuditLog recorded the autonomous self-fix
-    audit_rows = db.query(AuditLog).filter_by(project_id=created_pid["id"], action="assistant.autonomous_self_fix").all()
-    assert len(audit_rows) == 1
+    # Verify AuditLog recorded DraftGateway staging & acceptance for the autonomous workflow
+    audit_actions = {
+        row.action
+        for row in db.query(AuditLog).filter_by(project_id=created_pid["id"]).all()
+    }
+    assert "assistant.draft_accepted" in audit_actions
 
 
 def test_stagnation_and_max_retry_cap_escalate_without_fabricating_pass(autonomous_client):
@@ -560,9 +602,13 @@ def test_viewport_resolution_lod_invariance_and_verify_auto_repair_gate(site_db)
 
 
 def test_auto_post_execute_validation_and_selffix_when_llm_stops_early(autonomous_client):
-    """If LLM stops immediately after building a model without calling VALIDATE, controller runs VALIDATE -> SELF_FIX -> COMPLETE."""
+    """Under DraftGateway, build_master_structure stages a draft without direct DB writes; accepting it enables validate -> self_fix -> re-validate."""
+    from app.services.assistant.draft_service import AssistantDraftService
+
     client, db, monkeypatch, _app = autonomous_client
+    draft_svc = AssistantDraftService()
     round_num = {"n": 0}
+    rev_count_before = db.query(ModelRevision).filter_by(project_id=1).count()
 
     async def one_shot_build_gemini(messages, model, tools, **kwargs):
         idx = round_num["n"]
@@ -591,12 +637,15 @@ def test_auto_post_execute_validation_and_selffix_when_llm_stops_early(autonomou
                 "usage": None,
             }
             return
-        # Inject defect on newly persisted revision before LLM stops
-        rev = db.query(ModelRevision).filter_by(project_id=1).order_by(ModelRevision.id.desc()).first()
-        rev.document_json = _defective_bim_document(1, rev.design_scenario_id)
-        db.commit()
-        yield {"type": "delta", "text": "Model built."}
-        yield {"type": "completion", "message": {"role": "assistant", "content": "Model built."}, "usage": None}
+        # Verify build_master_structure did NOT write ModelRevision directly
+        assert db.query(ModelRevision).filter_by(project_id=1).count() == rev_count_before
+        last_tool = json.loads(messages[-1]["content"])
+        assert "result" in last_tool, f"build_master_structure failed: {last_tool}"
+        build_res = last_tool["result"]
+        assert build_res["saved"] is False
+        assert build_res["draftId"].startswith("drft-")
+        yield {"type": "delta", "text": "Model draft staged."}
+        yield {"type": "completion", "message": {"role": "assistant", "content": "Model draft staged."}, "usage": None}
 
     monkeypatch.setattr(site_provider, "stream", one_shot_build_gemini)
     resp = client.post("/api/assistant/turn", json=_turn_payload())
@@ -604,12 +653,71 @@ def test_auto_post_execute_validation_and_selffix_when_llm_stops_early(autonomou
     events = _frames(resp)
     phases = [e["phase"] for e in events if e.get("type") == "agent_phase"]
     assert "execute" in phases
-    assert "validate" in phases
-    assert "self_fix" in phases
     assert phases[-1] == "complete"
-    sf_events = [e for e in events if e.get("type") == "self_fix_attempt"]
-    assert sf_events and sf_events[0]["resolved"] is True
-    assert events[-1]["task"]["autonomousState"]["verified_pass"] is True
+    staged_ev = next(e for e in events if e.get("type") == "draft_staged" and e.get("tool") == "build_master_structure")
+
+    # Owner accepts staged build draft -> inject defective document -> deterministic validate -> self_fix -> accept -> pass
+    draft_svc.accept_draft(
+        db,
+        1,
+        staged_ev["draftId"],
+        client_request_id="auto-early-accept-build",
+        expected_package_hash=staged_ev["packageHash"],
+    )
+    rev = db.query(ModelRevision).filter_by(project_id=1).order_by(ModelRevision.id.desc()).first()
+    assert rev is not None and db.query(ModelRevision).filter_by(project_id=1).count() == rev_count_before + 1
+    rev.document_json = _defective_bim_document(1, rev.design_scenario_id)
+    db.commit()
+
+    req = SimpleNamespace(page="/projects/1/workspace", project_id=1, revision_id=rev.id, selected_ids=[], dirty=False, autonomous_mode=True)
+    qa_before = site_tools.execute("run_bim_qa_gate", {"project_id": 1, "check_4d": True, "require_verified_evidence": False}, db, 1, req)
+    coord_before = site_tools.execute("audit_bim_coordination", {"project_id": 1}, db, 1, req)
+    ids_before = site_tools.execute("validate_ifc_ids", {"project_id": 1}, db, 1, req)
+    cur_findings = [
+        *findings_from_tool_result("run_bim_qa_gate", qa_before),
+        *findings_from_tool_result("audit_bim_coordination", coord_before),
+        *findings_from_tool_result("validate_ifc_ids", ids_before),
+    ]
+    repairable = [f for f in cur_findings if f.severity in ("critical", "major") and f.repairable]
+    assert repairable
+
+    fix_res = site_tools.execute(
+        "apply_autonomous_self_fix",
+        {
+            "project_id": 1,
+            "findings": [f.model_dump(mode="json") for f in repairable],
+            "target_codes": [f.code for f in repairable],
+            "attempt": 1,
+        },
+        db,
+        1,
+        req,
+    )
+    assert fix_res["saved"] is False
+    assert fix_res["applied"] is True
+    assert fix_res["resolved"] is True
+    assert fix_res["after_failures"] == []
+
+    draft_svc.accept_draft(
+        db,
+        1,
+        fix_res["draftId"],
+        client_request_id="auto-early-accept-fix",
+        expected_package_hash=fix_res["packageHash"],
+    )
+    qa_after = site_tools.execute("run_bim_qa_gate", {"project_id": 1, "check_4d": True, "require_verified_evidence": False}, db, 1, req)
+    coord_after = site_tools.execute("audit_bim_coordination", {"project_id": 1}, db, 1, req)
+    ids_after = site_tools.execute("validate_ifc_ids", {"project_id": 1}, db, 1, req)
+    after_blocking = [
+        f
+        for f in (
+            *findings_from_tool_result("run_bim_qa_gate", qa_after),
+            *findings_from_tool_result("audit_bim_coordination", coord_after),
+            *findings_from_tool_result("validate_ifc_ids", ids_after),
+        )
+        if f.severity in ("critical", "major")
+    ]
+    assert after_blocking == []
 
 
 def test_gate5_predecessor_cycle_and_cde_s3_comment_selffix(site_db):
@@ -652,13 +760,93 @@ def test_gate5_predecessor_cycle_and_cde_s3_comment_selffix(site_db):
         req,
     )
     assert fix_res["applied"] is True
-    assert fix_res["resolved"] is True
+    # 4D predecessor cycle is fixed, but open S3 human comment CMT-99 is NEVER waived automatically
+    from app.services.assistant.draft_service import AssistantDraftService
 
+    assert fix_res["resolved"] is False
+    assert "CDE_OPEN_COMMENTS_BLOCKING" in fix_res["after_failures"]
+    draft_detail = AssistantDraftService().get_draft_detail(site_db, 1, fix_res["draftId"])
+    assert draft_detail is not None
+    assert "Autonomous QA Agent" not in json.dumps(fix_res)
+
+    # Accept the 4D repair draft to verify 4D passes while CDE S3 comment STILL blocks
+    AssistantDraftService().accept_draft(
+        site_db,
+        1,
+        fix_res["draftId"],
+        client_request_id="req-gate5-4d-only",
+        expected_package_hash=fix_res["packageHash"],
+    )
     qa_after = site_tools.execute("run_bim_qa_gate", {"project_id": 1, "check_4d": True}, site_db, 1, req)
     assert qa_after["passed"] is True
 
+    # Open S3 review comment MUST remain blocking; synthetic 'Autonomous QA Agent' or mismatched comment_id cannot waive it
     cde_after = site_tools.execute("evaluate_cde_status", {"project_id": 1, "target_state": "Published", "suitability_code": "A1"}, site_db, 1, req)
-    assert cde_after["allowed"] is True
+    assert cde_after["allowed"] is False
+
+    cde_synthetic = site_tools.execute(
+        "evaluate_cde_status",
+        {
+            "project_id": 1,
+            "target_state": "Published",
+            "suitability_code": "A1",
+            "exceptions": [{"comment_id": "CMT-99", "name": "Fake", "owner": "Autonomous QA Agent", "date": "2026-12-24"}],
+        },
+        site_db,
+        1,
+        req,
+    )
+    assert cde_synthetic["allowed"] is False
+
+    cde_wrong_id = site_tools.execute(
+        "evaluate_cde_status",
+        {
+            "project_id": 1,
+            "target_state": "Published",
+            "suitability_code": "A1",
+            "exceptions": [{"comment_id": "CMT-OTHER", "name": "Other Waiver", "owner": "Er. Priya Nair", "date": "2026-12-24"}],
+        },
+        site_db,
+        1,
+        req,
+    )
+    assert cde_wrong_id["allowed"] is False
+
+    # Only an exact comment_id + named human owner + date exception record clears the S3 gate
+    cde_human = site_tools.execute(
+        "evaluate_cde_status",
+        {
+            "project_id": 1,
+            "target_state": "Published",
+            "suitability_code": "A1",
+            "exceptions": [{"comment_id": "CMT-99", "name": "Bearing Pad Waiver", "owner": "Er. Priya Nair", "date": "2026-12-24"}],
+        },
+        site_db,
+        1,
+        req,
+    )
+    assert cde_human["allowed"] is True
+
+    # Missing real steel demands (mu_knm/vu_kn) must clear stale ur_max, lock Gate 1, and emit STRUCTURAL_DEMANDS_MISSING
+    rev_latest = site_db.query(ModelRevision).filter_by(project_id=1).order_by(ModelRevision.id.desc()).first()
+    steel_doc = copy.deepcopy(rev_latest.document_json)
+    steel_doc["components"][2]["metadata"] = {
+        "section": "ISMB200",
+        "ur_max": 0.42,
+    }
+    rev_latest.document_json = steel_doc
+    site_db.commit()
+    steel_fix = site_tools.execute(
+        "apply_autonomous_self_fix",
+        {"project_id": 1, "target_codes": ["STRUCTURAL_OVER_UTILIZATION"], "attempt": 1},
+        site_db,
+        1,
+        req,
+    )
+    assert steel_fix["resolved"] is False
+    assert "STRUCTURAL_DEMANDS_MISSING" in steel_fix["after_failures"]
+    assert any(ch.get("field") == "ur_max_cleared" for ch in steel_fix["changes"])
+    assert any(ch.get("field") == "math_to_bim_gates" and ch.get("gate1_locked") is True for ch in steel_fix["changes"])
 
 
 def test_preliminary_advisory_unverified_evidence_does_not_falsely_escalate():

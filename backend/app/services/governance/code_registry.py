@@ -587,7 +587,451 @@ REGISTERED_CODES: dict[str, CodeCoverageRecord] = {
             "driven_pile_weap_drivability": "Wave equation pile drivability (WEAP) is not bundled in Phase 1.",
         },
     ),
+    # ------------------------------------------------------------------
+    # Timber, Dams, Water, Marine, Towers & Seismic Bridges (Wave 1)
+    # ------------------------------------------------------------------
+    "EN_1995_1_1": CodeCoverageRecord(
+        code_id="EN_1995_1_1",
+        jurisdiction="EU",
+        standard="EN 1995-1-1 (Eurocode 5)",
+        edition="2004+A2:2014",
+        amendments=["A2:2014"],
+        catalog_edition=None,
+        check_coverage={
+            "timber_flexure_and_shear": "PARTIAL",
+            "glulam_buckling_and_ltb": "PARTIAL",
+            "timber_dowel_fastener_connections": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "timber_flexure_and_shear": "Preliminary timber member screening only; independent verifier not yet active.",
+            "glulam_buckling_and_ltb": "Preliminary timber member screening only; independent verifier not yet active.",
+            "timber_dowel_fastener_connections": "EC5 Ch. 8 Johansen yield-model connector checks are pending Wave 5.",
+        },
+    ),
+    "IS_883_2016": CodeCoverageRecord(
+        code_id="IS_883_2016",
+        jurisdiction="IN",
+        standard="IS 883:2016",
+        edition="5th Revision (2016)",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "permissible_stress_bending_compression": "PARTIAL",
+            "timber_joint_bolt_nail_checks": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "permissible_stress_bending_compression": "Preliminary screening only; independent verifier not yet active.",
+            "timber_joint_bolt_nail_checks": "Timber joint detailing checks are pending Wave 5.",
+        },
+    ),
+    "IS_6512_1984": CodeCoverageRecord(
+        code_id="IS_6512_1984",
+        jurisdiction="IN",
+        standard="IS 6512:1984",
+        edition="1st Revision (Reaffirmed)",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "gravity_dam_overturning_and_sliding": "SUPPORTED",
+            "uplift_and_heel_tension_kern": "SUPPORTED",
+            "dynamic_reservoir_hydrodynamic_fem": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "dynamic_reservoir_hydrodynamic_fem": "2D pseudo-static screening implemented; nonlinear fluid-structure FEM is unsupported.",
+        },
+    ),
+    "USACE_EM_1110_2_2200": CodeCoverageRecord(
+        code_id="USACE_EM_1110_2_2200",
+        jurisdiction="US",
+        standard="USACE EM 1110-2-2200",
+        edition="1995",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "gravity_dam_resultant_middle_third": "SUPPORTED",
+            "sliding_shear_friction_factor": "SUPPORTED",
+            "crack_propagation_seismic_time_history": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "crack_propagation_seismic_time_history": "Nonlinear concrete dam seismic crack propagation is unsupported.",
+        },
+    ),
+    "IS_3370_2021": CodeCoverageRecord(
+        code_id="IS_3370_2021",
+        jurisdiction="IN",
+        standard="IS 3370 (Part 1 & 2):2021",
+        edition="2021",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "liquid_retaining_crack_width_sls": "SUPPORTED",
+            "circular_cylindrical_hoop_tension": "SUPPORTED",
+            "fluid_sloshing_dynamic_spectrum": "PARTIAL",
+        },
+        unsupported_reasons={
+            "fluid_sloshing_dynamic_spectrum": "Housner convective/impulsive screening is partial pending full modal verification.",
+        },
+    ),
+    "AWWA_D110_2013": CodeCoverageRecord(
+        code_id="AWWA_D110_2013",
+        jurisdiction="US",
+        standard="ANSI/AWWA D110-13",
+        edition="2013",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "wire_wound_circular_tank_hoop": "SUPPORTED",
+            "prestressed_core_wall_losses": "PARTIAL",
+        },
+        unsupported_reasons={
+            "prestressed_core_wall_losses": "Time-dependent creep/shrinkage prestress losses use simplified bounds.",
+        },
+    ),
+    "IS_4651_2014": CodeCoverageRecord(
+        code_id="IS_4651_2014",
+        jurisdiction="IN",
+        standard="IS 4651 (Part 3 & 4):2014",
+        edition="2014",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "marine_berthing_and_mooring_loads": "SUPPORTED",
+            "pile_supported_jetty_frame": "PARTIAL",
+            "scour_and_wave_slamming_cfd": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "pile_supported_jetty_frame": "Static berth loads supported; soil-pile lateral p-y nonlinearity is partial.",
+            "scour_and_wave_slamming_cfd": "3D CFD wave-slamming simulation is unsupported.",
+        },
+    ),
+    "BS_6349_2013": CodeCoverageRecord(
+        code_id="BS_6349_2013",
+        jurisdiction="UK",
+        standard="BS 6349-1 / -2 / -4",
+        edition="2013+A1:2018",
+        amendments=["A1:2018"],
+        catalog_edition=None,
+        check_coverage={
+            "hudson_armor_unit_stability": "SUPPORTED",
+            "quay_wall_berthing_energy": "SUPPORTED",
+            "spectral_wave_transformation": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "spectral_wave_transformation": "Nearshore SWAN/Boussinesq spectral wave modeling is unsupported.",
+        },
+    ),
+    "IEC_61400_1_2019": CodeCoverageRecord(
+        code_id="IEC_61400_1_2019",
+        jurisdiction="INTL",
+        standard="IEC 61400-1:2019",
+        edition="4.0 (2019)",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "tubular_wind_tower_uls_buckling": "SUPPORTED",
+            "aeroelastic_fatigue_dlc_suite": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "aeroelastic_fatigue_dlc_suite": "Full DLC 1.1-8.2 aeroelastic time-domain fatigue is unsupported.",
+        },
+    ),
+    "TIA_222_H": CodeCoverageRecord(
+        code_id="TIA_222_H",
+        jurisdiction="US",
+        standard="ANSI/TIA-222-H",
+        edition="2018",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "lattice_telecom_tower_wind_ice": "SUPPORTED",
+            "guyed_mast_nonlinear_cable_sag": "PARTIAL",
+        },
+        unsupported_reasons={
+            "guyed_mast_nonlinear_cable_sag": "Self-supporting lattice towers are full; guyed-cable catenary tensioning is partial.",
+        },
+    ),
+    "IRC_SP_114_2018": CodeCoverageRecord(
+        code_id="IRC_SP_114_2018",
+        jurisdiction="IN",
+        standard="IRC:SP:114-2018",
+        edition="2018",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "bridge_seismic_elastic_spectrum": "SUPPORTED",
+            "pier_ductile_confining_detailing": "SUPPORTED",
+            "elastomeric_isolator_time_history": "PARTIAL",
+        },
+        unsupported_reasons={
+            "elastomeric_isolator_time_history": "Equivalent linear seismic isolation is supported; nonlinear bi-linear time-history is partial.",
+        },
+    ),
+    # ------------------------------------------------------------------
+    # Wave 6 Specialist Industrial, Nuclear, Offshore, Space & Blast Codes
+    # ------------------------------------------------------------------
+    "API_650_752": CodeCoverageRecord(
+        code_id="API_650_752",
+        jurisdiction="INTL",
+        standard="API 650 / API 752 / ASME BPVC VIII",
+        edition="2020",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "atmospheric_tank_hoop_stress": "SUPPORTED",
+            "asme_pressure_vessel_nozzle_stress": "UNSUPPORTED",
+            "hazop_blast_fire_pool_radiation": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "asme_pressure_vessel_nozzle_stress": "ASME BPVC Sec VIII pressure-vessel nozzle stress requires specialist FEA.",
+            "hazop_blast_fire_pool_radiation": "API 752 vapor-cloud blast overpressure & thermal radiation require specialist QRA.",
+        },
+    ),
+    "ASME_BPVC_III_DIV2": CodeCoverageRecord(
+        code_id="ASME_BPVC_III_DIV2",
+        jurisdiction="INTL",
+        standard="ASME BPVC Sec III Div 2 / IAEA SSR-2/1",
+        edition="2023",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "containment_shell_wind_seismic_preliminary": "SUPPORTED",
+            "loca_internal_pressure_thermal_transient": "UNSUPPORTED",
+            "iaea_aircraft_impact_seismic_pra": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "loca_internal_pressure_thermal_transient": "Nuclear containment LOCA pressure/thermal transient requires licensed nuclear FEA.",
+            "iaea_aircraft_impact_seismic_pra": "Aircraft impact & probabilistic seismic PRA require specialist nuclear certification.",
+        },
+    ),
+    "NFPA_59A_LNG": CodeCoverageRecord(
+        code_id="NFPA_59A_LNG",
+        jurisdiction="INTL",
+        standard="NFPA 59A / BS EN 1473",
+        edition="2023",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "jetty_berthing_and_mooring_loads": "SUPPORTED",
+            "cryogenic_thermal_contraction_spill_dispersion": "UNSUPPORTED",
+            "passing_ship_hydrodynamic_surge": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "cryogenic_thermal_contraction_spill_dispersion": "NFPA 59A cryogenic spill & vapor dispersion require CFD modeling.",
+            "passing_ship_hydrodynamic_surge": "Time-domain hydrodynamic passing-ship mooring surge requires specialist naval simulation.",
+        },
+    ),
+    "API_RP_2A_WSD": CodeCoverageRecord(
+        code_id="API_RP_2A_WSD",
+        jurisdiction="INTL",
+        standard="API RP 2A-WSD / ISO 19902",
+        edition="22nd Edition",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "offshore_jacket_static_overturning_and_pile": "SUPPORTED",
+            "spectral_wave_slamming_and_tubular_scf_fatigue": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "spectral_wave_slamming_and_tubular_scf_fatigue": "Spectral hydrodynamic wave-slamming & tubular SCF fatigue life require offshore FEA.",
+        },
+    ),
+    "FAA_PART_420_LAUNCH": CodeCoverageRecord(
+        code_id="FAA_PART_420_LAUNCH",
+        jurisdiction="US",
+        standard="FAA 14 CFR Part 420 / NASA-STD-5009",
+        edition="Current",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "pad_mount_tower_wind_and_deluge_hydraulics": "SUPPORTED",
+            "supersonic_exhaust_thermo_acoustic_plume": "UNSUPPORTED",
+            "explosive_quantity_distance_blast_arcs": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "supersonic_exhaust_thermo_acoustic_plume": "Supersonic exhaust thermo-acoustic (>180 dB) & ablative erosion require CFD/aero-acoustic analysis.",
+            "explosive_quantity_distance_blast_arcs": "Propellant quantity-distance hazard arcs require licensed range safety approval.",
+        },
+    ),
+    "IAEA_SSR_5_GEO": CodeCoverageRecord(
+        code_id="IAEA_SSR_5_GEO",
+        jurisdiction="INTL",
+        standard="IAEA SSR-5 / NRC 10 CFR 60",
+        edition="2011",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "shaft_collar_and_tunnel_overburden_lining": "SUPPORTED",
+            "coupled_thmc_nuclide_migration_safety_case": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "coupled_thmc_nuclide_migration_safety_case": "10,000-year coupled THMC nuclide transport requires regulatory repository licensing.",
+        },
+    ),
+    "UFC_3_340_02": CodeCoverageRecord(
+        code_id="UFC_3_340_02",
+        jurisdiction="US",
+        standard="UFC 3-340-02 (Structures to Resist Accidental Explosions)",
+        edition="2008+C2",
+        amendments=["Change 2"],
+        catalog_edition=None,
+        check_coverage={
+            "shaft_hoop_and_bunker_static_equivalent": "SUPPORTED",
+            "weapon_ground_shock_impulse_and_emp_shielding": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "weapon_ground_shock_impulse_and_emp_shielding": "Weapon ground-shock impulse spectrum & EMP Faraday attenuation require classified/specialist verification.",
+        },
+    ),
+    "ISO_14644_GMP": CodeCoverageRecord(
+        code_id="ISO_14644_GMP",
+        jurisdiction="INTL",
+        standard="ISO 14644-1 / EHEDG / ATEX",
+        edition="2015",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "cleanroom_structural_and_hvac_airchanges": "SUPPORTED",
+            "particle_cfd_and_gmp_isolator_cascade": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "particle_cfd_and_gmp_isolator_cascade": "Cleanroom particle CFD, CIP thermal shock & ATEX dust/vapor zoning require specialist validation.",
+        },
+    ),
+    "FLUKA_RAD_SHIELDING": CodeCoverageRecord(
+        code_id="FLUKA_RAD_SHIELDING",
+        jurisdiction="INTL",
+        standard="ICRP 103 / FLUKA / MCNP Shielding",
+        edition="Current",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "tunnel_shielding_concrete_and_slab_bearing": "SUPPORTED",
+            "gev_ionizing_radiation_transport_and_nanometer_psd": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "gev_ionizing_radiation_transport_and_nanometer_psd": "GeV radiation transport (FLUKA/MCNP) & <10 nm micro-vibration PSD require specialist physics review.",
+        },
+    ),
+    "MINING_HOIST_HEADFRAME": CodeCoverageRecord(
+        code_id="MINING_HOIST_HEADFRAME",
+        jurisdiction="INTL",
+        standard="SANS 10208-3 / MSHA 30 CFR / DIN 4118",
+        edition="Current",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "headframe_static_wind_and_sheave_frame": "SUPPORTED",
+            "underground_rock_burst_rope_snap_shock": "UNSUPPORTED",
+            "hoist_braking_fatigue_spectrum": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "underground_rock_burst_rope_snap_shock": "Underground rock-burst ground shock & rope-snap arrest loads require statutory mine hoist verification.",
+            "hoist_braking_fatigue_spectrum": "Multi-million-cycle winder emergency braking fatigue spectra require specialist mechanical certification.",
+        },
+    ),
+    "MINERAL_PROCESS_CRUSHER": CodeCoverageRecord(
+        code_id="MINERAL_PROCESS_CRUSHER",
+        jurisdiction="INTL",
+        standard="ISO 10816 / CEMA / IS 2974 Dynamic Machinery",
+        edition="Current",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "crusher_house_static_frame_and_hopper_loads": "SUPPORTED",
+            "crusher_rotor_harmonic_dynamic_ssi": "UNSUPPORTED",
+            "slurry_abrasion_liner_wear_life": "UNSUPPORTED",
+        },
+        unsupported_reasons={
+            "crusher_rotor_harmonic_dynamic_ssi": "Gyratory/SAG mill rotor harmonic soil-structure interaction requires nonlinear dynamic machinery FEA.",
+            "slurry_abrasion_liner_wear_life": "Ore-slurry hydro-abrasion & chute liner wear life require metallurgical process sign-off.",
+        },
+    ),
+    # ------------------------------------------------------------------
+    # Wave 7 First-Principles Bespoke & Freeform Engineering Supplement
+    # ------------------------------------------------------------------
+    "BESPOKE_FREEFORM_SUPPLEMENT": CodeCoverageRecord(
+        code_id="BESPOKE_FREEFORM_SUPPLEMENT",
+        jurisdiction="INTL",
+        standard="StruvoCivil Bespoke & Freeform Engineering Supplement",
+        edition="2025",
+        amendments=[],
+        catalog_edition=None,
+        check_coverage={
+            "linear_frame_and_mindlin_shell_fea": "SUPPORTED",
+            "modal_cqc_response_spectrum": "SUPPORTED",
+            "freeform_shell_nonlinear_buckling": "PARTIAL",
+            "custom_aeroelastic_wind_tunnel": "UNSUPPORTED",
+            "nonlinear_cable_form_finding": "PARTIAL",
+        },
+        unsupported_reasons={
+            "freeform_shell_nonlinear_buckling": (
+                "Linear elastic Mindlin-Reissner shell stresses and deflections are solved; "
+                "geometric/material nonlinear imperfection shell buckling (GMNIA) requires specialist FEA."
+            ),
+            "custom_aeroelastic_wind_tunnel": (
+                "Quasi-static directional wind pressures are evaluated; vortex-shedding, flutter, and "
+                "aeroelastic pressure coefficients require wind-tunnel testing or transient CFD."
+            ),
+            "nonlinear_cable_form_finding": (
+                "Tension-only cable equilibrium and axial utilization are checked; large-displacement "
+                "nonlinear cable-net form-finding requires specialist tension-structure review."
+            ),
+        },
+    ),
 }
+
+
+_SPECIALIST_FACILITY_CODE_MAP: dict[str, str] = {
+    "STRUC-05-012": "ISO_14644_GMP",
+    "STRUC-05-013": "API_650_752",
+    "STRUC-05-014": "API_650_752",
+    "STRUC-05-015": "ISO_14644_GMP",
+    "STRUC-05-016": "ISO_14644_GMP",
+    "STRUC-05-017": "ISO_14644_GMP",
+    "STRUC-05-018": "ISO_14644_GMP",
+    "STRUC-05-019": "ISO_14644_GMP",
+    "STRUC-05-021": "MINING_HOIST_HEADFRAME",
+    "STRUC-05-022": "MINERAL_PROCESS_CRUSHER",
+    "STRUC-09-022": "IAEA_SSR_5_GEO",
+    "STRUC-09-023": "FLUKA_RAD_SHIELDING",
+    "STRUC-10-016": "FAA_PART_420_LAUNCH",
+    "STRUC-10-017": "FAA_PART_420_LAUNCH",
+    "STRUC-10-018": "FAA_PART_420_LAUNCH",
+    "STRUC-10-019": "FAA_PART_420_LAUNCH",
+    "STRUC-12-044": "API_650_752",
+    "STRUC-13-004": "NFPA_59A_LNG",
+    "STRUC-13-032": "API_RP_2A_WSD",
+    "STRUC-14-003": "API_650_752",
+    "STRUC-14-004": "ASME_BPVC_III_DIV2",
+    "STRUC-17-003": "UFC_3_340_02",
+    "STRUC-17-015": "FLUKA_RAD_SHIELDING",
+}
+
+
+def get_specialist_code_records(registry_id: str, jurisdiction: str = "IN") -> list[CodeCoverageRecord]:
+    """Return applicable base + specialist UNSUPPORTED/PARTIAL code records for a facility ID."""
+    jur = jurisdiction.strip().upper()
+    base_ids = ["IS_800_2007", "IS_456_2000"] if jur == "IN" else ["AISC_360_22", "ACI_318_19"] if jur == "US" else ["EN_1993_1_1", "EN_1992_1_1"]
+    spec_id = _SPECIALIST_FACILITY_CODE_MAP.get(registry_id.strip().upper())
+    ids = list(dict.fromkeys([*base_ids, *([spec_id] if spec_id else [])]))
+    return [REGISTERED_CODES[cid].model_copy(deep=True) for cid in ids if cid in REGISTERED_CODES]
+
+
+def get_bespoke_code_records(
+    jurisdiction: str = "IN",
+    morphologies: Sequence[str] | None = None,
+) -> list[CodeCoverageRecord]:
+    """Return applicable structural base codes + BESPOKE_FREEFORM_SUPPLEMENT."""
+    jur = jurisdiction.strip().upper()
+    if jur == "IN":
+        base_ids = ["IS_800_2007", "IS_456_2000", "IS_1893_PART_1_2016", "IS_875_PART_1_3_2015"]
+    elif jur == "US":
+        base_ids = ["AISC_360_22", "ACI_318_19", "ASCE_7_22"]
+    else:
+        base_ids = ["EN_1993_1_1", "EN_1992_1_1", "EN_1998_1"]
+    _ = morphologies
+    ids = [*base_ids, "BESPOKE_FREEFORM_SUPPLEMENT"]
+    return [REGISTERED_CODES[cid].model_copy(deep=True) for cid in ids if cid in REGISTERED_CODES]
 
 
 def list_registered_codes() -> list[CodeCoverageRecord]:

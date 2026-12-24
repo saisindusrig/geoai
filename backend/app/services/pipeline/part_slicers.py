@@ -254,6 +254,8 @@ def _make_box_component(
         "ZoneId": zone.zone_id,
         "PartId": part.part_id,
         "OwnerStudio": part.owner_studio,
+        "Storey": f"L{max(1, int(zone.floors))}",
+        "DesignCode": "IS 800:2007" if material_family == "steel" else "IS 456:2000",
     }
     if utilization_ratio is not None:
         bim_props["CodeUtilizationRatio"] = round(float(utilization_ratio), 4)
@@ -289,6 +291,7 @@ def _make_box_component(
                 "family": family,
                 "variant": variant_id,
                 "revision": 1,
+                "zone_id": zone.zone_id,
             },
             "geometry": u_geom,
             "material": {
@@ -301,12 +304,10 @@ def _make_box_component(
                 "position_m": [round(center_m[0], 3), round(center_m[1], 3), round(center_m[2], 3)],
                 "rotation_deg": [rx, ry, rz],
                 "scale": [1.0, 1.0, 1.0],
-                "storey": f"L{max(1, int(zone.floors))}",
             },
-            "connections": {"parent_id": parent_id} if parent_id else {},
+            "connections": {"host_component_id": parent_id} if parent_id else {},
             "engineering": {
-                "design_code": "IS 800:2007" if material_family == "steel" else "IS 456:2000",
-                "utilization_ratio": round(float(utilization_ratio), 4) if utilization_ratio is not None else None,
+                "standards": ["IS 800:2007"] if material_family == "steel" else ["IS 456:2000"],
             },
             "quantities": {
                 "count": 1,
@@ -320,12 +321,13 @@ def _make_box_component(
             "cad": {"layer": layer, "profile": profile},
             "bim": {
                 "ifc_entity": ifc_entity or "IfcBuildingElementProxy",
-                "lod": 350,
+                "requested_lod": 350,
+                "achieved_lod": 200,
                 "properties": bim_props,
             },
-            "visualization": {"color": color},
+            "visualization": {"appearance": {"color": color}},
             "construction": {
-                "phase": part.stage_id,
+                "installation_stage": part.stage_id,
                 **({"parent_id": parent_id} if parent_id else {}),
             },
         },
@@ -333,22 +335,133 @@ def _make_box_component(
     return _tag_component(comp, zone=zone, part=part, element_role=element_role, grid_key=grid_key)
 
 
-def build_ghost_preview(zone: PipelineZoneSpec, part: PipelinePartRecord) -> list[GhostPreviewBox]:
-    ox, oy, oz = zone.origin_m
-    z0 = oz + zone.datum_elevation_m
-    cx, cy = ox + zone.width_m * 0.5, oy + zone.depth_m * 0.5
+def build_deterministic_part_preview(
+    *,
+    concept: ConceptBaseline | None,
+    zone: PipelineZoneSpec,
+    part: PipelinePartRecord,
+    existing_components: list[dict[str, Any]] | None = None,
+    parameters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute deterministic per-element geometry boxes and exact quantities for a read-only part preview."""
+    eff_concept = concept or ConceptBaseline(
+        baseline_id="preview-baseline",
+        title=zone.title,
+        datum_elevation_m=zone.datum_elevation_m,
+        zones=[zone],
+    )
+    comps, metrics = build_part_components(
+        concept=eff_concept,
+        zone=zone,
+        part=part,
+        existing_components=existing_components,
+        parameters=parameters,
+    )
     color_map = {
         "outer_structure": "#38bdf8",
         "internal_structure": "#a78bfa",
         "mepf": "#34d399",
         "civil_site": "#fbbf24",
     }
-    col = color_map.get(part.stage_id, "#38bdf8")
-    if part.part_id == "1a_foundations":
-        return [GhostPreviewBox(label=f"{zone.title} Foundations", center_m=(cx, cy, z0 - 0.5), size_m=(zone.width_m + 1.0, zone.depth_m + 1.0, 1.0), color=col)]
-    if part.stage_id == "civil_site":
-        return [GhostPreviewBox(label=f"{zone.title} {part.title}", center_m=(cx, cy, z0 + 0.4), size_m=(zone.width_m, zone.depth_m, 1.2), color=col)]
-    return [GhostPreviewBox(label=f"{zone.title} {part.title}", center_m=(cx, cy, z0 + zone.height_m * 0.5), size_m=(zone.width_m, zone.depth_m, zone.height_m), color=col)]
+    default_col = color_map.get(part.stage_id, "#38bdf8")
+
+    boxes: list[GhostPreviewBox] = []
+    concrete_m3 = 0.0
+    steel_kg = 0.0
+    asphalt_m3 = 0.0
+    earthwork_m3 = 0.0
+    pipe_length_m = 0.0
+    envelope_area_m2 = 0.0
+
+    for comp in comps:
+        tf = comp.get("transform") or {}
+        pos = tf.get("position") or [0.0, 0.0, 0.0]
+        rot = tf.get("rotation_deg") or [0.0, 0.0, 0.0]
+        geom = comp.get("geometry") or {}
+        sz = geom.get("size") or [0.5, 0.5, 0.5]
+        # Compute axis-aligned preview box dimensions respecting ZYX rotation
+        rx_r, ry_r, rz_r = (math.radians(float(a)) for a in (list(rot) + [0.0, 0.0, 0.0])[:3])
+        cx_r, sx_r = math.cos(rx_r), math.sin(rx_r)
+        cy_r, sy_r = math.cos(ry_r), math.sin(ry_r)
+        cz_r, sz_r = math.cos(rz_r), math.sin(rz_r)
+        lx, ly, lz = float(sz[0]), float(sz[1]), float(sz[2])
+        wx = abs(cz_r * cy_r) * lx + abs(cz_r * sy_r * sx_r - sz_r * cx_r) * ly + abs(cz_r * sy_r * cx_r + sz_r * sx_r) * lz
+        wy = abs(sz_r * cy_r) * lx + abs(sz_r * sy_r * sx_r + cz_r * cx_r) * ly + abs(sz_r * sy_r * cx_r - cz_r * sx_r) * lz
+        wz = abs(-sy_r) * lx + abs(cy_r * sx_r) * ly + abs(cy_r * cx_r) * lz
+
+        comp_col = ((comp.get("material") or {}).get("color")) or default_col
+        boxes.append(
+            GhostPreviewBox(
+                label=str(comp.get("name") or f"{zone.title} {part.title}"),
+                center_m=(round(float(pos[0]), 3), round(float(pos[1]), 3), round(float(pos[2]), 3)),
+                size_m=(round(max(0.05, wx), 3), round(max(0.05, wy), 3), round(max(0.05, wz), 3)),
+                color=str(comp_col),
+            )
+        )
+
+        u = comp.get("universal") or {}
+        qty = u.get("quantities") or {}
+        mat_fam = str((u.get("material") or {}).get("family") or comp.get("material_family") or "").lower()
+        cat = str(comp.get("category") or "").lower()
+        vol = float(qty.get("volume_m3") or 0.0)
+        mass = float(qty.get("mass_kg") or 0.0)
+        ln = float(qty.get("length_m") or 0.0)
+        area = float(qty.get("area_m2") or 0.0)
+        if "concrete" in mat_fam:
+            concrete_m3 += vol
+        elif "steel" in mat_fam:
+            steel_kg += mass
+        elif "asphalt" in mat_fam:
+            asphalt_m3 += vol
+        elif "earthwork" in mat_fam:
+            earthwork_m3 += vol
+        elif "envelope" in mat_fam:
+            envelope_area_m2 += area
+        if "pipe" in cat or "duct" in cat or "mep" in str((u.get("geometry") or {}).get("profile") or "").lower():
+            pipe_length_m += ln
+
+    if not boxes:
+        ox, oy, oz = zone.origin_m
+        z0 = oz + zone.datum_elevation_m
+        boxes = [
+            GhostPreviewBox(
+                label=f"{zone.title} {part.title}",
+                center_m=(ox + zone.width_m * 0.5, oy + zone.depth_m * 0.5, z0 + zone.height_m * 0.5),
+                size_m=(zone.width_m, zone.depth_m, zone.height_m),
+                color=default_col,
+            )
+        ]
+
+    return {
+        "ghost_preview": boxes,
+        "component_count": len(comps),
+        "quantity_preview": {
+            "concrete_m3": round(concrete_m3, 3),
+            "steel_kg": round(steel_kg, 2),
+            "asphalt_m3": round(asphalt_m3, 3),
+            "earthwork_m3": round(earthwork_m3, 3),
+            "pipe_length_m": round(pipe_length_m, 2),
+            "envelope_area_m2": round(envelope_area_m2, 2),
+        },
+        "metrics": metrics,
+    }
+
+
+def build_ghost_preview(
+    zone: PipelineZoneSpec,
+    part: PipelinePartRecord,
+    *,
+    concept: ConceptBaseline | None = None,
+    existing_components: list[dict[str, Any]] | None = None,
+    parameters: dict[str, Any] | None = None,
+) -> list[GhostPreviewBox]:
+    return build_deterministic_part_preview(
+        concept=concept,
+        zone=zone,
+        part=part,
+        existing_components=existing_components,
+        parameters=parameters,
+    )["ghost_preview"]
 
 
 def _extract_beam_soffit_and_cols(

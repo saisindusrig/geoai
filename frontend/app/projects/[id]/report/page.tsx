@@ -20,6 +20,7 @@ import { ProjectError, ProjectLoading } from "@/components/layout/ProjectHeader"
 import RevisionReportExport from "@/components/project-results/RevisionReportExport";
 import ExportCard from "@/components/project-results/ExportCard";
 import ProjectResultShell from "@/components/project-results/ProjectResultShell";
+import ReadinessAndOwnerBanner from "@/components/project-results/ReadinessAndOwnerBanner";
 import ResultPageHeader from "@/components/project-results/ResultPageHeader";
 import RiskList from "@/components/project-results/RiskList";
 import EmptyState from "@/components/ui/empty-state";
@@ -105,6 +106,9 @@ export default function ReportPage() {
   const displayCurrency = preferences.currency;
   const fxNote = fxDisclosureText(sourceCurrency, displayCurrency);
   const timeline = calc?.timeline;
+  const revisionId = design?.editable_model_revision_id ?? scenario?.design_output_json?.editable_model_revision_id ?? null;
+  const revisionNumber = design?.editable_model_revision_number ?? scenario?.design_output_json?.editable_model_revision_number ?? null;
+  const revQuery = revisionId != null ? `?revision_id=${revisionId}` : scenario?.id != null ? `?scenario_id=${scenario.id}` : "";
 
   return (
     <ProjectResultShell projectId={projectId} stats={summaryStats} maxWidth="max-w-none px-4 sm:px-6 lg:px-8">
@@ -151,6 +155,16 @@ export default function ReportPage() {
             </Link>
           </>
         }
+      />
+
+      <ReadinessAndOwnerBanner
+        scenarioId={scenario?.id ?? null}
+        scenarioName={scenario?.name ?? null}
+        revisionId={revisionId}
+        revisionNumber={revisionNumber}
+        codeStandard={preferences.codeStandard}
+        assumedInputs={scenario?.assumptions_json ?? design?.assumptions ?? null}
+        requiredEngineerReview={design?.required_engineer_review}
       />
 
       <RevisionReportExport key={`${projectId}:${scenario?.id}`} projectId={projectId} scenarioId={scenario?.id ?? null} />
@@ -211,7 +225,7 @@ export default function ReportPage() {
           description={modelFile ? "Conceptual GLB for BIM review" : "Generate a design first"}
           fileType="GLB"
           icon={Box}
-          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/model.glb`) : undefined}
+          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/model.glb${revQuery}`) : undefined}
           available={!!modelFile}
           unavailableReason="Generate a design to export the 3D model."
         />
@@ -221,7 +235,7 @@ export default function ReportPage() {
           description={modelFile ? "5-tier georeferenced IFC4 STEP model" : "Generate a design first"}
           fileType="IFC4"
           icon={Layers}
-          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/model.ifc`) : undefined}
+          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/model.ifc${revQuery}`) : undefined}
           available={!!modelFile}
           unavailableReason="Generate a design to export the IFC4 BIM model."
         />
@@ -231,7 +245,7 @@ export default function ReportPage() {
           description={modelFile ? "3D layered DXF for AutoCAD & Civil 3D" : "Generate a design first"}
           fileType="DXF"
           icon={Box}
-          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/model.dxf`) : undefined}
+          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/model.dxf${revQuery}`) : undefined}
           available={!!modelFile}
           unavailableReason="Generate a design to export the 3D DXF."
         />
@@ -241,7 +255,7 @@ export default function ReportPage() {
           description={modelFile ? "Elevation profile SVG with spans & grades" : "Generate a design first"}
           fileType="SVG"
           icon={FileText}
-          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/profile.svg`) : undefined}
+          href={modelFile ? apiUrl(`/api/projects/${projectId}/exports/profile.svg${revQuery}`) : undefined}
           available={!!modelFile}
           unavailableReason="Generate a design to export the 2D profile."
         />

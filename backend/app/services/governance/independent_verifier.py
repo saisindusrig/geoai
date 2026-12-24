@@ -13,6 +13,18 @@ from app.services.governance.models import (
 DEFAULT_REL_TOLERANCE = 0.005  # 0.5%
 MAX_EQUILIBRIUM_RESIDUAL_KN = 1e-4
 
+DISCIPLINE_TOLERANCES: dict[str, dict[str, float]] = {
+    "equilibrium": {"residual_kn": 1e-4, "moment_knm": 1e-4},
+    "steel": {"rel_diff": 0.005, "mass_rel_diff": 0.005, "clearance_mm": 0.0},
+    "rcc": {"rel_diff": 0.01, "mass_rel_diff": 0.005, "cover_mm": 0.0},
+    "timber": {"rel_diff": 0.01, "mass_rel_diff": 0.005},
+    "geotech": {"bearing_fos": 0.015, "settlement": 0.02, "earthwork": 0.01},
+    "mepf": {"hydraulic_electrical": 0.02, "thermal": 0.03, "clearance": 0.0},
+    "civil": {"stationing_m": 1e-3, "bridge_envelope": 0.01, "hydrology": 0.02, "earthwork": 0.01},
+    "architecture": {"linear_m": 1e-3, "area": 0.001, "physics": 0.005, "egress_mm": 0.0},
+    "special_infra": {"rel_diff": 0.01},
+}
+
 
 @runtime_checkable
 class IndependentVerifier(Protocol):
@@ -111,14 +123,30 @@ def evaluate_deltas_and_result(
     mass_reconciliation_rel_diff: float = 0.0,
     max_equilibrium_residual_kn: float = MAX_EQUILIBRIUM_RESIDUAL_KN,
     mass_tolerance: float = DEFAULT_REL_TOLERANCE,
+    min_required_checks: int = 1,
+    equilibrium_evidence_present: bool = True,
+    extra_blockers: Sequence[str] | None = None,
 ) -> IndependentVerificationResult:
-    """Aggregate equilibrium, mass reconciliation, and check deltas into IndependentVerificationResult."""
+    """Aggregate equilibrium, mass reconciliation, and check deltas into IndependentVerificationResult.
+
+    Fails closed when ``len(deltas) < min_required_checks`` or when required
+    equilibrium evidence is missing.
+    """
     res_kn = float(global_equilibrium_residual_kn)
     mass_diff = float(mass_reconciliation_rel_diff)
     if not (math.isfinite(res_kn) and math.isfinite(mass_diff)):
         raise ValueError("Equilibrium residual and mass diff must be finite.")
 
     blockers: list[str] = []
+    if not equilibrium_evidence_present:
+        blockers.append(
+            "Equilibrium proof or applied/reaction forces missing; cannot verify static equilibrium."
+        )
+    if len(deltas) < int(min_required_checks):
+        blockers.append(
+            f"Independent verification requires at least {int(min_required_checks)} check delta(s), "
+            f"got {len(deltas)} (fail-closed)."
+        )
     if res_kn >= float(max_equilibrium_residual_kn):
         blockers.append(
             f"Global equilibrium residual {res_kn:.6g} kN >= {max_equilibrium_residual_kn:.6g} kN limit."
@@ -132,6 +160,9 @@ def evaluate_deltas_and_result(
             blockers.append(
                 f"Independent check '{d.check_id}' diverged by {d.rel_diff:.4%} (tolerance {d.tolerance:.2%})."
             )
+    for eb in extra_blockers or ():
+        if eb and eb not in blockers:
+            blockers.append(str(eb))
 
     return IndependentVerificationResult(
         verifier_id=verifier_id,

@@ -18,13 +18,32 @@ import type {
   CadXrefSpec,
   Point2D,
 } from "@/lib/arch-cad-kernel";
+import type {
+  AmbientBackgroundCheckResult,
+  RepairPreview,
+} from "@/lib/generated/cad2d-commands";
 import { downloadFilename } from "@/lib/download";
 import {
   newCommandId,
-  subscribeProjectEvents,
   type ProjectEventMessage,
 } from "@/lib/project-events";
+import { projectSseManager } from "@/lib/projectSseManager";
 import type { StudioId } from "@/lib/site-assistant";
+
+export type { AmbientBackgroundCheckResult, RepairPreview };
+
+export interface AmbientRepairDismissResponse {
+  project_id?: number;
+  studio_id?: string;
+  dismissed: boolean;
+  finding_id: string;
+  code?: string | null;
+  affected_entity_ids?: string[];
+  cad_etag?: string | null;
+  journal_seq?: number | null;
+  background_check?: AmbientBackgroundCheckResult | null;
+  document?: CadDocumentV1 | null;
+}
 
 export interface Federated2DUnderlayPrimitive {
   id: string;
@@ -198,6 +217,46 @@ export interface Cad2DExportArtifact {
   licenseName: string;
   fileSha256: string;
   exportId?: string;
+}
+
+export interface VisualConflictEntityValue {
+  start?: Point2D;
+  end?: Point2D;
+  center?: Point2D;
+  radius_m?: number;
+  label?: string;
+  thickness_m?: number;
+  vertices?: Array<{ x: number; y: number; bulge?: number }>;
+  [key: string]: unknown;
+}
+
+export interface VisualConflictDetail {
+  entity_id: string;
+  element_kind: string;
+  conflict_subtype: "competing_geometry_edit" | "deletion_vs_edit" | "uncertain_identity" | string;
+  current_value?: VisualConflictEntityValue | null;
+  incoming_value?: VisualConflictEntityValue | null;
+  base_value?: VisualConflictEntityValue | null;
+  bbox_world?: [number, number, number, number] | null;
+}
+
+export interface Staged2DDiffMetadata {
+  proposalId?: string;
+  label?: string;
+  changed_count?: number;
+  added: number;
+  modified: number;
+  removed: number;
+  added_ids?: string[];
+  modified_ids?: string[];
+  removed_ids?: string[];
+  ops?: Array<Record<string, unknown>>;
+  auto_merged_ops?: Array<Record<string, unknown>>;
+  preserved_omitted_ids?: string[];
+  uncertain_dual_kept_ids?: string[];
+  reference_only_ids?: string[];
+  conflict_details_by_id?: Record<string, VisualConflictDetail>;
+  recalculation_summary?: Record<string, unknown>;
 }
 
 export interface DesktopCad2DBridge {
@@ -779,6 +838,80 @@ export const cad2dApi = {
     });
     return parseCad2DResponse(res);
   },
+
+  async backgroundCheck(
+    projectId: number,
+    options?: {
+      studioId?: StudioId;
+      enabled?: boolean;
+      maxSegments?: number;
+      timeBudgetMs?: number;
+      maxEgressTravelM?: number;
+      dismissedFindingIds?: string[];
+      includeDocSnapshots?: boolean;
+    },
+  ): Promise<AmbientBackgroundCheckResult> {
+    const res = await authenticatedFetch(
+      cad2dPath(projectId, "/background-check", options?.studioId),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(options?.enabled !== undefined ? { enabled: options.enabled } : {}),
+          ...(options?.maxSegments !== undefined ? { max_segments: options.maxSegments } : {}),
+          ...(options?.timeBudgetMs !== undefined ? { time_budget_ms: options.timeBudgetMs } : {}),
+          ...(options?.maxEgressTravelM !== undefined
+            ? { max_egress_travel_m: options.maxEgressTravelM }
+            : {}),
+          ...(options?.dismissedFindingIds !== undefined
+            ? { dismissed_finding_ids: options.dismissedFindingIds }
+            : {}),
+          ...(options?.includeDocSnapshots !== undefined
+            ? { include_doc_snapshots: options.includeDocSnapshots }
+            : {}),
+        }),
+      },
+    );
+    return parseCad2DResponse<AmbientBackgroundCheckResult>(res);
+  },
+
+  async dismissAmbientRepair(
+    projectId: number,
+    payload: {
+      finding_id: string;
+      code?: string;
+      affected_entity_ids?: string[];
+      command_id?: string;
+    },
+    ifMatch?: string | null,
+    studioId?: StudioId,
+  ): Promise<AmbientRepairDismissResponse> {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    const trimmedEtag = (ifMatch ?? "").trim();
+    if (trimmedEtag) {
+      headers["If-Match"] = trimmedEtag;
+    }
+    const cmdId = payload.command_id ?? newCommandId("ambdim");
+    headers["Idempotency-Key"] = cmdId;
+    const res = await authenticatedFetch(
+      cad2dPath(projectId, "/ambient-repairs/dismiss", studioId),
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          finding_id: payload.finding_id,
+          ...(payload.code ? { code: payload.code } : {}),
+          ...(payload.affected_entity_ids
+            ? { affected_entity_ids: payload.affected_entity_ids }
+            : {}),
+          command_id: cmdId,
+        }),
+      },
+    );
+    return parseCad2DResponse<AmbientRepairDismissResponse>(res);
+  },
 };
 
 export function subscribeCad2DEvents(
@@ -792,8 +925,7 @@ export function subscribeCad2DEvents(
     onStatusChange?: (status: "connected" | "reconnecting" | "closed") => void;
   },
 ): () => void {
-  return subscribeProjectEvents({
-    projectId,
+  return projectSseManager.acquire(projectId, {
     initialSequence: handlers.initialSequence,
     onEvent: (ev) => {
       if (handlers.studioId && ev.studio_id && ev.studio_id !== handlers.studioId) {

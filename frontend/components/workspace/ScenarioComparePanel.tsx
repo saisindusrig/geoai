@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/utils";
@@ -17,17 +18,46 @@ export default function ScenarioComparePanel({
 }) {
   const nameById = Object.fromEntries(summaries.map((s) => [s.scenario_id, s.name]));
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   return (
     <div className="pointer-events-none fixed inset-0 z-[95] flex items-end justify-center p-4 sm:items-center">
-      <button type="button" aria-label="Close compare" className="pointer-events-auto absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className="pointer-events-auto relative max-h-[85vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-border bg-[rgba(11,17,28,0.98)] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[rgba(148,163,184,0.14)] px-4 py-3">
+      <button
+        type="button"
+        aria-label="Close compare"
+        className="pointer-events-auto absolute inset-0 bg-background/70 backdrop-blur-xs"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="scenario-compare-title"
+        className="pointer-events-auto relative max-h-[85vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>
-            <p className="text-sm font-semibold text-foreground">Scenario comparison</p>
+            <p id="scenario-compare-title" className="text-sm font-semibold text-foreground">
+              Scenario comparison
+            </p>
             <p className="text-[10px] text-muted-foreground">Planning-level comparison only</p>
           </div>
-          <Button type="button" variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={onClose}>
-            <X className="h-4 w-4" />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label="Close scenario comparison"
+            className="h-8 w-8 p-0"
+            onClick={onClose}
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
 
@@ -88,14 +118,14 @@ export default function ScenarioComparePanel({
                   best: result.best_option_by.fewest_warnings,
                 },
               ].map((metric) => (
-                <tr key={metric.label} className="border-t border-[rgba(148,163,184,0.08)]">
+                <tr key={metric.label} className="border-t border-border">
                   <td className="py-2 pr-3 text-muted-foreground">{metric.label}</td>
                   {result.rows.map((row) => (
                     <td
                       key={row.scenario_id}
                       className={cn(
                         "py-2 px-2 font-data",
-                        metric.best === row.scenario_id && "text-[#A7F3D0] font-semibold",
+                        metric.best === row.scenario_id && "text-success-text font-semibold",
                       )}
                     >
                       {metric.get(row)}
@@ -111,13 +141,13 @@ export default function ScenarioComparePanel({
           {result.best_option_by.lowest_cost != null && (
             <p>
               Best by lowest cost:{" "}
-              <span className="text-[#A7F3D0]">{nameById[result.best_option_by.lowest_cost]}</span>
+              <span className="text-success-text font-medium">{nameById[result.best_option_by.lowest_cost]}</span>
             </p>
           )}
           {result.best_option_by.highest_validation_score != null && (
             <p>
               Best by validation score:{" "}
-              <span className="text-[#A7F3D0]">{nameById[result.best_option_by.highest_validation_score]}</span>
+              <span className="text-success-text font-medium">{nameById[result.best_option_by.highest_validation_score]}</span>
             </p>
           )}
           {result.rows.some((r) => r.recommendations?.length) && (

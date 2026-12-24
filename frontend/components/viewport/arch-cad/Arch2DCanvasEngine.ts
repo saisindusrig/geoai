@@ -8,6 +8,8 @@
 import {
   compute2DCodeSummary,
   computeDimensionMeasurement,
+  evaluateBSpline,
+  evaluateEllipse,
   resolvePlotPen,
   tessellateArc,
   tessellateBulgeSegment,
@@ -21,11 +23,19 @@ import {
   type Wall2D,
 } from "@/lib/arch-cad-kernel";
 import type { CadLockRecord } from "@/lib/cad2d-api";
+import type { NamedSectionPlane } from "@/lib/editor-clipping";
 
 export interface Arch2DCamera {
   centerX: number;
   centerY: number;
   pixelsPerMeter: number;
+}
+
+export interface Arch2DCompareOverlay {
+  active: boolean;
+  mode: "before" | "after" | "overlay" | "split_wipe";
+  splitRatio: number;
+  afterDoc?: CadDocumentV1 | null;
 }
 
 export interface Arch2DRenderState {
@@ -50,6 +60,9 @@ export interface Arch2DRenderState {
   ghostProposal: GhostProposalOverlay | null;
   locks: readonly CadLockRecord[];
   sectionClipLine: { pxEnu: number; pyEnu: number; nxEnu: number; nyEnu: number; active: boolean } | null;
+  namedSectionPlanes?: readonly NamedSectionPlane[];
+  activeSectionLabel?: string;
+  compareOverlay?: Arch2DCompareOverlay | null;
 }
 
 export function worldToScreen(
@@ -184,7 +197,7 @@ export function ensureScreenStrokeContrast(color: string, darkMode: boolean): st
   return lum < 0.14 ? "#F1F2F4" : color;
 }
 
-export function renderArch2DCanvas(
+function renderArch2DCanvasSingle(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -344,7 +357,19 @@ export function renderArch2DCanvas(
   }
 
   // 6. Multi-Layer Walls
-  const drawWall = (w: Wall2D, ghost = false) => {
+  type GhostDiffStyle = false | "added" | "modified" | "removed";
+  const ghostStroke = (style: Exclude<GhostDiffStyle, false>): string => {
+    if (style === "added") return darkMode ? "#4ADE80" : "#16A34A";
+    if (style === "modified") return darkMode ? "#F5B94A" : "#D97706";
+    return darkMode ? "#F87171" : "#DC2626";
+  };
+  const ghostFill = (style: Exclude<GhostDiffStyle, false>): string => {
+    if (style === "added") return "rgba(22, 163, 74, 0.18)";
+    if (style === "modified") return "rgba(217, 119, 6, 0.18)";
+    return "rgba(220, 38, 38, 0.14)";
+  };
+
+  const drawWall = (w: Wall2D, ghost: GhostDiffStyle = false) => {
     const pen = resolvePen(w.layer, w.color_hex, w.lineweight_mm ?? 0.5);
     if (pen.frozen) return;
     const isSelected = selectedSet.has(w.entity_id);
@@ -374,8 +399,8 @@ export function renderArch2DCanvas(
 
     ctx.save();
     if (ghost) {
-      ctx.globalAlpha = 0.55;
-      ctx.setLineDash([5, 4]);
+      ctx.globalAlpha = ghost === "removed" ? 0.5 : 0.65;
+      ctx.setLineDash(ghost === "removed" ? [3, 3] : [5, 4]);
     }
     ctx.beginPath();
     ring.forEach((pt, i) => {
@@ -385,15 +410,21 @@ export function renderArch2DCanvas(
     });
     ctx.closePath();
     ctx.fillStyle = ghost
-      ? "rgba(14, 165, 233, 0.25)"
+      ? ghostFill(ghost)
       : isSelected
-        ? darkMode ? "rgba(255, 255, 255, 0.16)" : "rgba(15, 118, 110, 0.22)"
+        ? darkMode ? "rgba(117, 212, 197, 0.18)" : "rgba(15, 118, 110, 0.22)"
         : darkMode
           ? "rgba(51, 65, 85, 0.7)"
           : "rgba(15, 23, 42, 0.12)";
     ctx.fill();
-    ctx.strokeStyle = ghost ? (darkMode ? "#38BDF8" : "#0284c7") : isSelected ? (darkMode ? "#FFFFFF" : "#0f766e") : isHovered ? (darkMode ? "#38BDF8" : "#0284c7") : pen.color;
-    ctx.lineWidth = isSelected ? pen.pxWidth + 1.2 : pen.pxWidth;
+    ctx.strokeStyle = ghost
+      ? ghostStroke(ghost)
+      : isSelected
+        ? darkMode ? "#75D4C5" : "#0f766e"
+        : isHovered
+          ? darkMode ? "#38BDF8" : "#0284c7"
+          : pen.color;
+    ctx.lineWidth = ghost ? Math.max(1.8, pen.pxWidth) : isSelected ? pen.pxWidth + 1.2 : pen.pxWidth;
     ctx.stroke();
 
     // Multi-layer cavity divider lines
@@ -498,21 +529,27 @@ export function renderArch2DCanvas(
   }
 
   // 8. CAD Entities
-  const drawEntity = (ent: CadEntity, ghost = false) => {
+  const drawEntity = (ent: CadEntity, ghost: GhostDiffStyle = false) => {
     const pen = resolvePen(ent.layer, ent.color_hex, ent.lineweight_mm);
     if (pen.frozen) return;
     const isSel = selectedSet.has(ent.entity_id);
     const isHov = state.hoveredId === ent.entity_id;
-    const strokeCol = ghost ? (darkMode ? "#38BDF8" : "#0284c7") : isSel ? (darkMode ? "#FFFFFF" : "#0f766e") : isHov ? (darkMode ? "#38BDF8" : "#0284c7") : pen.color;
+    const strokeCol = ghost
+      ? ghostStroke(ghost)
+      : isSel
+        ? darkMode ? "#75D4C5" : "#0f766e"
+        : isHov
+          ? darkMode ? "#38BDF8" : "#0284c7"
+          : pen.color;
 
     ctx.save();
     if (ghost) {
-      ctx.globalAlpha = 0.6;
-      ctx.setLineDash([5, 4]);
+      ctx.globalAlpha = ghost === "removed" ? 0.55 : 0.72;
+      ctx.setLineDash(ghost === "removed" ? [3, 3] : [5, 4]);
     }
     ctx.strokeStyle = strokeCol;
     ctx.fillStyle = strokeCol;
-    ctx.lineWidth = isSel ? pen.pxWidth + 1.2 : pen.pxWidth;
+    ctx.lineWidth = ghost ? Math.max(1.8, pen.pxWidth) : isSel ? pen.pxWidth + 1.2 : pen.pxWidth;
 
     switch (ent.kind) {
       case "line": {
@@ -547,6 +584,39 @@ export function renderArch2DCanvas(
       }
       case "arc": {
         const pts = tessellateArc(ent.center, ent.radius_m, ent.start_deg, ent.end_deg, 0.01);
+        if (pts.length >= 2) {
+          ctx.beginPath();
+          pts.forEach((p, idx) => {
+            const [sx, sy] = toScr(p);
+            if (idx === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          });
+          ctx.stroke();
+        }
+        break;
+      }
+      case "bspline": {
+        const pts = evaluateBSpline(ent.control_points, ent.degree ?? 3, ent.knots, ent.weights, 48);
+        if (pts.length >= 2) {
+          ctx.beginPath();
+          pts.forEach((p, idx) => {
+            const [sx, sy] = toScr(p);
+            if (idx === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          });
+          ctx.stroke();
+        }
+        break;
+      }
+      case "ellipse": {
+        const pts = evaluateEllipse(
+          ent.center,
+          ent.major_axis,
+          ent.ratio,
+          ent.start_param ?? 0,
+          ent.end_param ?? Math.PI * 2,
+          64,
+        );
         if (pts.length >= 2) {
           ctx.beginPath();
           pts.forEach((p, idx) => {
@@ -601,7 +671,7 @@ export function renderArch2DCanvas(
         const [sd1x, sd1y] = toScr(d1);
         const [sd2x, sd2y] = toScr(d2);
 
-        ctx.strokeStyle = isSel ? (darkMode ? "#FFFFFF" : "#0f766e") : darkMode ? "#F87171" : "#dc2626";
+        ctx.strokeStyle = isSel ? (darkMode ? "#75D4C5" : "#0f766e") : darkMode ? "#F87171" : "#dc2626";
         ctx.lineWidth = 1.0;
         ctx.beginPath();
         // Extension lines
@@ -669,30 +739,52 @@ export function renderArch2DCanvas(
         break;
       }
       case "section_cut_marker": {
-        const [ax, ay] = toScr(ent.start);
-        const [bx, by] = toScr(ent.end);
-        ctx.strokeStyle = darkMode ? "#FFFFFF" : "#0f766e";
+        const rawPath =
+          ent.path_points && ent.path_points.length >= 2
+            ? ent.path_points
+            : [ent.start, ent.end];
+        const drawPts =
+          ent.is_curved && rawPath.length >= 3
+            ? evaluateBSpline(rawPath, Math.min(3, rawPath.length - 1), undefined, undefined, 48)
+            : rawPath;
+        const [ax, ay] = toScr(drawPts[0]);
+        const [bx, by] = toScr(drawPts[drawPts.length - 1]);
+        ctx.save();
+        ctx.strokeStyle = darkMode ? "#38bdf8" : "#0f766e";
         ctx.lineWidth = 2.0;
         ctx.setLineDash([10, 4, 2, 4]);
         ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
+        drawPts.forEach((pt, idx) => {
+          const [sx, sy] = toScr(pt);
+          if (idx === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
         ctx.stroke();
         ctx.setLineDash([]);
+        const tag = ent.section_label.split("-")[0] || "A";
         for (const [px, py] of [
           [ax, ay],
           [bx, by],
         ]) {
-          ctx.fillStyle = darkMode ? "#FFFFFF" : "#0f766e";
+          ctx.fillStyle = darkMode ? "#38bdf8" : "#0f766e";
           ctx.beginPath();
           ctx.arc(px, py, 9, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = "#ffffff";
+          ctx.fillStyle = darkMode ? "#0b1120" : "#ffffff";
           ctx.font = "700 9px sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(ent.section_label.split("-")[0] || "A", px, py);
+          ctx.fillText(tag, px, py);
         }
+        if (typeof ent.pitch_deg === "number" && Math.abs(ent.pitch_deg - 90) > 1) {
+          const midPt = drawPts[Math.floor(drawPts.length / 2)];
+          const [mx, my] = toScr(midPt);
+          ctx.fillStyle = darkMode ? "#bae6fd" : "#0f766e";
+          ctx.font = "600 9px monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(`${ent.section_label} · ${Math.round(ent.pitch_deg)}°`, mx, my - 10);
+        }
+        ctx.restore();
         break;
       }
       case "leader": {
@@ -720,17 +812,41 @@ export function renderArch2DCanvas(
     drawEntity(ent, false);
   }
 
-  // 9. Ghost Proposal Diff Overlay
+  // 9. Ghost Proposal Diff Overlay (added / modified / removed)
   if (state.ghostProposal) {
-    const baseIds = new Set([
-      ...doc.entities.map((e) => e.entity_id),
-      ...(doc.walls ?? []).map((w) => w.entity_id),
-    ]);
+    const baseWallsMap = new Map((doc.walls ?? []).map((w) => [w.entity_id, w]));
+    const baseEntsMap = new Map(doc.entities.map((e) => [e.entity_id, e]));
+    const prevWallsMap = new Map((state.ghostProposal.previewDoc.walls ?? []).map((w) => [w.entity_id, w]));
+    const prevEntsMap = new Map(state.ghostProposal.previewDoc.entities.map((e) => [e.entity_id, e]));
+    const addedSet = new Set(state.ghostProposal.addedIds ?? []);
+    const modifiedSet = new Set(state.ghostProposal.modifiedIds ?? []);
+    const removedSet = new Set(state.ghostProposal.removedIds ?? []);
+
     for (const w of state.ghostProposal.previewDoc.walls ?? []) {
-      if (!baseIds.has(w.entity_id)) drawWall(w, true);
+      const baseW = baseWallsMap.get(w.entity_id);
+      if (!baseW || addedSet.has(w.entity_id)) {
+        drawWall(w, "added");
+      } else if (modifiedSet.has(w.entity_id) || JSON.stringify(baseW) !== JSON.stringify(w)) {
+        drawWall(w, "modified");
+      }
     }
     for (const e of state.ghostProposal.previewDoc.entities) {
-      if (!baseIds.has(e.entity_id)) drawEntity(e, true);
+      const baseE = baseEntsMap.get(e.entity_id);
+      if (!baseE || addedSet.has(e.entity_id)) {
+        drawEntity(e, "added");
+      } else if (modifiedSet.has(e.entity_id) || JSON.stringify(baseE) !== JSON.stringify(e)) {
+        drawEntity(e, "modified");
+      }
+    }
+    for (const w of doc.walls ?? []) {
+      if (removedSet.has(w.entity_id) || !prevWallsMap.has(w.entity_id)) {
+        drawWall(w, "removed");
+      }
+    }
+    for (const e of doc.entities) {
+      if (removedSet.has(e.entity_id) || !prevEntsMap.has(e.entity_id)) {
+        drawEntity(e, "removed");
+      }
     }
   }
 
@@ -760,26 +876,42 @@ export function renderArch2DCanvas(
     }
     if (state.showEgress) {
       for (const eg of summary.egressPaths) {
-        if (eg.points.length < 2) continue;
+        if (eg.points.length === 0) continue;
+        const isPending = eg.status === "pending";
+        const isOk = !isPending && eg.ok;
+        const strokeColor = isPending ? "#D97706" : isOk ? "#ea580c" : "#DC2626";
         ctx.save();
-        ctx.strokeStyle = eg.ok ? "#ea580c" : "#dc2626";
+        ctx.strokeStyle = strokeColor;
         ctx.setLineDash([6, 4]);
         ctx.lineWidth = 2;
-        ctx.beginPath();
-        eg.points.forEach((p, idx) => {
-          const [sx, sy] = toScr(p);
-          if (idx === 0) ctx.moveTo(sx, sy);
-          else ctx.lineTo(sx, sy);
-        });
-        ctx.stroke();
-        const mid = toScr([
-          0.5 * (eg.points[0][0] + eg.points[1][0]),
-          0.5 * (eg.points[0][1] + eg.points[1][1]),
-        ]);
+        if (eg.points.length >= 2) {
+          ctx.beginPath();
+          eg.points.forEach((p, idx) => {
+            const [sx, sy] = toScr(p);
+            if (idx === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          });
+          ctx.stroke();
+        }
+        const midIdx = Math.max(0, Math.floor((eg.points.length - 1) / 2));
+        const mid =
+          eg.points.length >= 2
+            ? toScr([
+                0.5 * (eg.points[midIdx][0] + eg.points[midIdx + 1][0]),
+                0.5 * (eg.points[midIdx][1] + eg.points[midIdx + 1][1]),
+              ])
+            : toScr(eg.points[0]);
         ctx.setLineDash([]);
-        ctx.fillStyle = "#ea580c";
+        ctx.fillStyle = strokeColor;
         ctx.font = "600 10px monospace";
-        ctx.fillText(`Egress ${eg.length_m.toFixed(1)} m ✓`, mid[0] + 4, mid[1] - 6);
+        const label = isPending
+          ? "Egress Pending"
+          : isOk
+            ? `Egress ${eg.length_m.toFixed(1)} m ✓`
+            : Number.isFinite(eg.length_m)
+              ? `Egress ${eg.length_m.toFixed(1)} m ✕`
+              : "Egress Blocked ✕";
+        ctx.fillText(label, mid[0] + 4, mid[1] - 6);
         ctx.restore();
       }
     }
@@ -815,6 +947,7 @@ export function renderArch2DCanvas(
     ctx.lineTo(nxTip, nyTip);
     ctx.stroke();
 
+    const activeTag = state.activeSectionLabel?.split("-")[0] || "A";
     for (const [px, py] of [
       [ax, ay],
       [bx, by],
@@ -827,7 +960,65 @@ export function renderArch2DCanvas(
       ctx.font = "700 10px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("A", px, py);
+      ctx.fillText(activeTag, px, py);
+    }
+    ctx.restore();
+  }
+
+  // 11b. Active Named Section Planes (A-A, B-B, C-C) including curved/oblique cuts
+  for (const sec of state.namedSectionPlanes ?? []) {
+    if (!sec.active) continue;
+    const tag = sec.label.split("-")[0] || sec.id;
+    const nLen = Math.hypot(sec.nxEnu, sec.nyEnu) || 1;
+    const nx = (sec.nxEnu / nLen) * (sec.flipped ? -1 : 1);
+    const ny = (sec.nyEnu / nLen) * (sec.flipped ? -1 : 1);
+    const drawPts =
+      sec.pathPointsEnu && sec.pathPointsEnu.length >= 2
+        ? sec.pathPointsEnu.length >= 3
+          ? evaluateBSpline(sec.pathPointsEnu, Math.min(3, sec.pathPointsEnu.length - 1), undefined, undefined, 48)
+          : sec.pathPointsEnu
+        : (() => {
+            const tx = -ny;
+            const ty = nx;
+            const halfSpan = Math.max(6, sheetWorldW * 0.38);
+            return [
+              [sec.pxEnu - tx * halfSpan, sec.pyEnu - ty * halfSpan] as Point2D,
+              [sec.pxEnu + tx * halfSpan, sec.pyEnu + ty * halfSpan] as Point2D,
+            ];
+          })();
+    const [ax, ay] = toScr(drawPts[0]);
+    const [bx, by] = toScr(drawPts[drawPts.length - 1]);
+    const [mx, my] = toScr([sec.pxEnu, sec.pyEnu]);
+    const [nxTip, nyTip] = toScr([sec.pxEnu + nx * 1.2, sec.pyEnu + ny * 1.2]);
+    ctx.save();
+    ctx.strokeStyle = darkMode ? "#38bdf8" : "#0284c7";
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([8, 4, 2, 4]);
+    ctx.beginPath();
+    drawPts.forEach((pt, idx) => {
+      const [sx, sy] = toScr(pt);
+      if (idx === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(mx, my);
+    ctx.lineTo(nxTip, nyTip);
+    ctx.stroke();
+    for (const [px, py] of [
+      [ax, ay],
+      [bx, by],
+    ]) {
+      ctx.fillStyle = darkMode ? "#38bdf8" : "#0284c7";
+      ctx.beginPath();
+      ctx.arc(px, py, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = darkMode ? "#0b1120" : "#ffffff";
+      ctx.font = "700 9px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tag, px, py);
     }
     ctx.restore();
   }
@@ -855,18 +1046,45 @@ export function renderArch2DCanvas(
   // 13. Draft Rubber-Band Preview & OSNAP Badge & Dynamic Input HUD
   if (state.draftPoints.length > 0 && state.cursorWorld) {
     ctx.save();
-    ctx.strokeStyle = darkMode ? "#FFFFFF" : "#0f766e";
+    ctx.strokeStyle = darkMode ? "#75D4C5" : "#0f766e";
     ctx.lineWidth = 1.6;
     ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    state.draftPoints.forEach((p, idx) => {
-      const [sx, sy] = toScr(p);
-      if (idx === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
-    });
-    const [cx, cy] = toScr(state.cursorWorld);
-    ctx.lineTo(cx, cy);
-    ctx.stroke();
+    if (state.draftTool === "ellipse" && state.draftPoints.length === 1) {
+      const center = state.draftPoints[0];
+      const maj: Point2D = [state.cursorWorld[0] - center[0], state.cursorWorld[1] - center[1]];
+      const pts = evaluateEllipse(center, maj, 0.5, 0, Math.PI * 2, 48);
+      if (pts.length >= 2) {
+        ctx.beginPath();
+        pts.forEach((p, idx) => {
+          const [sx, sy] = toScr(p);
+          if (idx === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke();
+      }
+    } else if (state.draftTool === "spline" && state.draftPoints.length >= 2) {
+      const ctrl = [...state.draftPoints, state.cursorWorld];
+      const pts = evaluateBSpline(ctrl, Math.min(3, ctrl.length - 1), undefined, undefined, 48);
+      if (pts.length >= 2) {
+        ctx.beginPath();
+        pts.forEach((p, idx) => {
+          const [sx, sy] = toScr(p);
+          if (idx === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke();
+      }
+    } else {
+      ctx.beginPath();
+      state.draftPoints.forEach((p, idx) => {
+        const [sx, sy] = toScr(p);
+        if (idx === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      });
+      const [cx, cy] = toScr(state.cursorWorld);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -925,5 +1143,98 @@ export function renderArch2DCanvas(
     ctx.restore();
   }
 
+  ctx.restore();
+}
+
+export function renderArch2DCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  state: Arch2DRenderState,
+): void {
+  const cmp = state.compareOverlay;
+  if (!cmp?.active || !cmp.afterDoc) {
+    renderArch2DCanvasSingle(ctx, width, height, state);
+    return;
+  }
+
+  if (cmp.mode === "before") {
+    renderArch2DCanvasSingle(ctx, width, height, {
+      ...state,
+      ghostProposal: null,
+      compareOverlay: null,
+    });
+    return;
+  }
+
+  if (cmp.mode === "after") {
+    renderArch2DCanvasSingle(ctx, width, height, {
+      ...state,
+      doc: cmp.afterDoc,
+      ghostProposal: null,
+      compareOverlay: null,
+    });
+    return;
+  }
+
+  if (cmp.mode === "overlay") {
+    renderArch2DCanvasSingle(ctx, width, height, {
+      ...state,
+      ghostProposal: state.ghostProposal ?? {
+        proposalId: "compare-overlay",
+        label: "Staged",
+        ops: [],
+        previewDoc: cmp.afterDoc,
+        createdAt: "",
+      },
+      compareOverlay: null,
+    });
+    return;
+  }
+
+  // Split-Wipe: clip left [0 .. splitX] to Before (saved) and right [splitX .. width] to After (staged)
+  const clampedRatio = Number.isFinite(cmp.splitRatio)
+    ? Math.min(1, Math.max(0, cmp.splitRatio))
+    : 0.5;
+  const splitX = Math.round(clampedRatio * width);
+  const canClip = typeof ctx.rect === "function" && typeof ctx.clip === "function";
+
+  // Left (Before)
+  ctx.save();
+  if (canClip) {
+    ctx.beginPath();
+    ctx.rect(0, 0, splitX, height);
+    ctx.clip();
+  }
+  renderArch2DCanvasSingle(ctx, width, height, {
+    ...state,
+    ghostProposal: null,
+    compareOverlay: null,
+  });
+  ctx.restore();
+
+  // Right (After)
+  ctx.save();
+  if (canClip) {
+    ctx.beginPath();
+    ctx.rect(splitX, 0, Math.max(0, width - splitX), height);
+    ctx.clip();
+  }
+  renderArch2DCanvasSingle(ctx, width, height, {
+    ...state,
+    doc: cmp.afterDoc,
+    ghostProposal: null,
+    compareOverlay: null,
+  });
+  ctx.restore();
+
+  // Crisp split divider line
+  ctx.save();
+  ctx.strokeStyle = state.darkMode ? "#38BDF8" : "#0F766E";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(splitX, 0);
+  ctx.lineTo(splitX, height);
+  ctx.stroke();
   ctx.restore();
 }

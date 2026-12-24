@@ -11,9 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.core.project_access import (
     ALL_STUDIOS,
-    ROLE_RANK,
-    require_project_access,
-    resolve_project_membership,
+    ProjectCapability,
+    require_project_capability,
 )
 from app.db.models import CadEntityLock, ModelElementLease, Project
 from app.services.cad_kernel.models import (
@@ -105,44 +104,38 @@ def require_cad_access(
     min_role: str = "viewer",
     studio_id: str | None = "architecture",
 ) -> tuple[Project, str, list[str]]:
-    """Verify project membership, minimum role, and studio access."""
+    """Verify project membership, capability matrix, and studio access without ROLE_RANK."""
     resolved_studio = _validate_studio_id(studio_id) if studio_id is not None else None
-    project, role, allowed_studios = resolve_project_membership(db, project_id, user_id)
-    if ROLE_RANK.get(role, -1) < ROLE_RANK.get(min_role, 99):
+    capability_map: dict[str, ProjectCapability] = {
+        "viewer": "project:read",
+        "reviewer": "cad2d:markup_review",
+        "editor": "cad2d:publish_cde",
+        "owner": "project:admin",
+    }
+    capability = capability_map.get(min_role)
+    if capability is None:
         raise HTTPException(
             status_code=403,
             detail={
                 "code": "INSUFFICIENT_PROJECT_ROLE",
-                "message": f"Role '{role}' cannot perform this action; requires '{min_role}' or higher.",
+                "message": f"Role cannot perform this action; unknown required role '{min_role}'.",
                 "required_role": min_role,
-                "actual_role": role,
             },
         )
-    if resolved_studio is not None and role != "owner":
-        # Reviewers with empty allowed_studios may still annotate on review layers;
-        # if explicit studios are assigned, the target studio must be included.
-        if role == "reviewer":
-            if allowed_studios and resolved_studio not in allowed_studios:
-                raise HTTPException(
-                    status_code=403,
-                    detail={
-                        "code": "STUDIO_ACCESS_DENIED",
-                        "message": f"User does not have access to the '{resolved_studio}' studio on this project.",
-                        "studio_id": resolved_studio,
-                        "allowed_studios": allowed_studios,
-                    },
-                )
-        elif resolved_studio not in allowed_studios:
-            raise HTTPException(
-                status_code=403,
-                detail={
-                    "code": "STUDIO_ACCESS_DENIED",
-                    "message": f"User does not have access to the '{resolved_studio}' studio on this project.",
-                    "studio_id": resolved_studio,
-                    "allowed_studios": allowed_studios,
-                },
-            )
-    return project, role, allowed_studios
+    try:
+        return require_project_capability(
+            db,
+            project_id,
+            user_id,
+            capability,
+            studio_id=resolved_studio,
+        )
+    except HTTPException as exc:
+        if exc.status_code == 403 and isinstance(exc.detail, dict) and exc.detail.get("code") == "INSUFFICIENT_PROJECT_ROLE":
+            detail = dict(exc.detail)
+            detail["required_role"] = min_role
+            raise HTTPException(status_code=403, detail=detail) from exc
+        raise
 
 
 def _index_document_targets(

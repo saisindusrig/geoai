@@ -950,10 +950,13 @@ def _build_tier1_subsurface(
         comp["material_family"] = "concrete"
         comp["universal"]["material"]["family"] = "concrete"
         comp["universal"]["material"]["grade"] = "M50 Non-Shrink Grout"
-        comp["universal"].setdefault("ifc", {}).update(
+        u_bim = comp["universal"].setdefault("bim", {})
+        u_bim["ifc_entity"] = "IfcDiscreteAccessory"
+        u_bim["ifc_predefined_type"] = "SHIM"
+        u_bim.setdefault("properties", {}).update(
             {
-                "entity": "IFCDISCRETEACCESSORY",
-                "predefined_type": "SHIM",
+                "ifc_entity": "IFCDISCRETEACCESSORY",
+                "ifc_predefined_type": "SHIM",
             }
         )
         comp.setdefault("metadata", {})["ifc_entity"] = "IFCDISCRETEACCESSORY"

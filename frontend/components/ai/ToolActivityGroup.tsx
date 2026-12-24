@@ -40,6 +40,13 @@ export const PASSIVE_READ_TOOLS = new Set([
   "record_drawing_brief",
 ]);
 
+function sanitizeInternalToolError(rawError?: string): string {
+  const err = (rawError || "").trim();
+  if (!err) return "Retry required";
+  // Strip raw snake_case internal tool identifiers from user-visible labels
+  return err.replace(/\b[a-z0-9]+(?:_[a-z0-9]+)+\b/g, (token) => formatToolBadgeLabel(token));
+}
+
 function summarizeToolEvent(event: AssistantEvent): string {
   const base = formatToolBadgeLabel(event.name);
   const res = event.result;
@@ -158,8 +165,8 @@ export default function ToolActivityGroup({
                   <span className="ml-1.5 text-[#64748B] dark:text-[#B8C0CC]">— {summarizeToolEvent(ev)}</span>
                 )}
                 {!ev.ok && (
-                  <span className="ml-1.5 text-amber-700 dark:text-[#FCD581]">
-                    {selfCorrected ? "Schema normalized on retry" : ev.error || "Retry required"}
+                  <span className="ml-1.5 text-warning-text">
+                    {selfCorrected ? "Schema normalized on retry" : sanitizeInternalToolError(ev.error)}
                   </span>
                 )}
               </div>

@@ -33,6 +33,7 @@ import type {
 import type { SiteSuggestion } from "@/lib/site-suggestions";
 import { generateSiteSuggestions } from "@/lib/site-suggestions";
 import { useProjectStore } from "@/stores/projectStore";
+import type { Staged3DDiffSummary } from "@/stores/slices/draftWorkspaceSlice";
 import { computeScaleBar, toUtm } from "@/lib/geo/utm";
 import { basemapFor3d, type MapBasemap } from "@/lib/map-imagery";
 import MapStyleToggle from "@/components/ui/map-style-toggle";
@@ -55,9 +56,12 @@ export interface MapViewerAreaProps {
   showSuggestionsPanel?: boolean;
   editor?: EditableModelEditor;
   editableModel?: EditableModelDocument | null;
+  scenarioId?: number | null;
   modelRevisionId?: number;
   selectedComponentIds?: string[];
   onSelectComponent?: (id: string | null, additive?: boolean) => void;
+  isDraftPreviewActive?: boolean;
+  staged3dDiff?: Staged3DDiffSummary | null;
 }
 
 export default function MapViewerArea({
@@ -74,9 +78,12 @@ export default function MapViewerArea({
   showSuggestionsPanel = true,
   editor,
   editableModel,
+  scenarioId,
   modelRevisionId,
   selectedComponentIds = [],
   onSelectComponent,
+  isDraftPreviewActive,
+  staged3dDiff,
 }: MapViewerAreaProps) {
   const projectLng = project.center_lng ?? 77.5946;
   const projectLat = project.center_lat ?? 12.9716;
@@ -667,6 +674,7 @@ export default function MapViewerArea({
           <CesiumView
             key={project.id}
             projectId={project.id}
+            scenarioId={scenarioId ?? editableModel?.scenario_id ?? null}
             center={mapCenter}
             terrainExaggeration={terrainExaggeration}
             basemap={basemapFor3d(activeBasemap)}
@@ -686,6 +694,8 @@ export default function MapViewerArea({
             modelRevisionId={modelRevisionId}
             selectedComponentIds={selectedComponentIds}
             onSelectComponent={onSelectComponent}
+            isDraftPreviewActive={isDraftPreviewActive}
+            staged3dDiff={staged3dDiff}
           />
         )}
       </div>

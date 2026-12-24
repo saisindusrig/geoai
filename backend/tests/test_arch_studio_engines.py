@@ -626,3 +626,39 @@ def test_arch_sheet_generator_emits_valid_svg_ac1015_dxf_2d_views_and_schedules(
 
     # Standalone schedule builder matches
     assert len(generate_arch_schedules(model)) == 4
+
+    # Wave 3: Grouped door/window mark summary (e.g. D01×2) & room deduplication
+    from app.services.design.arch_sheet_generator import generate_arch_door_summary_schedule
+    from app.services.design.arch_sheet_publisher import (
+        build_sheet_schedules,
+        deduplicate_rooms,
+        publish_sheet_batch_zip,
+    )
+    from app.services.cad_kernel.models import CadDocumentV1, CadSheetSpec, Opening2D, RoomZone2D
+
+    assert "arch_door_summary_schedule" in drawing_set
+    door_summary = generate_arch_door_summary_schedule(model)
+    assert door_summary["schedule_id"] == "arch_door_summary_schedule"
+    assert all("label" in r and "count" in r and "×" in r["label"] for r in door_summary["rows"])
+
+    dup_doc = CadDocumentV1(
+        sheets=[CadSheetSpec(sheet_id="A-101", title="Ground Plan", paper_size="A3", scale_label="1:100")],
+        openings=[
+            Opening2D(entity_id="d1", host_wall_id="w1", opening_kind="door", offset_m=1.0, width_m=1.0, height_m=2.1, tag="D01"),
+            Opening2D(entity_id="d2", host_wall_id="w1", opening_kind="door", offset_m=3.0, width_m=1.0, height_m=2.1, tag="D01"),
+            Opening2D(entity_id="d3", host_wall_id="w2", opening_kind="door", offset_m=1.0, width_m=0.9, height_m=2.1, tag="D02"),
+        ],
+        rooms=[
+            RoomZone2D(entity_id="r1", room_id="r1", name="Office", polygon_xy=[(0, 0), (4, 0), (4, 4), (0, 4)], area_m2=16.0, perimeter_m=16.0),
+            RoomZone2D(entity_id="r2", room_id="r2", name="Office", polygon_xy=[(0, 0), (4, 0), (4, 4), (0, 4)], area_m2=16.0, perimeter_m=16.0),
+        ],
+    )
+    assert len(deduplicate_rooms(dup_doc.rooms)) == 1
+    pub_scheds = build_sheet_schedules(dup_doc)
+    labels = [r["label"] for r in pub_scheds["door_summary"]]
+    assert "D01×2" in labels
+    assert "D02×1" in labels
+    assert len(pub_scheds["arch_room_schedule"]["rows"]) == 1
+    _zip_b, manifest = publish_sheet_batch_zip(dup_doc, project_id=1, revision_id=1, journal_seq=1)
+    assert "schedules" in manifest
+    assert manifest["schedules"]["door_summary"] == pub_scheds["door_summary"]

@@ -26,7 +26,13 @@ import {
   type GenerationEvaluation,
   type RoutingIssue,
 } from "@/components/workspace/GenerationFeedback";
-import type { AssistantContext, ToolResult, UniversalBoqItem } from "@/lib/site-assistant";
+import {
+  acceptAssistantDraft,
+  dismissAssistantDraft,
+  type AssistantContext,
+  type ToolResult,
+  type UniversalBoqItem,
+} from "@/lib/site-assistant";
 import { VerificationSummaryCard } from "./UniversalEngineeringCards";
 
 type Item = {
@@ -488,26 +494,48 @@ export function ProposalReview({
   result,
   context,
   busy,
+  actorRole,
   superseded = false,
   hideVerificationCard = false,
   taskFailed = false,
   onApproved,
+  onDismissed,
   onExportDossier,
   onRequestFix,
 }: {
   result: ToolResult;
   context: AssistantContext;
   busy: boolean;
+  actorRole?: "owner" | "editor" | "reviewer" | "viewer";
   superseded?: boolean;
   hideVerificationCard?: boolean;
   taskFailed?: boolean;
   onApproved?: (outcome: ToolResult) => void;
+  onDismissed?: () => void;
   onExportDossier?: () => void;
   onRequestFix?: (prompt: string) => void;
 }) {
+  const pipelineActorRole = useProjectStore((s) => s.pipelineActorRole);
+  const studioWorkingStates = useProjectStore((s) => s.studioWorkingStates);
+  const activeStudio = useProjectStore((s) => s.activeStudio);
+  const effectiveRole =
+    actorRole ??
+    studioWorkingStates[activeStudio]?.permissions?.role ??
+    pipelineActorRole ??
+    "viewer";
+  const isProjectOwner = effectiveRole === "owner";
+  const isEditor = effectiveRole === "editor";
+  const isNewProjectDraft = result.draft?.targetScope === "new_project";
+  const canAcceptDraft = isProjectOwner || isEditor || isNewProjectDraft;
+  const draftAcceptTarget: "project_head" | "working_branch" | "new_project" = isNewProjectDraft
+    ? "new_project"
+    : isProjectOwner
+      ? "project_head"
+      : "working_branch";
   const [pending, setPending] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [outcome, setOutcome] = useState<ToolResult>();
+  const [dismissed, setDismissed] = useState(false);
   const [error, setError] = useState("");
   const [issue, setIssue] = useState<RoutingIssue>();
   const [expandedSuperseded, setExpandedSuperseded] = useState(false);
@@ -620,6 +648,40 @@ export function ProposalReview({
     setIssue(undefined);
     setError("");
     try {
+      if (result.draftId) {
+        const clientReqId =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? `accept-${crypto.randomUUID()}`
+            : `accept-${Date.now()}`;
+        const receipt = await acceptAssistantDraft(result.draftId, {
+          clientRequestId: clientReqId,
+          target: draftAcceptTarget,
+          expectedPackageHash:
+            result.reviewPackage?.packageHash ??
+            result.draft?.packageHash ??
+            result.packageHash ??
+            "",
+        });
+        const store = useProjectStore.getState();
+        store.setLatestReceipt(receipt);
+        if (result.draft) {
+          store.setActiveDraft({ ...result.draft, status: "ACCEPTED" });
+        }
+        const draftOutcome: ToolResult = {
+          ...result,
+          kind: "universal_structure_synthesized",
+          revisionId: receipt.modelRevisionId ?? undefined,
+          revisionNumber: receipt.modelRevisionId ?? undefined,
+          projectId: receipt.projectId,
+        };
+        setOutcome(draftOutcome);
+        onApproved?.(draftOutcome);
+        window.dispatchEvent(
+          new CustomEvent("geoai:model-updated", { detail: { ...draftOutcome, forceRefresh: true } }),
+        );
+        return;
+      }
+
       const accepted = await api.post<ToolResult>("/api/assistant/approve-proposal", {
         ...context,
         task_id: result.taskId,
@@ -676,6 +738,48 @@ export function ProposalReview({
     } finally {
       setPending(false);
     }
+  }
+
+  async function dismiss() {
+    setPending(true);
+    setError("");
+    try {
+      if (result.draftId) {
+        await dismissAssistantDraft(result.draftId);
+        const store = useProjectStore.getState();
+        if (store.activeDraft?.draftId === result.draftId) {
+          store.setActiveDraft(null);
+          store.setActiveReviewPackage(null);
+          store.setIsDraftPreviewActive(false);
+        }
+      }
+      setDismissed(true);
+      onDismissed?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not dismiss draft proposal.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function openCombinedDrawer() {
+    const store = useProjectStore.getState();
+    if (result.draft) store.setActiveDraft(result.draft);
+    if (result.reviewPackage) store.setActiveReviewPackage(result.reviewPackage);
+    if (Array.isArray(result.conflicts)) store.setConflicts(result.conflicts);
+    store.setIsDraftPreviewActive(true);
+    store.setReviewDrawerOpen(true);
+  }
+
+  if (dismissed) {
+    return (
+      <div
+        role="status"
+        className="my-1.5 rounded-lg border border-border bg-background-secondary px-3 py-2 text-xs text-muted-foreground"
+      >
+        Draft proposal dismissed. Saved model and unsaved local edits remain unchanged.
+      </div>
+    );
   }
 
   if (outcome) {
@@ -882,29 +986,59 @@ export function ProposalReview({
               )}
             </div>
           ) : (
-            <button
-              type="button"
-              disabled={pending || busy}
-              onClick={() => void approve()}
-              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0D655E] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
-            >
-              {pending ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <div className="flex flex-wrap items-center gap-2">
+              {result.draftId && !canAcceptDraft ? (
+                <span className="rounded-md border border-border bg-background-secondary px-2.5 py-2 text-xs font-medium text-muted-foreground">
+                  Pending Owner Acceptance
+                </span>
               ) : (
-                <CheckCircle2 className="h-3.5 w-3.5" />
+                <button
+                  type="button"
+                  disabled={pending || busy}
+                  onClick={() => void approve()}
+                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F766E] px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0D655E] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
+                >
+                  {pending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {pending
+                      ? elapsedSec >= 3
+                        ? `Compiling & saving 3D model (${elapsedSec}s)…`
+                        : "Submitting…"
+                      : result.draftId
+                        ? isProjectOwner || isNewProjectDraft
+                          ? "Accept Working Revision"
+                          : "Save to Studio Draft & Submit for Owner"
+                        : check
+                          ? "Run reviewed check"
+                          : isUniversalSynthesis
+                            ? "Approve & Save 3D Model"
+                            : "Approve and apply change"}
+                  </span>
+                </button>
               )}
-              <span>
-                {pending
-                  ? elapsedSec >= 3
-                    ? `Compiling & saving 3D model (${elapsedSec}s)…`
-                    : "Submitting…"
-                  : check
-                    ? "Run reviewed check"
-                    : isUniversalSynthesis
-                      ? "Approve & Save 3D Model"
-                      : "Approve and apply change"}
-              </span>
-            </button>
+              {result.draftId && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={openCombinedDrawer}
+                  className="cursor-pointer rounded-lg border border-border bg-background-secondary px-2.5 py-2 text-xs font-medium text-foreground transition hover:bg-surface-hover disabled:opacity-50"
+                >
+                  Open Draft Review
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={pending || busy}
+                onClick={() => void dismiss()}
+                className="cursor-pointer rounded-lg border border-border bg-card px-2.5 py-2 text-xs font-medium text-muted-foreground transition hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
+              >
+                Dismiss
+              </button>
+            </div>
           )}
 
           {error && (

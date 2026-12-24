@@ -1,5 +1,9 @@
 import type { GeneratedFileInfo, JobStatus, ScenarioSummary } from "@/lib/types";
 
+export type ScopedGeneratedFileInfo = GeneratedFileInfo & {
+  model_revision_id?: number | null;
+};
+
 export type ModelUrlSource =
   | "job_final"
   | "job_preview"
@@ -7,7 +11,6 @@ export type ModelUrlSource =
   | "scenario_detail_model_url"
   | "scenario_summary"
   | "project_files"
-  | "latest_summary"
   | null;
 
 export interface ResolvedModelUrls {
@@ -15,6 +18,8 @@ export interface ResolvedModelUrls {
   modelSource: ModelUrlSource;
   excavationUrl: string | null;
   excavationSource: ModelUrlSource;
+  scenarioId?: number | null;
+  revisionId?: number | null;
 }
 
 export interface ResolveModelUrlInput {
@@ -22,13 +27,14 @@ export interface ResolveModelUrlInput {
   /** True while a generation job is actively running (not completed/failed). */
   generating?: boolean;
   scenarioId?: number | null;
+  revisionId?: number | null;
   /** Files from GET /exports/files for the project. */
-  projectFiles?: GeneratedFileInfo[];
+  projectFiles?: ScopedGeneratedFileInfo[];
   /** Files from GET /scenarios/{id} detail `generated_files`. */
-  scenarioDetailFiles?: GeneratedFileInfo[];
+  scenarioDetailFiles?: ScopedGeneratedFileInfo[];
   /** Summary for the currently selected scenario. */
   activeSummary?: ScenarioSummary | null;
-  /** All scenario summaries (newest first). */
+  /** Retained only for backwards type compatibility; never used for cross-scenario fallback. */
   scenarioSummaries?: ScenarioSummary[];
   /** Optional model_url from scenario detail payload (same as summary when present). */
   scenarioDetailModelUrl?: string | null;
@@ -38,6 +44,31 @@ export function isJobGenerating(job: JobStatus | null | undefined): boolean {
   if (!job) return false;
   if (job.status === "completed" || job.status === "failed" || job.status === "cancelled") return false;
   if (job.stage === "completed" || job.stage === "failed" || job.stage === "cancelled") return false;
+  return true;
+}
+
+function jobMatchesScope(
+  job: JobStatus | null | undefined,
+  scenarioId: number | null,
+  revisionId: number | null,
+): boolean {
+  if (!job) return false;
+  const result = job.result;
+  if (result && typeof result === "object") {
+    const rec = result as Record<string, unknown>;
+    if (scenarioId != null && typeof rec.scenario_id === "number" && rec.scenario_id !== scenarioId) {
+      return false;
+    }
+    const resRev =
+      typeof rec.model_revision_id === "number"
+        ? rec.model_revision_id
+        : typeof rec.revision_id === "number"
+          ? rec.revision_id
+          : null;
+    if (revisionId != null && resRev != null && resRev !== revisionId) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -75,106 +106,116 @@ export function jobExcavationGlbUrl(job: JobStatus | null | undefined): string |
 }
 
 function glbFromFiles(
-  files: GeneratedFileInfo[] | undefined,
+  files: ScopedGeneratedFileInfo[] | undefined,
   scenarioId: number | null | undefined,
+  revisionId: number | null | undefined,
   fileType: "glb" | "glb-excavation",
 ): string | null {
   if (!files?.length) return null;
-  if (scenarioId != null) {
-    const exact = files.find((f) => f.file_type === fileType && f.scenario_id === scenarioId);
-    if (exact) return exact.file_url ?? null;
-    if (fileType === "glb-excavation") return null;
+  const typed = files.filter((f) => f.file_type === fileType);
+  if (!typed.length) return null;
+  const scenarioMatches =
+    scenarioId != null ? typed.filter((f) => f.scenario_id === scenarioId) : typed;
+  if (!scenarioMatches.length) return null;
+  if (revisionId != null) {
+    const exactRev = scenarioMatches.find((f) => f.model_revision_id === revisionId);
+    if (exactRev) return exactRev.file_url ?? null;
+    const unscopedRev = scenarioMatches.find((f) => f.model_revision_id == null);
+    return unscopedRev?.file_url ?? null;
   }
-  const match = files.find((f) => f.file_type === fileType);
-  return match?.file_url ?? null;
-}
-
-function latestSummaryWithModel(summaries: ScenarioSummary[] | undefined): ScenarioSummary | null {
-  if (!summaries?.length) return null;
-  return summaries.find((s) => s.status === "completed" && s.model_url) ?? summaries.find((s) => s.model_url) ?? null;
+  return scenarioMatches[0]?.file_url ?? null;
 }
 
 /**
- * Resolve the best model + excavation URLs.
+ * Resolve the best model + excavation URLs strictly within the active scenario/revision scope.
  *
- * Priority (saved models beat stale running jobs):
- * 1. Completed job final GLB
+ * Priority (saved models beat stale running jobs; cross-scenario fallback is strictly forbidden):
+ * 1. Completed job final GLB (matching scenario/revision scope)
  * 2. Selected scenario detail generated files
  * 3. Selected scenario detail / summary `model_url`
- * 4. Project files API for selected scenario
- * 5. Latest completed scenario summary `model_url`
+ * 4. Project files API for selected scenario & revision
  *
  * During active generation only: live preview URL overrides when `preview_ready`.
  */
 export function resolveModelUrls(input: ResolveModelUrlInput): ResolvedModelUrls {
   const generating = input.generating ?? isJobGenerating(input.activeJob);
   const scenarioId = input.scenarioId ?? input.activeSummary?.scenario_id ?? null;
+  const revisionId = input.revisionId ?? null;
 
-  if (generating && input.activeJob?.preview_ready && input.activeJob.preview_glb_url) {
+  if (
+    generating &&
+    input.activeJob?.preview_ready &&
+    input.activeJob.preview_glb_url &&
+    jobMatchesScope(input.activeJob, scenarioId, revisionId)
+  ) {
     return {
       modelUrl: input.activeJob.preview_glb_url,
       modelSource: "job_preview",
       excavationUrl: null,
       excavationSource: null,
+      scenarioId,
+      revisionId,
     };
   }
 
-  const finalJobUrl = jobFinalGlbUrl(input.activeJob);
+  const finalJobUrl = jobMatchesScope(input.activeJob, scenarioId, revisionId)
+    ? jobFinalGlbUrl(input.activeJob)
+    : null;
   if (finalJobUrl) {
+    const excavJobUrl = jobExcavationGlbUrl(input.activeJob);
     return {
       modelUrl: finalJobUrl,
       modelSource: "job_final",
-      excavationUrl: jobExcavationGlbUrl(input.activeJob),
-      excavationSource: jobExcavationGlbUrl(input.activeJob) ? "job_final" : null,
+      excavationUrl: excavJobUrl,
+      excavationSource: excavJobUrl ? "job_final" : null,
+      scenarioId,
+      revisionId,
     };
   }
 
-  const detailFilesUrl = glbFromFiles(input.scenarioDetailFiles, scenarioId, "glb");
+  const detailFilesUrl = glbFromFiles(input.scenarioDetailFiles, scenarioId, revisionId, "glb");
   if (detailFilesUrl) {
+    const detailExcav = glbFromFiles(input.scenarioDetailFiles, scenarioId, revisionId, "glb-excavation");
     return {
       modelUrl: detailFilesUrl,
       modelSource: "scenario_detail_files",
-      excavationUrl: glbFromFiles(input.scenarioDetailFiles, scenarioId, "glb-excavation"),
-      excavationSource: glbFromFiles(input.scenarioDetailFiles, scenarioId, "glb-excavation")
-        ? "scenario_detail_files"
-        : null,
+      excavationUrl: detailExcav,
+      excavationSource: detailExcav ? "scenario_detail_files" : null,
+      scenarioId,
+      revisionId,
     };
   }
 
-  const detailModelUrl = input.scenarioDetailModelUrl ?? input.activeSummary?.model_url ?? null;
+  const activeSummaryMatches =
+    input.activeSummary != null &&
+    (scenarioId == null || input.activeSummary.scenario_id === scenarioId);
+  const detailModelUrl =
+    input.scenarioDetailModelUrl ?? (activeSummaryMatches ? input.activeSummary?.model_url ?? null : null);
   if (detailModelUrl) {
+    const excavUrl = glbFromFiles(input.projectFiles, scenarioId, revisionId, "glb-excavation");
     return {
       modelUrl: detailModelUrl,
       modelSource: input.scenarioDetailModelUrl ? "scenario_detail_model_url" : "scenario_summary",
-      excavationUrl: glbFromFiles(input.projectFiles, scenarioId, "glb-excavation"),
-      excavationSource: glbFromFiles(input.projectFiles, scenarioId, "glb-excavation")
-        ? "project_files"
-        : null,
+      excavationUrl: excavUrl,
+      excavationSource: excavUrl ? "project_files" : null,
+      scenarioId,
+      revisionId,
     };
   }
 
-  const projectFilesUrl = glbFromFiles(input.projectFiles, scenarioId, "glb");
-  if (projectFilesUrl) {
-    return {
-      modelUrl: projectFilesUrl,
-      modelSource: "project_files",
-      excavationUrl: glbFromFiles(input.projectFiles, scenarioId, "glb-excavation"),
-      excavationSource: glbFromFiles(input.projectFiles, scenarioId, "glb-excavation")
-        ? "project_files"
-        : null,
-    };
-  }
-
-  const latest = latestSummaryWithModel(input.scenarioSummaries);
-  if (latest?.model_url) {
-    return {
-      modelUrl: latest.model_url,
-      modelSource: "latest_summary",
-      excavationUrl: glbFromFiles(input.projectFiles, latest.scenario_id, "glb-excavation"),
-      excavationSource: glbFromFiles(input.projectFiles, latest.scenario_id, "glb-excavation")
-        ? "project_files"
-        : null,
-    };
+  if (scenarioId != null) {
+    const projectFilesUrl = glbFromFiles(input.projectFiles, scenarioId, revisionId, "glb");
+    if (projectFilesUrl) {
+      const excavUrl = glbFromFiles(input.projectFiles, scenarioId, revisionId, "glb-excavation");
+      return {
+        modelUrl: projectFilesUrl,
+        modelSource: "project_files",
+        excavationUrl: excavUrl,
+        excavationSource: excavUrl ? "project_files" : null,
+        scenarioId,
+        revisionId,
+      };
+    }
   }
 
   return {
@@ -182,6 +223,8 @@ export function resolveModelUrls(input: ResolveModelUrlInput): ResolvedModelUrls
     modelSource: null,
     excavationUrl: null,
     excavationSource: null,
+    scenarioId,
+    revisionId,
   };
 }
 

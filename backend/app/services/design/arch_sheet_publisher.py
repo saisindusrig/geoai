@@ -25,7 +25,16 @@ import zipfile
 from reportlab.lib.colors import Color
 from reportlab.pdfgen import canvas as rl_canvas
 
+from app.domain.user_preferences import UserLanguage
 from app.services.cad_kernel.dxf_codec import export_to_dxf
+from app.services.exports.bilingual_formatter import (
+    format_bilingual_label,
+    format_canonical_dimension_once,
+    primary_reportlab_font_for_language,
+    register_reportlab_bilingual_fonts,
+    resolve_bilingual_label_boxes,
+    translate_phrase,
+)
 from app.services.cad_kernel.geometry import evaluate_bspline, tessellate_bulge_segment
 from app.services.cad_kernel.models import (
     Arc2D,
@@ -43,6 +52,7 @@ from app.services.cad_kernel.models import (
     MText2D,
     Polyline2D,
     RevisionCloud2D,
+    RoomZone2D,
     SectionCutMarker2D,
     Text2D,
 )
@@ -276,6 +286,90 @@ def _iso_7200_fields(
     }
 
 
+def deduplicate_rooms(rooms: Iterable[RoomZone2D]) -> list[RoomZone2D]:
+    """Deduplicate identical/overlapping room polygons & keys (e.g. duplicate 6x4 = 24 m2 rooms)."""
+    seen: set[tuple[Any, ...]] = set()
+    deduped: list[RoomZone2D] = []
+    for rm in rooms:
+        if rm.polygon_xy:
+            xs = [p[0] for p in rm.polygon_xy]
+            ys = [p[1] for p in rm.polygon_xy]
+            key: tuple[Any, ...] = (
+                int(rm.storey_index),
+                round(min(xs), 3),
+                round(min(ys), 3),
+                round(max(xs), 3),
+                round(max(ys), 3),
+                round(float(rm.area_m2), 3),
+            )
+        else:
+            key = (int(rm.storey_index), rm.room_id, round(float(rm.area_m2), 3))
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(rm)
+    return deduped
+
+
+def build_sheet_schedules(doc: CadDocumentV1) -> dict[str, Any]:
+    """Build deduplicated room schedule & grouped opening mark schedules (e.g. D01x2, D02x1)."""
+    deduped_rooms = deduplicate_rooms(doc.rooms)
+    room_rows = [
+        {
+            "room_id": rm.room_id,
+            "name": rm.name,
+            "storey_index": int(rm.storey_index),
+            "area_m2": round(float(rm.area_m2), 2),
+            "perimeter_m": round(float(rm.perimeter_m), 2),
+        }
+        for rm in deduped_rooms
+    ]
+
+    door_groups: dict[tuple[str, float, float], dict[str, Any]] = {}
+    window_groups: dict[tuple[str, float, float], dict[str, Any]] = {}
+    for op in doc.openings:
+        mark = str(op.tag or op.entity_id).strip() or op.entity_id
+        w = round(float(op.width_m), 2)
+        h = round(float(op.height_m), 2)
+        bucket = door_groups if op.opening_kind == "door" else window_groups
+        gkey = (mark, w, h)
+        if gkey not in bucket:
+            bucket[gkey] = {
+                "mark": mark,
+                "opening_kind": op.opening_kind,
+                "width_m": w,
+                "height_m": h,
+                "count": 0,
+                "entity_ids": [],
+                "label": f"{mark}×0",
+            }
+        bucket[gkey]["count"] += 1
+        bucket[gkey]["entity_ids"].append(op.entity_id)
+        bucket[gkey]["label"] = f"{mark}×{bucket[gkey]['count']}"
+
+    door_summary = sorted(door_groups.values(), key=lambda r: (r["mark"], r["width_m"], r["height_m"]))
+    window_summary = sorted(window_groups.values(), key=lambda r: (r["mark"], r["width_m"], r["height_m"]))
+    return {
+        "arch_room_schedule": {
+            "schedule_id": "arch_room_schedule",
+            "title": "Room Schedule",
+            "rows": room_rows,
+        },
+        "arch_door_summary_schedule": {
+            "schedule_id": "arch_door_summary_schedule",
+            "title": "Door Summary Schedule",
+            "rows": door_summary,
+        },
+        "arch_window_summary_schedule": {
+            "schedule_id": "arch_window_summary_schedule",
+            "title": "Window Summary Schedule",
+            "rows": window_summary,
+        },
+        "door_summary": door_summary,
+        "window_summary": window_summary,
+    }
+
+
 def _collect_detail_callouts(doc: CadDocumentV1, sheet: CadSheetSpec) -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
     for ent in doc.entities:
@@ -303,17 +397,82 @@ def _collect_detail_callouts(doc: CadDocumentV1, sheet: CadSheetSpec) -> list[di
 # ---------------------------------------------------------------------------
 
 
+def _build_sheet_bilingual_plan(
+    doc: CadDocumentV1,
+    sheet: CadSheetSpec,
+    *,
+    language: UserLanguage = "en",
+    bilingual_drawing_labels: bool = False,
+) -> dict[str, Any]:
+    """Compute collision-free dual-language room/title/annotation label placements."""
+    if not (bilingual_drawing_labels and language != "en"):
+        return {"active": False, "by_id": {}}
+    inputs: list[dict[str, Any]] = []
+    for rm in deduplicate_rooms(doc.rooms):
+        if rm.polygon_xy:
+            cx = sum(pt[0] for pt in rm.polygon_xy) / len(rm.polygon_xy)
+            cy = sum(pt[1] for pt in rm.polygon_xy) / len(rm.polygon_xy)
+            inputs.append(
+                {
+                    "label_id": f"room::{rm.room_id}",
+                    "text": rm.name,
+                    "x": cx,
+                    "y": cy,
+                    "height": 0.28,
+                    "anchor": "middle",
+                    "kind": "room",
+                }
+            )
+    for ent in doc.entities:
+        if isinstance(ent, (Text2D, MText2D)):
+            inputs.append(
+                {
+                    "label_id": f"ent::{ent.entity_id}",
+                    "text": ent.text.splitlines()[0] if ent.text else "",
+                    "x": ent.position[0],
+                    "y": ent.position[1],
+                    "height": ent.height_m,
+                    "anchor": ent.anchor,
+                    "kind": "annotation",
+                }
+            )
+    plan = resolve_bilingual_label_boxes(
+        inputs,
+        language=language,
+        bilingual_drawing_labels=True,
+    )
+    return {
+        "active": True,
+        "by_id": {item.label_id: item for item in plan.items},
+        "overlap_count": plan.overlap_count,
+    }
+
+
 def render_sheet_pdf_bytes(
     doc: CadDocumentV1,
     sheet: CadSheetSpec,
     ctb_name: str,
     *,
     project_name: str = "StruvoCivil BIM Project",
+    language: UserLanguage = "en",
+    bilingual_drawing_labels: bool = False,
 ) -> bytes:
     """Plot ``doc`` onto an ISO 5457 / 7200 / 19650 vector PDF page using ``ctb_name``."""
     meta = _iso_7200_fields(doc, sheet, project_name=project_name, ctb_name=ctb_name)
-    font_info = register_reportlab_cad_font()  # Osifont or Base-14 Helvetica fallback
-    font_name = font_info["font_name"] if isinstance(font_info, dict) else str(font_info)
+    bilingual_active = bool(bilingual_drawing_labels and language != "en")
+    if language != "en":
+        register_reportlab_bilingual_fonts()
+        font_name = primary_reportlab_font_for_language(language, bold=False)
+    else:
+        font_info = register_reportlab_cad_font()  # Osifont or Base-14 Helvetica fallback
+        font_name = font_info["font_name"] if isinstance(font_info, dict) else str(font_info)
+    label_plan = _build_sheet_bilingual_plan(
+        doc,
+        sheet,
+        language=language,
+        bilingual_drawing_labels=bilingual_drawing_labels,
+    )
+    placed_map = label_plan["by_id"]
 
     page_w_mm, page_h_mm = _sheet_page_size_mm(sheet)
     left_mm, bottom_mm, right_mm, top_mm = _iso_5457_margins_mm(sheet)
@@ -406,8 +565,8 @@ def render_sheet_pdf_bytes(
         c.setFont(font_name, 6.0)
         c.drawString(ox + 2.0, oy + 4.0, f"XREF:{xref.xref_id} ({xref.mode})")
 
-    # Rooms (polygon outline + label + area m2)
-    for rm in doc.rooms:
+    # Rooms (deduplicated polygon outline + label + area m2)
+    for rm in deduplicate_rooms(doc.rooms):
         if len(rm.polygon_xy) >= 3:
             apply_pen(rm.layer, getattr(rm, "aci_color", None), rm.lineweight_mm)
             c.setDash([4, 2], 0)
@@ -420,12 +579,14 @@ def render_sheet_pdf_bytes(
             c.drawPath(p, stroke=1, fill=0)
             c.setDash([], 0)
 
-            cx = sum(pt[0] for pt in rm.polygon_xy) / len(rm.polygon_xy)
-            cy = sum(pt[1] for pt in rm.polygon_xy) / len(rm.polygon_xy)
-            pcx, pcy = to_pt(cx, cy)
+            placed_rm = placed_map.get(f"room::{rm.room_id}")
+            rx_m = placed_rm.x if placed_rm is not None else (sum(pt[0] for pt in rm.polygon_xy) / len(rm.polygon_xy))
+            ry_m = placed_rm.y if placed_rm is not None else (sum(pt[1] for pt in rm.polygon_xy) / len(rm.polygon_xy))
+            rm_label = placed_rm.combined_text if placed_rm is not None else f"{rm.name}"
+            pcx, pcy = to_pt(rx_m, ry_m)
             apply_pen("A-ANNO-TEXT", None, 0.18)
             c.setFont(font_name, 7.5)
-            c.drawCentredString(pcx, pcy + 3.0, f"{rm.name}")
+            c.drawCentredString(pcx, pcy + 3.0, rm_label)
             c.setFont(font_name, 6.5)
             c.drawCentredString(pcx, pcy - 6.0, f"{rm.area_m2:.2f} m2")
 
@@ -571,10 +732,12 @@ def render_sheet_pdf_bytes(
                     p.close()
             c.drawPath(p, stroke=1, fill=0)
         elif isinstance(ent, (Text2D, MText2D)):
-            pt = to_pt(*ent.position)
+            placed_ent = placed_map.get(f"ent::{ent.entity_id}")
+            pt = to_pt(placed_ent.x, placed_ent.y) if placed_ent is not None else to_pt(*ent.position)
             fs = max(5.5, min(22.0, ent.height_m * scale_pt_per_m))
             c.setFont(font_name, fs)
-            c.drawString(pt[0], pt[1], ent.text.splitlines()[0] if ent.text else "")
+            out_txt = placed_ent.combined_text if placed_ent is not None else (ent.text.splitlines()[0] if ent.text else "")
+            c.drawString(pt[0], pt[1], out_txt)
         elif isinstance(ent, Dimension2D):
             p1, p2 = to_pt(*ent.p1), to_pt(*ent.p2)
             dx, dy = p2[0] - p1[0], p2[1] - p1[1]
@@ -592,7 +755,11 @@ def render_sheet_pdf_bytes(
                 c.line(q1[0] - t, q1[1] - t, q1[0] + t, q1[1] + t)
                 c.line(q2[0] - t, q2[1] - t, q2[0] + t, q2[1] + t)
                 dist_m = math.hypot(ent.p2[0] - ent.p1[0], ent.p2[1] - ent.p1[1])
-                label = ent.override_text or ent.label_text or f"{int(round(dist_m * 1000))} mm"
+                label = format_canonical_dimension_once(
+                    dist_m,
+                    label_text=ent.label_text or f"{int(round(dist_m * 1000))} mm",
+                    override_text=ent.override_text,
+                )
                 c.setFont(font_name, 6.5)
                 c.drawCentredString((q1[0] + q2[0]) * 0.5, (q1[1] + q2[1]) * 0.5 + 3.0, label)
         elif isinstance(ent, Leader2D):
@@ -659,7 +826,7 @@ def render_sheet_pdf_bytes(
     wedge.close()
     c.drawPath(wedge, stroke=1, fill=1)
     c.setFont(font_name, 7.0)
-    c.drawCentredString(na_x, na_y + na_r + 3.0, "N")
+    c.drawCentredString(na_x, na_y + na_r + 3.0, translate_phrase("north", language) if bilingual_active else "N")
 
     # 4. Drawing Index & 1:20 Detail Callouts Strip (bottom-left inside frame)
     idx_w = max(60.0, fw - tb_w - 4.0 * MM_TO_PT)
@@ -678,11 +845,15 @@ def render_sheet_pdf_bytes(
         row_y -= 7.5
 
     callouts = _collect_detail_callouts(doc, sheet)
+    scheds = build_sheet_schedules(doc)
+    door_summary_lbl = ", ".join(r["label"] for r in scheds["door_summary"][:4]) or "None"
+    room_summary_lbl = ", ".join(f"{r['name']} {r['area_m2']:.1f}m2" for r in scheds["arch_room_schedule"]["rows"][:3]) or "None"
     c.setFont(font_name, 6.5)
-    c.drawString(fx0 + 4.0, fy0 + tb_h * 0.52 - 9.0, "DETAIL CALLOUTS & ISO 19650 STATUS")
+    c.drawString(fx0 + 4.0, fy0 + tb_h * 0.52 - 9.0, "DETAIL CALLOUTS, SCHEDULES & ISO 19650 STATUS")
     call_str = "; ".join(f"{it['callout_id']} ({it['scale']} -> {it['target_sheet_id']})" for it in callouts[:3])
     c.setFont(font_name, 5.8)
-    c.drawString(fx0 + 4.0, fy0 + tb_h * 0.52 - 18.0, f"Details: {call_str}")
+    c.drawString(fx0 + 4.0, fy0 + tb_h * 0.52 - 17.5, f"Details: {call_str} | Doors: {door_summary_lbl}")
+    c.drawString(fx0 + 4.0, fy0 + tb_h * 0.52 - 25.0, f"Rooms: {room_summary_lbl}")
     c.drawString(
         fx0 + 4.0,
         fy0 + 5.0,
@@ -702,7 +873,12 @@ def render_sheet_pdf_bytes(
     c.setFont(font_name, 8.5)
     c.drawString(tb_x0 + 6.0, fy0 + tb_h - 11.0, f"{meta['project_name']}")
     c.setFont(font_name, 7.0)
-    c.drawString(tb_x0 + 6.0, fy0 + tb_h - 20.0, f"{meta['sheet_title']}")
+    sheet_title_out = format_bilingual_label(
+        meta["sheet_title"],
+        language,
+        bilingual_drawing_labels=bilingual_active,
+    )
+    c.drawString(tb_x0 + 6.0, fy0 + tb_h - 20.0, sheet_title_out)
 
     c.setFont(font_name, 6.2)
     c.drawString(tb_x0 + 6.0, fy0 + tb_h * 0.66 - 9.0, f"Sheet: {meta['sheet_id']}   Scale: {meta['scale']}")
@@ -731,9 +907,19 @@ def render_sheet_svg_bytes(
     ctb_name: str,
     *,
     project_name: str = "StruvoCivil BIM Project",
+    language: UserLanguage = "en",
+    bilingual_drawing_labels: bool = False,
 ) -> bytes:
     """Plot ``doc`` onto an ISO 5457 / 7200 / 19650 vector SVG sheet."""
     meta = _iso_7200_fields(doc, sheet, project_name=project_name, ctb_name=ctb_name)
+    bilingual_active = bool(bilingual_drawing_labels and language != "en")
+    label_plan = _build_sheet_bilingual_plan(
+        doc,
+        sheet,
+        language=language,
+        bilingual_drawing_labels=bilingual_drawing_labels,
+    )
+    placed_map = label_plan["by_id"]
     w_mm, h_mm = _sheet_page_size_mm(sheet)
     # 3 px/mm high-res SVG canvas
     px_per_mm = 3.0
@@ -916,7 +1102,11 @@ def render_sheet_svg_bytes(
                     f'<line x1="{q2[0] - t:.2f}" y1="{q2[1] + t:.2f}" x2="{q2[0] + t:.2f}" y2="{q2[1] - t:.2f}" stroke="{stroke}" stroke-width="{sw:.2f}"/>'
                 )
                 dist_m = math.hypot(ent.p2[0] - ent.p1[0], ent.p2[1] - ent.p1[1])
-                label = ent.override_text or ent.label_text or f"{int(round(dist_m * 1000))} mm"
+                label = format_canonical_dimension_once(
+                    dist_m,
+                    label_text=ent.label_text or f"{int(round(dist_m * 1000))} mm",
+                    override_text=ent.override_text,
+                )
                 lines.append(
                     f'<text x="{(q1[0] + q2[0]) * 0.5:.2f}" y="{(q1[1] + q2[1]) * 0.5 - 4.0:.2f}" '
                     f'text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="{stroke}">{xml_escape(label)}</text>'
@@ -965,9 +1155,28 @@ def render_sheet_svg_bytes(
                 f'<text x="{ix + 7.0:.2f}" y="{iy + 3.0:.2f}" font-family="Helvetica, Arial, sans-serif" font-size="8.5" fill="{stroke}">{xml_escape(ent.block_name)}</text>'
             )
         elif isinstance(ent, (Text2D, MText2D)):
+            placed_ent = placed_map.get(f"ent::{ent.entity_id}")
+            lx = tx(placed_ent.x) if placed_ent is not None else tx(ent.position[0])
+            ly = ty(placed_ent.y) if placed_ent is not None else ty(ent.position[1])
+            out_txt = placed_ent.combined_text if placed_ent is not None else ent.text
             lines.append(
-                f'<text x="{tx(ent.position[0]):.2f}" y="{ty(ent.position[1]):.2f}" '
-                f'font-family="Helvetica, Arial, sans-serif" font-size="11" fill="{stroke}">{xml_escape(ent.text)}</text>'
+                f'<text x="{lx:.2f}" y="{ly:.2f}" '
+                f'font-family="Helvetica, Arial, sans-serif" font-size="11" fill="{stroke}">{xml_escape(out_txt)}</text>'
+            )
+
+    for rm in deduplicate_rooms(doc.rooms):
+        if rm.polygon_xy:
+            placed_rm = placed_map.get(f"room::{rm.room_id}")
+            if placed_rm is not None:
+                rx_m, ry_m = placed_rm.x, placed_rm.y
+                rm_txt = placed_rm.combined_text
+            else:
+                rx_m = sum(pt[0] for pt in rm.polygon_xy) / len(rm.polygon_xy)
+                ry_m = sum(pt[1] for pt in rm.polygon_xy) / len(rm.polygon_xy)
+                rm_txt = rm.name
+            lines.append(
+                f'<text x="{tx(rx_m):.2f}" y="{ty(ry_m):.2f}" text-anchor="middle" '
+                f'font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#1e293b">{xml_escape(rm_txt)}</text>'
             )
 
     # ISO 7200 Title block in SVG bottom-right
@@ -981,9 +1190,14 @@ def render_sheet_svg_bytes(
         f'<text x="{tb_x + 10:.1f}" y="{tb_y + 18:.1f}" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">'
         f'{xml_escape(meta["project_name"])} | {xml_escape(meta["sheet_id"])} ({xml_escape(meta["scale"])})</text>'
     )
+    sheet_title_svg = format_bilingual_label(
+        meta["sheet_title"],
+        language,
+        bilingual_drawing_labels=bilingual_active,
+    )
     lines.append(
         f'<text x="{tb_x + 10:.1f}" y="{tb_y + 36:.1f}" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#334155">'
-        f'{xml_escape(meta["sheet_title"])} | Rev {xml_escape(meta["revision"])} | {xml_escape(meta["date"])} | {xml_escape(meta["drawn_by"])}</text>'
+        f'{xml_escape(sheet_title_svg)} | Rev {xml_escape(meta["revision"])} | {xml_escape(meta["date"])} | {xml_escape(meta["drawn_by"])}</text>'
     )
     lines.append(
         f'<text x="{tb_x + 10:.1f}" y="{tb_y + 54:.1f}" font-family="Helvetica, Arial, sans-serif" font-size="9.5" fill="#1e293b">'
@@ -1004,11 +1218,18 @@ def render_sheet_dxf_bytes(
     ctb_name: str | None = None,
     *,
     project_name: str = "StruvoCivil BIM Project",
+    language: UserLanguage = "en",
+    bilingual_drawing_labels: bool = False,
 ) -> bytes:
     """Export ``doc`` to AC1015 DXF with ISO 13567 layers & parametric block helpers."""
     import ezdxf
 
-    base_bytes = export_to_dxf(doc, as_bytes=True)
+    base_bytes = export_to_dxf(
+        doc,
+        as_bytes=True,
+        language=language,
+        bilingual_drawing_labels=bilingual_drawing_labels,
+    )
     assert isinstance(base_bytes, bytes)
     dxf_doc = ezdxf.read(io.StringIO(base_bytes.decode("utf-8")))
     ensure_iso_13567_layers(dxf_doc)
@@ -1030,6 +1251,8 @@ def publish_sheet_batch_zip(
     journal_seq: int = 0,
     sheets: Iterable[CadSheetSpec] | None = None,
     ctb_name: str | None = None,
+    language: UserLanguage = "en",
+    bilingual_drawing_labels: bool = False,
 ) -> tuple[bytes, dict[str, Any]]:
     """Build a batch publish ``.zip`` containing PDF, DXF, SVG, and SHA-256 ``manifest.json``."""
     target_sheets = list(sheets) if sheets is not None else list(doc.sheets)
@@ -1045,9 +1268,30 @@ def publish_sheet_batch_zip(
             resolved_ctb = ctb_name or sheet.plot_style or doc.plot_style_table or "monochrome.ctb"
             meta = _iso_7200_fields(doc, sheet, project_name=project_name, ctb_name=resolved_ctb)
 
-            dxf_b = render_sheet_dxf_bytes(doc, sheet=sheet, ctb_name=resolved_ctb, project_name=project_name)
-            pdf_b = render_sheet_pdf_bytes(doc, sheet, resolved_ctb, project_name=project_name)
-            svg_b = render_sheet_svg_bytes(doc, sheet, resolved_ctb, project_name=project_name)
+            dxf_b = render_sheet_dxf_bytes(
+                doc,
+                sheet=sheet,
+                ctb_name=resolved_ctb,
+                project_name=project_name,
+                language=language,
+                bilingual_drawing_labels=bilingual_drawing_labels,
+            )
+            pdf_b = render_sheet_pdf_bytes(
+                doc,
+                sheet,
+                resolved_ctb,
+                project_name=project_name,
+                language=language,
+                bilingual_drawing_labels=bilingual_drawing_labels,
+            )
+            svg_b = render_sheet_svg_bytes(
+                doc,
+                sheet,
+                resolved_ctb,
+                project_name=project_name,
+                language=language,
+                bilingual_drawing_labels=bilingual_drawing_labels,
+            )
 
             dxf_name = f"{sheet.sheet_id}.dxf"
             pdf_name = f"{sheet.sheet_id}.pdf"
@@ -1103,6 +1347,7 @@ def publish_sheet_batch_zip(
             "sheet_id": primary.sheet_id,
             "ctb": ctb_name or primary.plot_style or doc.plot_style_table or "monochrome.ctb",
             "sheets": sheet_records,
+            "schedules": build_sheet_schedules(doc),
             "files": manifest_files,
             "published_at": datetime.now(timezone.utc).isoformat(),
         }

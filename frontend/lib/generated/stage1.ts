@@ -16,6 +16,18 @@ export type AI3DDesign = {
   "inputSource": "USER_PROVIDED" | "PREVIEW_ASSUMPTION";
 };
 
+export type AcceptanceReceiptContract = {
+  "receiptId": string;
+  "draftId": string;
+  "projectId": number;
+  "modelRevisionId"?: (number | null);
+  "clientRequestId": string;
+  "acceptedTarget": "project_head" | "working_branch" | "new_project";
+  "publicationState": "PENDING_ARTIFACTS" | "PUBLISHED" | "FAILED_RETRYABLE" | "DEAD_LETTER";
+  "pendingArtifactJobs": number;
+  "createdAt": string;
+};
+
 export type Accuracy = {
   "horizontalRmseM"?: (number | null);
   "verticalRmseM"?: (number | null);
@@ -38,6 +50,18 @@ export type AlternativeView = {
   "id": string;
   "name": string;
   "payload": ConceptAlternative;
+};
+
+export type AmbientFindingContract = {
+  "findingId": string;
+  "code": string;
+  "severity": "INFO" | "WARNING" | "BLOCKER";
+  "title": string;
+  "plainEnglishReason": string;
+  "affectedEntityIds"?: Array<string>;
+  "repairable"?: boolean;
+  "dismissed"?: boolean;
+  "repairPreviewId"?: (string | null);
 };
 
 export type ApplicableQuantity = {
@@ -224,6 +248,18 @@ export type Channel = {
   "thicknessM": number;
 };
 
+export type CheckRecordContract = {
+  "checkId": string;
+  "discipline": string;
+  "codeClause": string;
+  "status": "PASSED" | "FAILED" | "PARTIAL" | "UNSUPPORTED" | "PENDING";
+  "source": "USER" | "SITE_DATA" | "CODE_TABLE" | "CAD_PARSED" | "IFC_PARSED" | "IMAGE_ESTIMATED" | "ASSUMED";
+  "tolerance": string;
+  "verifierVersion": string;
+  "amendment": string;
+  "utilization"?: (number | null);
+};
+
 export type CivilIntent = {
   "kind": "QUESTION" | "SITE_QUERY" | "DESIGN_REQUEST" | "CHANGE_REQUEST" | "ANALYSIS_REQUEST" | "EXPLANATION_REQUEST" | "PROPOSAL_APPROVAL" | "GENERAL_DISCUSSION";
   "domain": "CIVIL_INFRASTRUCTURE" | "GENERAL" | "UNRESOLVED";
@@ -272,6 +308,14 @@ export type ConceptColumn = {
   "y": number;
   "size"?: number;
   "id": string;
+};
+
+export type ConfirmAssumptionInput = {
+  "assumptionItemId": string;
+  "assumptionVersion": number;
+  "confirmedValue": (string | number | boolean);
+  "unit"?: (string | null);
+  "clientRequestId": string;
 };
 
 export type ConstraintSnapshot = {
@@ -409,6 +453,51 @@ export type Dimensions = {
   "endpointDistance": ApplicableQuantity;
 };
 
+export type DraftConflictContract = {
+  "conflictId": string;
+  "draftId": string;
+  "studioId": string;
+  "entityOrComponentId": string;
+  "conflictKind": "stale_base" | "concurrent_manual_edit" | "lease_held" | "schema_mismatch";
+  "description": string;
+  "resolutionOptions": Array<"keep_mine" | "use_ai" | "keep_both" | "manual_merge">;
+  "resolved"?: boolean;
+  "chosenResolution"?: ("keep_mine" | "use_ai" | "keep_both" | "manual_merge" | null);
+};
+
+export type DraftContracts = {
+  "sourceSnapshot": SourceSnapshotContract;
+  "draftConflict": DraftConflictContract;
+  "checkRecord": CheckRecordContract;
+  "draftVersion": DraftVersionContract;
+  "reviewPackage": ReviewPackageContract;
+  "acceptanceReceipt": AcceptanceReceiptContract;
+  "editScopeRequest": EditScopeRequestContract;
+  "standardsImpactItem": StandardsImpactItemContract;
+  "evidencedTradeoffMeasure": EvidencedTradeoffMeasureContract;
+  "ambientFinding": AmbientFindingContract;
+};
+
+export type DraftVersionContract = {
+  "draftId": string;
+  "versionNumber": number;
+  "projectId"?: (number | null);
+  "preConversationId"?: (string | null);
+  "targetScope": "project_head" | "working_branch" | "new_project";
+  "studioId"?: (string | null);
+  "status": "ACTIVE" | "STALE" | "CONFLICT" | "ACCEPTED" | "DISMISSED" | "CANCELLED_GATEWAY_DISABLED";
+  "sourceSnapshot": SourceSnapshotContract;
+  "packageHash": string;
+  "summary": string;
+  "createdAt": string;
+};
+
+export type EditScopeRequestContract = {
+  "editScope": "single_occurrence" | "whole_assembly" | "matching_copies";
+  "targetIds": Array<string>;
+  "lockedExceptionIds"?: Array<string>;
+};
+
 export type ElevationSample = {
   "position": Position;
   "chainageM": (number | null);
@@ -446,6 +535,15 @@ export type Evidence = {
 export type EvidencePart = {
   "kind": "EVIDENCE";
   "evidenceIds": Array<string>;
+};
+
+export type EvidencedTradeoffMeasureContract = {
+  "axis": "space" | "time" | "environment" | "cost" | "capacity" | "constructability";
+  "label": string;
+  "value"?: (number | null);
+  "unit"?: string;
+  "status"?: "EVIDENCED" | "PARTIAL" | "UNAVAILABLE";
+  "evidenceSource": string;
 };
 
 export type Extrude = {
@@ -528,7 +626,7 @@ export type MeasuredSource = {
 };
 
 export type MemoryAction = {
-  "expectedStatus"?: "PROPOSED" | "ACCEPTED" | "REJECTED" | "SUPERSEDED";
+  "expectedStatus"?: "PROPOSED" | "ACCEPTED" | "REJECTED" | "SUPERSEDED" | "RETRACTED";
 };
 
 export type MemoryInput = {
@@ -554,7 +652,7 @@ export type MemoryView = {
   "version": number;
   "projectId": string;
   "assetId": (string | null);
-  "status": "PROPOSED" | "ACCEPTED" | "REJECTED" | "SUPERSEDED";
+  "status": "PROPOSED" | "ACCEPTED" | "REJECTED" | "SUPERSEDED" | "RETRACTED";
   "contentHash": string;
   "supersedesVersionId": (string | null);
   "actorId": (string | null);
@@ -750,6 +848,8 @@ export type ProjectAssumption = {
   "impact": string;
   "requiredVerification"?: (string | null);
   "scope": "CONCEPT_ONLY" | "PROJECT";
+  "rationale"?: (string | null);
+  "confirmationRequirement"?: (string | null);
 };
 
 export type ProjectDecision = {
@@ -771,6 +871,8 @@ export type ProjectRequirement = {
   "key": string;
   "constraint": RequirementConstraint;
   "hardness": "HARD" | "SOFT";
+  "source"?: ("USER" | "USER_CONFIRMED" | "SITE_DATA" | "CODE_TABLE" | "CAD_PARSED" | "IFC_PARSED" | "IMAGE_ESTIMATED" | "ASSUMED" | null);
+  "confirmedFromAssumptionId"?: (string | null);
 };
 
 export type PropertyPatch = {
@@ -958,6 +1060,25 @@ export type RetryCommand = {
   "clientRequestId": string;
 };
 
+export type ReviewPackageContract = {
+  "packageId": string;
+  "draftId": string;
+  "versionNumber": number;
+  "packageHash": string;
+  "readinessState": "CONCEPTUAL" | "PRELIMINARY" | "DETAILED" | "COMPUTATIONALLY_VERIFIED" | "PROFESSIONALLY_APPROVED";
+  "ownerSummary": string;
+  "changed2DCount": number;
+  "changed3DCount": number;
+  "assumedInputs"?: Array<string>;
+  "checks"?: Array<CheckRecordContract>;
+  "conflicts"?: Array<DraftConflictContract>;
+  "pendingClarificationId"?: (string | null);
+  "signoffTransferred"?: false;
+  "standardsImpacts"?: Array<StandardsImpactItemContract>;
+  "evidencedMeasures"?: Array<EvidencedTradeoffMeasureContract>;
+  "ambientFindings"?: Array<AmbientFindingContract>;
+};
+
 export type RoadAttributes = {
   "kind": "ROAD";
   "classification": Fact_str_;
@@ -1010,6 +1131,7 @@ export type RuntimeContracts = {
   "toolInvocation": ToolInvocation;
   "intent": CivilIntent;
   "proposalView": ProposalView;
+  "drafts": DraftContracts;
 };
 
 export type SampleSummary = {
@@ -1074,6 +1196,18 @@ export type SiteProfileVersion = {
 
 export type SourceKind = "MEASURED" | "SURVEY" | "PUBLIC_MAP" | "USER_PROVIDED" | "DERIVED" | "AI_ASSUMPTION" | "UNKNOWN";
 
+export type SourceSnapshotContract = {
+  "projectId"?: (number | null);
+  "federatedRevisionId"?: (number | null);
+  "federatedEtag"?: (string | null);
+  "cadJournalSeqs"?: Record<string, number>;
+  "cadBlobSha256S"?: Record<string, string>;
+  "studioWorkingEtags"?: Record<string, string>;
+  "capturedAt": string;
+  "reviewBranchParentRevisionId"?: (number | null);
+  "inputFingerprint"?: (string | null);
+};
+
 export type SourceSnapshotRef = {
   "id": string;
   "version": (number | null);
@@ -1084,6 +1218,23 @@ export type SpecificationPatch = {
   "operation": "REPLACE_COMPONENT" | "ADD_COMPONENT";
   "specificationVersionId": string;
   "specificationComponentId": string;
+};
+
+export type StandardsImpactItemContract = {
+  "sourceKey": string;
+  "standardName": string;
+  "pinnedEdition"?: (string | null);
+  "latestEdition"?: (string | null);
+  "amendment"?: string;
+  "jurisdiction": string;
+  "impactStatus": "UNCHANGED" | "NOT_ADOPTED_OR_INAPPLICABLE" | "APPLICABLE_SUPPORTED" | "APPLICABLE_UNSUPPORTED" | "SOURCE_UNAVAILABLE" | "ACCESS_EXPIRED" | "SOLVER_SUPERSEDED" | "OUT_OF_SCOPE";
+  "localAdoptionStatus"?: "ADOPTED" | "NOT_ADOPTED" | "PENDING" | "TRANSITION" | "INAPPLICABLE" | "UNKNOWN";
+  "accessRights"?: "PUBLIC_OPEN" | "LICENSED_ACTIVE" | "EXPIRED" | "REVOKED" | "UNAVAILABLE";
+  "offlineFallback"?: boolean;
+  "signoffTransferred"?: false;
+  "affectedElementIds"?: Array<string>;
+  "unresolvedQuestion"?: (string | null);
+  "sourceSha256"?: (string | null);
 };
 
 export type SubmitContext = {
@@ -1232,6 +1383,7 @@ export type WorkspaceContracts = {
   "memoryInput": MemoryInput;
   "memoryRevision": MemoryRevisionInput;
   "memoryAction": MemoryAction;
+  "confirmAssumption": ConfirmAssumptionInput;
   "messageView": MessageView;
   "conversationView": ConversationView;
   "memoryView": MemoryView;
@@ -1260,4 +1412,5 @@ export type FoundationContracts = {
   "workspace": WorkspaceContracts;
   "runtime": RuntimeContracts;
   "composition": CompositionContracts;
+  "drafts": DraftContracts;
 };

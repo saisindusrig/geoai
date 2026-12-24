@@ -639,13 +639,17 @@ def test_multidiscipline_verifiers_have_zero_design_imports():
         "architecture",
         "structural_steel",
         "structural_rcc",
+        "timber",
         "mepf",
         "civil",
+        "special_infra",
     }
     assert isinstance(get_verifier("architecture"), ArchitectureIndependentVerifier)
     assert isinstance(get_verifier("structural", "rcc"), RccStructuralIndependentVerifier)
     assert isinstance(get_verifier("mepf"), MepfIndependentVerifier)
     assert isinstance(get_verifier("civil"), CivilGeotechIndependentVerifier)
+    assert get_verifier("timber").verifier_id == "timber-independent-verifier"
+    assert get_verifier("special_infra").verifier_id == "special-infra-independent-verifier"
 
 
 @pytest.mark.parametrize(

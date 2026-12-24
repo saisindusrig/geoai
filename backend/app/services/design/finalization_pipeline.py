@@ -310,16 +310,9 @@ def finalize_generated_structure(db, project, generation: StructureGeneration, *
             raise FinalizationConflictError("Retry produced different bytes for an existing artifact manifest.")
         row.artifact_manifest_json = manifest
         row.state = "PREPARED"
-        db.commit()
+        db.flush()
 
-        # Keep this database write lock through publication and row creation.
-        # A crash leaves PREPARED and any complete objects are safe to replay by digest.
-        row = _lock_generation(db, project_id, scenario_id)
-        if row.state == "COMPLETE":
-            db.commit()
-            return row.result_json
-        if row.state == "CANCELLED":
-            raise jobs.JobCancelledError("Job cancelled")
+        # Keep lock_project held continuously across PREPARED -> PUBLISHING -> COMPLETE.
         jobs.ensure_not_cancelled(job_id)
         if job_id:
             jobs.update_job(job_id, stage="saving_result", message="Publishing and verifying generated artifacts")
@@ -414,8 +407,7 @@ def _persist_result(
             prompt=prepared.intent.brief or None,
             allow_in_collaborative_mode=False,
             validate_doc=False,
-            bim_qa_mode="none",
-            qa_bypass_reason="pre_validated_in_finalization_pipeline",
+            bim_qa_mode="enforce",
             commit=False,
         ).revision
     frame = prepared.site.coordinate_frame

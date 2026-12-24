@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import declarative_base, relationship
 
@@ -898,6 +900,471 @@ class StudioPresence(Base):
     workflow_stage = Column(String(24), nullable=False, default="plan")
     selected_element_uid = Column(String(128), nullable=True)
     last_seen_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class PreProjectConversation(Base):
+    """Pre-project assistant conversation thread migrated atomically on project creation."""
+
+    __tablename__ = "pre_project_conversations"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active','migrated','expired','dismissed')",
+            name="ck_pre_project_conv_status",
+        ),
+        {"info": {"stage1": True}},
+    )
+
+    id = Column(String(64), primary_key=True)
+    owner_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    title = Column(String(255), nullable=False, default="New Design Session")
+    status = Column(String(32), nullable=False, default="active")
+    migrated_project_id = Column(Integer, ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
+    migrated_conversation_id = Column(
+        String(64),
+        ForeignKey("project_conversations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.current_timestamp(),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class PreProjectMessage(Base):
+    """Ordered messages in a pre-project assistant conversation."""
+
+    __tablename__ = "pre_project_messages"
+    __table_args__ = (
+        UniqueConstraint("pre_conversation_id", "sequence", name="uq_pre_proj_msg_seq"),
+        CheckConstraint("role IN ('USER','ASSISTANT','SYSTEM_EVENT')", name="ck_pre_proj_msg_role"),
+        {"info": {"stage1": True}},
+    )
+
+    id = Column(String(64), primary_key=True)
+    pre_conversation_id = Column(
+        String(64),
+        ForeignKey("pre_project_conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    client_request_id = Column(String(128), nullable=True)
+    sequence = Column(Integer, nullable=False)
+    role = Column(String(24), nullable=False)
+    content_json = Column(JSON, nullable=False)
+    clarification_state_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+
+
+class ProjectCreationReceipt(Base):
+    """Idempotent receipt linking pre-project thread migration to created project."""
+
+    __tablename__ = "project_creation_receipts"
+    __table_args__ = (
+        UniqueConstraint("owner_user_id", "creation_client_request_id", name="uq_proj_create_req"),
+        UniqueConstraint("pre_conversation_id", name="uq_proj_create_preconv"),
+        {"info": {"stage1": True}},
+    )
+
+    id = Column(String(64), primary_key=True)
+    owner_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    creation_client_request_id = Column(String(128), nullable=False)
+    pre_conversation_id = Column(
+        String(64),
+        ForeignKey("pre_project_conversations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    project_conversation_id = Column(
+        String(64),
+        ForeignKey("project_conversations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    package_hash = Column(String(64), nullable=False)
+    response_json = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+
+
+class LicensedEngineerCredential(Base):
+    """Server-verified PE/SE credential registry backing PROFESSIONALLY_APPROVED sign-off."""
+
+    __tablename__ = "licensed_engineer_credentials"
+    __table_args__ = (
+        UniqueConstraint(
+            "licensing_authority",
+            "jurisdiction",
+            "license_number",
+            name="uq_licensed_cred_authority_num",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING_VERIFICATION','VERIFIED','EXPIRED','REVOKED','SUSPENDED')",
+            name="ck_licensed_cred_status",
+        ),
+        CheckConstraint(
+            "verification_method IS NULL OR verification_method IN "
+            "('REGISTRY_API','ADMIN_DOCUMENT_ATTESTATION','DIGITAL_SIGNATURE_CERT')",
+            name="ck_licensed_cred_method",
+        ),
+        CheckConstraint(
+            "verified_by_actor_id IS NULL OR verified_by_actor_id <> user_id",
+            name="ck_licensed_cred_no_self_verify",
+        ),
+    )
+
+    id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    license_number = Column(String(128), nullable=False)
+    licensing_authority = Column(String(160), nullable=False)
+    jurisdiction = Column(String(64), nullable=False)
+    disciplines_json = Column(JSON, nullable=False)
+    status = Column(String(32), nullable=False, default="PENDING_VERIFICATION")
+    verification_method = Column(String(48), nullable=True)
+    verified_by_actor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    evidence_document_sha256 = Column(String(64), nullable=True)
+    issued_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    revocation_reason = Column(Text, nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.current_timestamp(),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class LicensedCredentialAuditEvent(Base):
+    """Immutable lifecycle audit trail for PE/SE credential state transitions."""
+
+    __tablename__ = "licensed_credential_audit_events"
+
+    id = Column(Integer, primary_key=True)
+    credential_id = Column(
+        String(64),
+        ForeignKey("licensed_engineer_credentials.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    action = Column(String(32), nullable=False)
+    previous_status = Column(String(32), nullable=True)
+    new_status = Column(String(32), nullable=False)
+    reason = Column(Text, nullable=True)
+    snapshot_hash = Column(String(64), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+
+
+class AssistantSpendReservation(Base):
+    """Primary-DB per-user AI spend reservation and settlement ledger."""
+
+    __tablename__ = "assistant_spend_reservations"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_id", "round_index", name="uq_spend_res_user_req_round"),
+        CheckConstraint(
+            "status IN ('RESERVED','SETTLED','RELEASED','INTERRUPTED')",
+            name="ck_spend_res_status",
+        ),
+    )
+
+    id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    project_id = Column(Integer, nullable=True)
+    pre_conversation_id = Column(String(64), nullable=True)
+    request_id = Column(String(64), nullable=False)
+    round_index = Column(Integer, nullable=False, default=0)
+    model = Column(String(96), nullable=False)
+    status = Column(String(24), nullable=False)
+    reserved_usd = Column(Float, nullable=False)
+    actual_usd = Column(Float, nullable=True)
+    reserved_tokens = Column(Integer, nullable=False)
+    actual_tokens = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+    settled_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class AssistantDraftSession(Base):
+    """Isolated AI staging draft session before explicit human acceptance."""
+
+    __tablename__ = "assistant_draft_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "target_scope IN ('project_head','working_branch','new_project')",
+            name="ck_draft_session_target",
+        ),
+        CheckConstraint(
+            "status IN ('ACTIVE','STALE','CONFLICT','ACCEPTED','DISMISSED','CANCELLED_GATEWAY_DISABLED')",
+            name="ck_draft_session_status",
+        ),
+        {"info": {"stage1": True}},
+    )
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)
+    pre_conversation_id = Column(
+        String(64),
+        ForeignKey("pre_project_conversations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    owner_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    studio_id = Column(String(32), nullable=True)
+    target_scope = Column(String(24), nullable=False)
+    status = Column(String(32), nullable=False, default="ACTIVE")
+    current_version = Column(Integer, nullable=False, default=1)
+    source_snapshot_json = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.current_timestamp(),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class AssistantDraftBlob(Base):
+    """Content-addressed compressed payload blob for staged assistant drafts."""
+
+    __tablename__ = "assistant_draft_blobs"
+
+    sha256 = Column(String(64), primary_key=True)
+    payload_bytes = Column(LargeBinary, nullable=False)
+    byte_length = Column(Integer, nullable=False)
+    compression = Column(String(16), nullable=False, default="zlib")
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+
+
+class AssistantDraftVersion(Base):
+    """Versioned snapshot of staged 2D/3D diffs and conflict checks for an assistant draft."""
+
+    __tablename__ = "assistant_draft_versions"
+    __table_args__ = (
+        UniqueConstraint("draft_id", "version_number", name="uq_draft_version_num"),
+        {"info": {"stage1": True}},
+    )
+
+    id = Column(String(64), primary_key=True)
+    draft_id = Column(
+        String(64),
+        ForeignKey("assistant_draft_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    version_number = Column(Integer, nullable=False)
+    blob_sha256 = Column(String(64), ForeignKey("assistant_draft_blobs.sha256"), nullable=False)
+    staged_2d_summary_json = Column(JSON, nullable=False)
+    staged_3d_summary_json = Column(JSON, nullable=False)
+    conflicts_json = Column(JSON, nullable=False, default=list)
+    snapshot_hash = Column(String(64), nullable=False)
+    package_hash = Column(String(64), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+
+
+class AssistantReviewPackage(Base):
+    """Owner-clear + engineer-ready review summary bound to a draft version."""
+
+    __tablename__ = "assistant_review_packages"
+    __table_args__ = {"info": {"stage1": True}}
+
+    id = Column(String(64), primary_key=True)
+    draft_id = Column(
+        String(64),
+        ForeignKey("assistant_draft_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    draft_version_id = Column(
+        String(64),
+        ForeignKey("assistant_draft_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    package_hash = Column(String(64), nullable=False)
+    readiness_state = Column(String(32), nullable=False)
+    payload_json = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+
+
+class AssistantAcceptanceReceipt(Base):
+    """Idempotent acceptance receipt emitted by Phase B of the 3-Phase Draft Saga."""
+
+    __tablename__ = "assistant_acceptance_receipts"
+    __table_args__ = (
+        UniqueConstraint("project_id", "actor_id", "client_request_id", name="uq_accept_receipt_idemp"),
+        CheckConstraint(
+            "publication_state IN ('PENDING_ARTIFACTS','PUBLISHED','FAILED_RETRYABLE','DEAD_LETTER')",
+            name="ck_accept_receipt_pub_state",
+        ),
+        {"info": {"stage1": True}},
+    )
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    draft_id = Column(
+        String(64),
+        ForeignKey("assistant_draft_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    client_request_id = Column(String(128), nullable=False)
+    accepted_target = Column(String(24), nullable=False)
+    model_revision_id = Column(Integer, ForeignKey("model_revisions.id", ondelete="SET NULL"), nullable=True)
+    package_hash = Column(String(64), nullable=False)
+    publication_state = Column(String(32), nullable=False, default="PENDING_ARTIFACTS")
+    response_json = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+    published_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class ArtifactPublicationJob(Base):
+    """Durable Phase-C outbox job for staged binary artifact publication."""
+
+    __tablename__ = "artifact_publication_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING','PUBLISHING','PUBLISHED','FAILED_RETRYABLE','DEAD_LETTER')",
+            name="ck_artifact_pub_job_status",
+        ),
+        {"info": {"stage1": True}},
+    )
+
+    id = Column(String(64), primary_key=True)
+    receipt_id = Column(
+        String(64),
+        ForeignKey("assistant_acceptance_receipts.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    model_revision_id = Column(Integer, ForeignKey("model_revisions.id", ondelete="SET NULL"), nullable=True)
+    generated_file_id = Column(Integer, ForeignKey("generated_files.id", ondelete="SET NULL"), nullable=True)
+    artifact_kind = Column(String(32), nullable=False)
+    staged_path = Column(Text, nullable=False)
+    expected_sha256 = Column(String(64), nullable=False)
+    expected_bytes = Column(Integer, nullable=False)
+    status = Column(String(32), nullable=False, default="PENDING", index=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    max_attempts = Column(Integer, nullable=False, default=5)
+    next_retry_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    last_error_code = Column(String(64), nullable=True)
+    last_error_message = Column(Text, nullable=True)
+    locked_by = Column(String(64), nullable=True)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+    published_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class EquipmentDatasheetRecord(Base):
+    """Persisted equipment datasheet specs, port definitions, and maintenance clearances."""
+
+    __tablename__ = "equipment_datasheet_records"
+    __table_args__ = (
+        UniqueConstraint("project_id", "equipment_code", name="uq_equip_proj_code"),
+        {"info": {"stage1": True}},
+    )
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    equipment_code = Column(String(80), nullable=False)
+    title = Column(String(255), nullable=False)
+    discipline = Column(String(32), nullable=False)
+    catalog_id = Column(String(96), nullable=False)
+    variant_id = Column(String(96), nullable=False)
+    source_sha256 = Column(String(64), nullable=True)
+    rated_capacity_json = Column(JSON, nullable=False)
+    dimensions_mm_json = Column(JSON, nullable=False)
+    weight_kg = Column(Float, nullable=False)
+    ports_json = Column(JSON, nullable=False)
+    maintenance_clearance_json = Column(JSON, nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.current_timestamp(),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class ModelZoneBlob(Base):
+    """Zlib-compressed, SHA-256-verified per-zone occurrence pattern & override blobs."""
+
+    __tablename__ = "model_zone_blobs"
+    __table_args__ = (
+        UniqueConstraint("project_id", "model_revision_id", "zone_id", name="uq_zone_blob_rev_zone"),
+        {"info": {"stage1": True}},
+    )
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    model_revision_id = Column(Integer, ForeignKey("model_revisions.id", ondelete="CASCADE"), nullable=False, index=True)
+    zone_id = Column(String(64), nullable=False)
+    blob_sha256 = Column(String(64), nullable=False, index=True)
+    payload_bytes = Column(LargeBinary, nullable=False)
+    byte_length = Column(Integer, nullable=False)
+    compression = Column(String(16), nullable=False, default="zlib")
+    occurrence_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+
+
+class ReferenceSourceRecord(Base):
+    """Cached official standards, amendments, and publisher metadata with SHA-256 provenance."""
+
+    __tablename__ = "reference_source_records"
+    __table_args__ = (
+        UniqueConstraint("source_key", "edition", "content_sha256", name="uq_ref_source_key_ed_sha"),
+        CheckConstraint(
+            "local_adoption_status IN ('ADOPTED','NOT_ADOPTED','PENDING','TRANSITION','INAPPLICABLE','UNKNOWN')",
+            name="ck_ref_src_adoption",
+        ),
+        CheckConstraint(
+            "access_rights IN ('PUBLIC_OPEN','LICENSED_ACTIVE','EXPIRED','REVOKED','UNAVAILABLE')",
+            name="ck_ref_src_access",
+        ),
+        CheckConstraint(
+            "status IN ('ACTIVE','SUPERSEDED','EXPIRED','REVOKED','UNAVAILABLE')",
+            name="ck_ref_src_status",
+        ),
+        {"info": {"stage1": True}},
+    )
+
+    id = Column(String(64), primary_key=True)
+    source_key = Column(String(96), nullable=False, index=True)
+    publisher = Column(String(160), nullable=False)
+    domain = Column(String(160), nullable=False, index=True)
+    source_url = Column(Text, nullable=False)
+    jurisdiction = Column(String(32), nullable=False, index=True)
+    standard_name = Column(String(160), nullable=False)
+    edition = Column(String(64), nullable=False)
+    amendment = Column(String(128), nullable=False, default="")
+    effective_date = Column(String(32), nullable=True)
+    local_adoption_status = Column(String(32), nullable=False, default="ADOPTED")
+    access_rights = Column(String(32), nullable=False, default="PUBLIC_OPEN")
+    status = Column(String(32), nullable=False, default="ACTIVE", index=True)
+    content_sha256 = Column(String(64), nullable=False, index=True)
+    superseded_by_id = Column(
+        String(64),
+        ForeignKey("reference_source_records.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    payload_json = Column(JSON, nullable=False, default=dict)
+    retrieved_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.current_timestamp(), default=utcnow, nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.current_timestamp(),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
 
 
 # Core tables are deliberate: foundation persistence has no behavioral ORM

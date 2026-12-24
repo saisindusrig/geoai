@@ -7,6 +7,7 @@ import {
   BrickWall,
   Cable,
   Circle,
+  CircleDot,
   CloudAlert,
   Columns3,
   Cpu,
@@ -38,8 +39,10 @@ export type Common2DToolId =
   | "select"
   | "line"
   | "polyline"
+  | "spline"
   | "arc"
   | "circle"
+  | "ellipse"
   | "dim"
   | "section"
   | "detail"
@@ -81,8 +84,10 @@ const COMMON_NAV_ITEMS: Studio2DToolSpec[] = [
 const COMMON_DRAW_ITEMS: Studio2DToolSpec[] = [
   { id: "line", label: "Line", shortcut: "L", layer: "0", icon: Minus },
   { id: "polyline", label: "Polyline", shortcut: "PL", layer: "0", icon: PenTool },
-  { id: "arc", label: "Arc", shortcut: "A", layer: "0", icon: Spline },
+  { id: "spline", label: "Spline", shortcut: "SPL", layer: "0", icon: Spline },
+  { id: "arc", label: "Arc", shortcut: "A", layer: "0", icon: Route },
   { id: "circle", label: "Circle", shortcut: "C", layer: "0", icon: Circle },
+  { id: "ellipse", label: "Ellipse", shortcut: "EL", layer: "0", icon: CircleDot },
 ];
 
 const DISCIPLINE_TOOLS: Record<StudioId, { group: string; items: Studio2DToolSpec[] }> = {

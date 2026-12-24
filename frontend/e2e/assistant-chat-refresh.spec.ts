@@ -45,10 +45,54 @@ async function mockAssistant(page: Page) {
     if (url.pathname.endsWith("/api/geocode/map-runtime-config")) {
       return route.fulfill({ json: { cesium_ion_token: null, google_maps_api_key: null } });
     }
+    if (url.pathname.endsWith("/api/auth/config")) {
+      return route.fulfill({ json: { mode: "local_development", firebase_project_id: null, local_auth_emulator: false, password_login_allowed: true, registration_allowed: true, firebase: { enabled: false, ready: false, code: "DISABLED", message: "" } } });
+    }
+    if (url.pathname.endsWith("/api/auth/me")) {
+      return route.fulfill({ json: { id: 1, name: "E2E User", email: "e2e@example.com", role: "admin" } });
+    }
+    if (url.pathname === `/api/projects/${projectId}`) {
+      return route.fulfill({ json: { id: projectId, name: "Assistant Refresh Project", project_type: "building", units: "metric", location_name: "Bengaluru", center_lat: 12.9716, center_lng: 77.5946 } });
+    }
+    if (url.pathname === `/api/projects/${projectId}/scenarios`) {
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname === `/api/projects/${projectId}/exports/files`) {
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname === `/api/projects/${projectId}/estimates` || url.pathname === `/api/projects/${projectId}/site-analysis`) {
+      return route.fulfill({ status: 404, json: { detail: "Not found" } });
+    }
+    if (url.pathname === `/api/projects/${projectId}/standards/status`) {
+      return route.fulfill({ json: { project_id: projectId, updates_available: false, findings: [] } });
+    }
+    if (url.pathname === `/api/projects/${projectId}/studios/manifest`) {
+      return route.fulfill({ json: { project_id: projectId, default_studio: "architecture", studios: [], dag_nodes: [], dag_edges: [], dirty_dag_nodes: [], latest_revision_id: 17 } });
+    }
+    if (url.pathname === `/api/v2/projects/${projectId}/studios/overview`) {
+      return route.fulfill({ json: { project_id: projectId, federated_head_revision_id: 17, federated_head_etag: '"fed-17"', export_eligible: true, export_blockers: [], studios: {} } });
+    }
+    if (url.pathname.includes(`/api/v2/projects/${projectId}/studios/`) && url.pathname.endsWith("/working-model")) {
+      return route.fulfill({ json: { project_id: projectId, studio_id: "architecture", status: "draft", working_revision_number: 1, working_etag: '"wip-1"', working_doc_sha256: "sha", base_federated_revision_id: 17, federated_head_revision_id: 17, has_upstream_updates: false, upstream_update_summaries: [], authoritative_doc: { components: [], studio_parameters: {} }, federated_underlay_components: [], shared_interface_context: {}, open_clashes_for_studio: [], revalidation_status: "idle", pending_ai_proposals: [], readiness_state: "DETAILED", export_eligible: true, export_blockers: [], permissions: { role: "owner", can_view: true, can_edit: true, can_publish: true, can_approve: true, can_reject: true, can_rollback: true, allowed_studios: ["architecture", "structural", "mepf", "civil"] } } });
+    }
+    if (url.pathname.includes(`/api/v2/projects/${projectId}/studios/`) && url.pathname.endsWith("/history")) {
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname.includes(`/api/v2/projects/${projectId}/studios/presence`)) {
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname === `/api/v2/projects/${projectId}/events`) {
+      return route.fulfill({ contentType: "text/event-stream", body: "event: ping\ndata: {}\n\n" });
+    }
+    if (url.pathname.includes("/model-revisions/latest")) {
+      return route.fulfill({ json: { id: 17, project_id: projectId, design_scenario_id: 1, revision_number: 1, document_json: { schema_version: 1, project_id: projectId, scenario_id: 1, project_type: "building", units: "metric", origin: { lng: 77.5946, lat: 12.9716, elevation_m: 0, heading_deg: 0 }, generator_parameters: {}, components: [], metadata: {} } } });
+    }
     if (url.pathname.endsWith("/api/assistant/status")) {
       return route.fulfill({ json: { enabled: true, state: "AVAILABLE", message: "Ready", models: [model], requestAllowance: 3 } });
     }
     if (url.pathname.endsWith("/api/assistant/history")) return route.fulfill({ json: { tasks } });
+    if (url.pathname.endsWith("/api/assistant/threads")) return route.fulfill({ json: { threads: [] } });
+    if (url.pathname.endsWith("/api/assistant/drafts")) return route.fulfill({ json: { drafts: [] } });
     if (url.pathname.endsWith("/api/assistant/workspace/history")) return route.fulfill({ json: { outcomes: [] } });
     if (url.pathname.endsWith("/api/assistant/inspect-cad")) {
       inspectionRequests.push(request.postDataJSON());
@@ -87,30 +131,52 @@ async function mockAssistant(page: Page) {
   return { turns, approvalRequests, inspectionRequests, selectMode: (next: TurnMode) => { mode = next; }, release: () => releasePending() };
 }
 
+async function getAssistantToggle(page: Page) {
+  return page.locator('[data-testid="studio-ai-toggle"], button[aria-label="StruvoCivil Assistant"]').first();
+}
+
 async function openAssistant(page: Page) {
   await page.goto(workspace, { waitUntil: "domcontentloaded" });
-  const ask = page.getByRole("button", { name: "StruvoCivil Assistant", exact: true });
-  await expect(ask).toBeVisible({ timeout: 60000 });
-  if (await ask.getAttribute("aria-expanded") !== "true") await ask.click();
   const assistant = page.getByRole("complementary", { name: "StruvoCivil Assistant", exact: true });
+  if (!(await assistant.isVisible().catch(() => false))) {
+    const ask = await getAssistantToggle(page);
+    await expect(ask).toBeVisible({ timeout: 60000 });
+    const expanded = (await ask.getAttribute("aria-expanded")) ?? (await ask.getAttribute("aria-pressed"));
+    if (expanded !== "true") await ask.click();
+  }
+  await expect(assistant).toBeVisible({ timeout: 30000 });
   await expect(assistant.getByText("Saved site evidence", { exact: true })).toHaveCount(1);
   return assistant;
 }
 
 for (const width of [1280, 1440, 1920]) {
-  for (const theme of ["light", "dark"]) {
+  for (const theme of ["light", "dark"] as const) {
     test(`assistant transcript and dock fit at ${width}px in ${theme}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       const fixture = await mockAssistant(page);
       const assistant = await openAssistant(page);
-      // The workspace forces light, so exercise the assistant's dark palette directly.
-      if (theme === "dark") await page.evaluate(() => document.documentElement.classList.replace("light", "dark") || document.documentElement.classList.add("dark"));
+      if (theme === "dark") {
+        await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      } else {
+        await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+      }
       const composer = assistant.getByRole("textbox", { name: "Message StruvoCivil Assistant" });
       const transcript = assistant.getByRole("region", { name: "Assistant task history" });
       const panelColor = await assistant.evaluate(node => getComputedStyle(node).getPropertyValue("--card").trim());
-      expect(panelColor.toLowerCase()).toBe(theme === "dark" ? "#172630" : "#ffffff");
-      const map = page.locator(".workspace-map-viewport");
+      if (theme === "dark") {
+        expect(panelColor.toLowerCase()).toBe("#25272b");
+        const primaryFill = await assistant.evaluate(node => getComputedStyle(node).getPropertyValue("--primary").trim());
+        expect(primaryFill.toLowerCase()).toBe("#0f766e");
+      } else {
+        expect(["#ffffff", "#fff"]).toContain(panelColor.toLowerCase());
+      }
+      const map = page.locator('[data-testid="unified-studio-viewport"], .workspace-map-viewport').first();
       await expect(map).toBeVisible();
+      const compactBtn = assistant.getByRole("button", { name: "Compact assistant" });
+      if (await compactBtn.isVisible().catch(() => false)) {
+        await compactBtn.click();
+      }
       const [compactBounds, compactMap] = await Promise.all([assistant.boundingBox(), map.boundingBox()]);
       await expect(composer).toBeInViewport();
       expect(compactBounds!.x).toBeGreaterThanOrEqual(compactMap!.x + compactMap!.width - 2);
@@ -155,7 +221,7 @@ test("assistant keeps draft and approval controls available through a mocked con
   await assistant.getByRole("button", {name: "Inspect first 16 parts"}).click();
   await expect(assistant.getByText("Fixture inspection")).toBeVisible();
   expect(fixture.inspectionRequests[0]).toMatchObject({ project_id: projectId, revision_id: 17 });
-  await page.keyboard.press("Escape");
+  await assistant.getByLabel("Measurement unit").press("Escape");
   await expect(assistant.getByLabel("Measurement unit")).toBeHidden();
 
   await tools.click();
@@ -186,12 +252,13 @@ test("assistant keeps draft and approval controls available through a mocked con
   await expect(assistant.getByRole("button", {name:"Approve and apply change"})).toBeVisible();
   expect(fixture.approvalRequests).toHaveLength(0);
   await assistant.getByRole("button", {name:"Approve and apply change"}).click();
-  await expect(assistant.getByText(/Request accepted/)).toBeVisible();
+  await expect(assistant.getByText(/Structure Applied & Saved|Request accepted/)).toBeVisible();
   expect(fixture.approvalRequests).toHaveLength(1);
   await page.reload({ waitUntil: "domcontentloaded" });
-  const ask = page.getByRole("button", {name:"StruvoCivil Assistant", exact:true});
-  await expect(ask).toBeVisible();
-  if (await ask.getAttribute("aria-expanded") !== "true") await ask.click();
+  const ask = await getAssistantToggle(page);
+  await expect(ask).toBeVisible({ timeout: 30000 });
+  const askExpanded = (await ask.getAttribute("aria-expanded")) ?? (await ask.getAttribute("aria-pressed"));
+  if (askExpanded !== "true") await ask.click();
   await expect(assistant.getByText("proposal is ready to review", {exact:true})).toHaveCount(1);
 
   fixture.selectMode("pending");

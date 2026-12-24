@@ -19,14 +19,14 @@
 .muted { color: var(--muted-foreground); font-size: 11px; line-height: 1.6; }
 .tabs { display: flex; flex-shrink: 0; gap: 4px; padding: 0 16px 12px; border-bottom: 1px solid var(--border); }
 .tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1; padding: 9px 5px; border-radius: 8px; color: var(--muted-foreground); }
-.tabs button[aria-selected="true"] { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+.tabs button[aria-selected="true"] { background: var(--action-bg); color: var(--action-text); border: 1px solid var(--action-border); font-weight: 600; }
 .body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px; display: grid; gap: 16px; }
 .footer { flex-shrink: 0; padding: 10px 20px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .card { border: 1px solid var(--border); border-radius: 12px; background: var(--background-secondary); padding: 14px; }
 .hero { border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-hover); padding: 16px; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .preset { text-align: left; border: 1px solid var(--border); background: var(--background-secondary); border-radius: 10px; padding: 12px; display: grid; gap: 6px; }
-.preset[aria-pressed="true"] { border-color: var(--ring); background: var(--surface-active); }
+.preset[aria-pressed="true"] { border-color: var(--ring); background: var(--surface-active-tool, var(--surface-active)); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
 .row + .row { border-top: 1px solid var(--border); }
 .row input[type="checkbox"] { appearance: none; flex-shrink: 0; width: 30px; height: 18px; background: var(--muted-foreground); border-radius: 12px; cursor: pointer; position: relative; }
@@ -42,7 +42,7 @@
 .panel :is(button, summary, a):focus-visible { outline: 1px solid var(--focus-outline); outline-offset: 1px; }
 .panel :is(input, select):not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible { outline: none; border-color: var(--focus-outline); box-shadow: none; }
 .badge { display: inline-flex; padding: 4px 7px; border-radius: 5px; font-size: 9px; color: var(--warning-text); background: var(--warning-muted); white-space: nowrap; }
-.good { color: var(--primary-text); background: var(--surface-active); }
+.good { color: var(--primary-text); background: var(--surface-active-tool, var(--surface-active)); }
 .notice { font-size: 11px; line-height: 1.6; border-left: 2px solid var(--warning); padding: 9px 12px; background: var(--warning-muted); color: var(--warning-text); border-radius: 0 8px 8px 0; }
 .progress { height: 4px; overflow: hidden; background: var(--border); border-radius: 4px; margin-top: 14px; }
 .progress > div { height: 100%; background: var(--primary); transition: width .2s; }
@@ -51,7 +51,7 @@
 .details pre { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10px; color: var(--muted-foreground); }
 .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .metrics strong { display: block; font-size: 26px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.link { color: var(--primary); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
+.link { color: var(--primary-text); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 700px) {
   .panel { position: fixed; left: 12px !important; right: 12px !important; top: 112px; width: auto; max-height: calc(100dvh - 160px); }
 }

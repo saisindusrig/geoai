@@ -1049,3 +1049,215 @@ def test_store_ttl_and_lru_disk_eviction(assistant):
     assert ingest_store.get_attachment_summary("att-lru-2", user_id=1, project_id=1).attachment_id == "att-lru-2"
     with pytest.raises(ingest_store.AttachmentNotFoundError):
         ingest_store.get_attachment_summary("att-lru-1", user_id=1, project_id=1)
+
+
+def test_store_pin_migration_ttl_guard_and_normalized_raster_sidecar_cleanup(assistant):
+    import sqlite3
+    from app.services.ingestion import store as ingest_store
+
+    client, _db, _mp, _app, storage_dir = assistant
+    IngestedAttachmentSummary = _summary_model()
+    ingest_dir = storage_dir / "assistant_ingest"
+
+    # 1. Verify legacy SQLite table without `pinned` column migrates cleanly via ALTER TABLE
+    ingest_dir.mkdir(parents=True, exist_ok=True)
+    db_path = ingest_dir / "attachments.db"
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute("DROP TABLE IF EXISTS ingested_attachments")
+        conn.execute(
+            """
+            CREATE TABLE ingested_attachments (
+                attachment_id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                project_id INTEGER,
+                sha256 TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                detected_format TEXT NOT NULL,
+                byte_size INTEGER NOT NULL,
+                storage_relpath TEXT NOT NULL,
+                summary_json TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                last_accessed_at REAL NOT NULL,
+                expires_at REAL NOT NULL
+            )
+            """
+        )
+        conn.commit()
+
+    # 2. Ingest a raster PNG -> verify normalized deskewed+CLAHE sidecar is persisted and metadata recorded
+    r_png = _ingest(client, "skewed_plan.png", _make_crisp_png(), mime="image/png", project_id=1)
+    assert r_png.status_code == 200, r_png.text
+    s_png = IngestedAttachmentSummary.model_validate(r_png.json())
+    norm_rel = s_png.preflight_quality.get("normalized_relpath")
+    norm_sha = s_png.preflight_quality.get("normalized_sha256")
+    assert norm_rel == f"{s_png.attachment_id}.normalized.png"
+    assert isinstance(norm_sha, str) and len(norm_sha) == 64
+    assert "dynamic_range_before" in s_png.preflight_quality
+    assert "dynamic_range_after" in s_png.preflight_quality
+    sidecar_path = ingest_dir / norm_rel
+    assert sidecar_path.is_file()
+    sidecar_bytes = ingest_store.read_normalized_sidecar_bytes(s_png.attachment_id, user_id=1, project_id=1)
+    assert sidecar_bytes is not None and hashlib.sha256(sidecar_bytes).hexdigest() == norm_sha
+
+    # 3. Pin the attachment -> verify TTL & LRU eviction skip pinned=1, while unpinned sidecar is unlinked
+    with sqlite3.connect(str(db_path)) as conn:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(ingested_attachments)").fetchall()}
+        assert "pinned" in cols
+    assert ingest_store.pin_attachments([s_png.attachment_id], user_id=1, project_id=1) == 1
+
+    # Force expiry timestamp into the past on pinned attachment + save an unpinned expiring raster
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute("UPDATE ingested_attachments SET expires_at = 1.0 WHERE attachment_id = ?", (s_png.attachment_id,))
+        conn.commit()
+
+    r_unpinned = _ingest(client, "unpinned.png", _make_crisp_png(), mime="image/png", project_id=1)
+    assert r_unpinned.status_code == 200
+    s_unpinned = IngestedAttachmentSummary.model_validate(r_unpinned.json())
+    unpinned_sidecar = ingest_dir / f"{s_unpinned.attachment_id}.normalized.png"
+    assert unpinned_sidecar.is_file()
+
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute("UPDATE ingested_attachments SET expires_at = 1.0 WHERE attachment_id = ?", (s_unpinned.attachment_id,))
+        conn.commit()
+
+    evicted = ingest_store.cleanup_store(max_total_bytes=1)
+    assert evicted >= 1
+    assert not (ingest_dir / f"{s_unpinned.attachment_id}.bin").exists()
+    assert not unpinned_sidecar.exists()
+    assert sidecar_path.is_file()
+    assert ingest_store.get_attachment_summary(s_png.attachment_id, user_id=1, project_id=1).attachment_id == s_png.attachment_id
+
+
+def test_cad_2d_crlf_cp1252_and_extended_entities_and_nested_blocks(assistant):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 4
+    blk = doc.blocks.new(name="COL_FRAME")
+    blk.add_line((0.0, 0.0), (1000.0, 0.0))
+    blk.add_attdef("MARK", insert=(100.0, 100.0))
+
+    msp = doc.modelspace()
+    msp.add_ellipse(center=(3000.0, 2000.0), major_axis=(1000.0, 0.0), ratio=0.5)
+    msp.add_spline([(0.0, 0.0), (2000.0, 1500.0), (6000.0, 0.0)])
+    hatch = msp.add_hatch(color=2)
+    hatch.paths.add_polyline_path([(0.0, 0.0), (2000.0, 0.0), (2000.0, 1000.0), (0.0, 1000.0)], is_closed=True)
+    msp.add_solid([(0.0, 0.0), (500.0, 0.0), (0.0, 500.0), (500.0, 500.0)])
+    msp.add_3dface([(0.0, 0.0, 0.0), (1000.0, 0.0, 0.0), (1000.0, 1000.0, 0.0), (0.0, 1000.0, 0.0)])
+    ins = msp.add_blockref("COL_FRAME", insert=(5000.0, 3000.0))
+    ins.add_auto_attribs({"MARK": "C1 \u00d8200"})  # cp1252-representable diameter symbol
+
+    buf = io.StringIO()
+    doc.write(buf)
+    cp1252_crlf_bytes = buf.getvalue().replace("\n", "\r\n").encode("cp1252")
+
+    resp = _ingest(client, "extended_cp1252.dxf", cp1252_crlf_bytes, mime="application/dxf")
+    assert resp.status_code == 200, resp.text
+    s = IngestedAttachmentSummary.model_validate(resp.json())
+    assert s.detected_format == "dxf"
+    assert s.quarantined is False
+    counts = s.extracted_facts["entity_counts"]
+    for etype in ("ELLIPSE", "SPLINE", "HATCH", "SOLID", "3DFACE", "INSERT"):
+        assert counts.get(etype, 0) >= 1, f"Missing {etype} in {counts}"
+    assert s.extracted_facts["nested_block_entity_counts"].get("LINE", 0) >= 1
+    assert any("C1" in attr.get("text", "") for attr in s.extracted_facts["block_attributes"])
+    assert s.extracted_facts["bounds_m"]["span_x_m"] == pytest.approx(6.0, abs=1e-6)
+
+
+def test_pdf_vector_scale_verification_prompt_and_explicit_scale(assistant):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+
+    # Vector PDF without scale ratio prompts plain-English clarification while staying pdf_vector & non-quarantined
+    vec_no_scale = _build_minimal_pdf(vector=True)
+    r_noscale = _ingest(client, "no_scale_plan.pdf", vec_no_scale, mime="application/pdf")
+    assert r_noscale.status_code == 200
+    s_noscale = IngestedAttachmentSummary.model_validate(r_noscale.json())
+    assert s_noscale.detected_format == "pdf_vector"
+    assert s_noscale.quarantined is False
+    assert s_noscale.requires_clarification is True
+    assert s_noscale.clarification_reasons
+
+    # Vector PDF with explicit SCALE 1:100 verifies scale without clarification
+    stream_scaled = (
+        b"BT /F1 12 Tf 72 720 Td (SCALE 1:100 SPAN 24.0 m ISMB 350) Tj ET\n"
+        b"0.5 w 50 50 m 550 50 l 550 300 l 50 300 l 50 50 l S\n"
+    )
+    comp = zlib.compress(stream_scaled)
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        f"<< /Length {len(comp)} /Filter /FlateDecode >>\nstream\n".encode("ascii") + comp + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    parts = [b"%PDF-1.4\n"]
+    offs = [0]
+    for i, bdy in enumerate(objs, start=1):
+        offs.append(sum(len(p) for p in parts))
+        parts.append(f"{i} 0 obj\n".encode("ascii") + bdy + b"\nendobj\n")
+    xref_off = sum(len(p) for p in parts)
+    parts.append(f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n".encode("ascii"))
+    for o in offs[1:]:
+        parts.append(f"{o:010d} 00000 n \n".encode("ascii"))
+    parts.append(f"trailer\n<< /Size {len(objs)+1} /Root 1 0 R >>\nstartxref\n{xref_off}\n%%EOF\n".encode("ascii"))
+    r_scaled = _ingest(client, "scaled_plan.pdf", b"".join(parts), mime="application/pdf")
+    assert r_scaled.status_code == 200
+    s_scaled = IngestedAttachmentSummary.model_validate(r_scaled.json())
+    assert s_scaled.detected_format == "pdf_vector"
+    assert s_scaled.requires_clarification is False
+    assert s_scaled.confidence_summary["scale_calibration"] == "MEASURED_HIGH_CONF"
+
+
+def test_bim_cad_3d_ifc_sandbox_hosted_openings_and_rotated_placements(assistant):
+    client, *_ = assistant
+    IngestedAttachmentSummary = _summary_model()
+
+    f = ifcopenshell.file(schema="IFC4")
+    proj = f.createIfcProject(ifcopenshell.guid.new(), Name="Rotated Assembly")
+    site = f.createIfcSite(ifcopenshell.guid.new(), Name="Site")
+    bldg = f.createIfcBuilding(ifcopenshell.guid.new(), Name="Bldg")
+    storey = f.createIfcBuildingStorey(ifcopenshell.guid.new(), Name="Level 1", Elevation=0.0)
+
+    # Parent assembly rotated 90 deg around Z at (10, 2, 0), child wall at local (3, 0, 0) -> world (10, 5, 0)
+    parent_ap = f.createIfcAxis2Placement3D(
+        Location=f.createIfcCartesianPoint((10.0, 2.0, 0.0)),
+        Axis=f.createIfcDirection((0.0, 0.0, 1.0)),
+        RefDirection=f.createIfcDirection((0.0, 1.0, 0.0)),
+    )
+    parent_pl = f.createIfcLocalPlacement(RelativePlacement=parent_ap)
+    child_ap = f.createIfcAxis2Placement3D(
+        Location=f.createIfcCartesianPoint((3.0, 0.0, 0.0)),
+    )
+    child_pl = f.createIfcLocalPlacement(PlacementRelTo=parent_pl, RelativePlacement=child_ap)
+
+    wall = f.createIfcWall(ifcopenshell.guid.new(), Name="W-North", ObjectPlacement=child_pl)
+    opening = f.createIfcOpeningElement(ifcopenshell.guid.new(), Name="OP-1")
+    window = f.createIfcWindow(ifcopenshell.guid.new(), Name="WIN-1")
+    mat = f.createIfcMaterial(Name="Concrete M25")
+    f.createIfcRelVoidsElement(ifcopenshell.guid.new(), RelatingBuildingElement=wall, RelatedOpeningElement=opening)
+    f.createIfcRelFillsElement(ifcopenshell.guid.new(), RelatingOpeningElement=opening, RelatedBuildingElement=window)
+    f.createIfcRelAssociatesMaterial(ifcopenshell.guid.new(), RelatedObjects=[wall], RelatingMaterial=mat)
+    f.createIfcRelAggregates(ifcopenshell.guid.new(), RelatingObject=proj, RelatedObjects=[site])
+    f.createIfcRelAggregates(ifcopenshell.guid.new(), RelatingObject=site, RelatedObjects=[bldg])
+    f.createIfcRelAggregates(ifcopenshell.guid.new(), RelatingObject=bldg, RelatedObjects=[storey])
+    f.createIfcRelContainedInSpatialStructure(
+        ifcopenshell.guid.new(),
+        RelatingStructure=storey,
+        RelatedElements=[wall, window],
+    )
+
+    resp = _ingest(client, "rotated_wall.ifc", f.to_string().encode("utf-8"))
+    assert resp.status_code == 200, resp.text
+    s = IngestedAttachmentSummary.model_validate(resp.json())
+    assert s.quarantined is False
+    assert s.provenance_tag == "IFC_PARSED"
+    hosted = s.extracted_facts.get("hosted_openings") or []
+    assert len(hosted) == 1
+    assert hosted[0]["host_ifc_type"] == "IfcWall"
+    assert hosted[0]["filling_ifc_type"] == "IfcWindow"
+
+    wall_sample = next(e for e in s.extracted_facts["sample_elements"] if e["ifc_type"] == "IfcWall")
+    assert wall_sample["world_origin"] == pytest.approx([10.0, 5.0, 0.0], abs=1e-4)
+    assert wall_sample["material"] == "Concrete M25"

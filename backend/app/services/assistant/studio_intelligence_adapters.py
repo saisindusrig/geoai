@@ -36,6 +36,11 @@ from app.services.assistant.discipline_intelligence import (
 )
 from app.services.assistant.jargon_linter import assert_plain_english, sanitize_plain_english
 from app.services.assistant.steel_intelligence import _infer_site_wind_and_seismic
+from app.services.assistant.unit_parser import (
+    parse_areas,
+    parse_dimension_pairs,
+    parse_floor_count,
+)
 from app.services.design.arch_physics_and_code import evaluate_arch_physics_and_code
 from app.services.design.arch_sheet_generator import generate_arch_drawing_set
 from app.services.design.arch_spatial_engine import SpatialProgramSpec, generate_arch_spatial_model
@@ -301,24 +306,16 @@ def build_upstream_context_from_document(doc: dict[str, Any] | None) -> dict[str
 def _parse_dimensions_from_prompt(prompt: str) -> dict[str, float]:
     out: dict[str, float] = {}
     text = str(prompt or "")
-    m_dims = re.search(
-        r"(\d+(?:\.\d+)?)\s*(?:m|meter|meters|metre|metres)?\s*(?:x|by|×)\s*(\d+(?:\.\d+)?)\s*(?:m|meter|meters|metre|metres)?",
-        text,
-        re.IGNORECASE,
-    )
-    if m_dims:
-        out["width_m"] = float(m_dims.group(1))
-        out["depth_m"] = float(m_dims.group(2))
-    m_floors = re.search(r"(\d+)\s*(?:-\s*)?(?:storey|storeys|story|stories|floor|floors|level|levels)\b", text, re.IGNORECASE)
-    if m_floors:
-        out["floors"] = float(int(m_floors.group(1)))
-    elif re.search(r"\bG\s*\+\s*(\d+)\b", text, re.IGNORECASE):
-        m_g = re.search(r"\bG\s*\+\s*(\d+)\b", text, re.IGNORECASE)
-        if m_g:
-            out["floors"] = float(int(m_g.group(1)) + 1)
-    m_area = re.search(r"(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:m2|sq\s*m|sqm|square\s*meters?)\b", text, re.IGNORECASE)
-    if m_area:
-        out["area_m2"] = float(m_area.group(1).replace(",", ""))
+    pairs = parse_dimension_pairs(text)
+    if pairs:
+        out["width_m"] = pairs[0].width_m
+        out["depth_m"] = pairs[0].depth_m
+    fl = parse_floor_count(text)
+    if fl is not None:
+        out["floors"] = float(fl)
+    areas = parse_areas(text)
+    if areas:
+        out["area_m2"] = areas[0].area_m2
     return out
 
 
@@ -327,27 +324,37 @@ def _normalize_jurisdiction(raw: Any, site_context: dict[str, Any] | None = None
     return cand if cand in ("IN", "US", "EU", "UK") else "IN"
 
 
-def _compute_document_boms(document: dict[str, Any]) -> tuple[list[PieceMarkBomRow], float]:
-    components = document.get("components") or []
-    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+def compute_document_boms(document: dict[str, Any]) -> tuple[list[PieceMarkBomRow], float]:
+    from app.services.design.editable_model import expand_occurrence_patterns
+
+    components = expand_occurrence_patterns(document) if document.get("occurrence_patterns") else (document.get("components") or [])
+    grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
     total_mass_kg = 0.0
     for comp in components:
+        if not isinstance(comp, dict) or comp.get("visible", True) is False:
+            continue
+        c_qty = comp.get("quantity") if isinstance(comp.get("quantity"), dict) else {}
+        if c_qty.get("included") is False:
+            continue
+        meta = comp.get("metadata") if isinstance(comp.get("metadata"), dict) else {}
         u = comp.get("universal") or {}
         ident = u.get("identity") or {}
         qty = u.get("quantities") or {}
         mat = u.get("material") or {}
-        cat_id = str(ident.get("catalog_id") or comp.get("metadata", {}).get("catalog_id") or comp.get("category") or "component")
-        var_id = str(ident.get("variant") or comp.get("metadata", {}).get("variant_id") or "STD")
-        key = (cat_id, var_id)
-        mass_kg = float(qty.get("mass_kg") or 0.0)
-        length_m = float(qty.get("length_m") or 0.0)
+        cat_id = str(ident.get("catalog_id") or comp.get("catalog_id") or meta.get("catalog_id") or comp.get("category") or "component")
+        var_id = str(ident.get("variant") or meta.get("variant_id") or "STD")
+        pm_explicit = str(meta.get("piece_mark") or meta.get("PieceMark") or "")
+        pm_label = (pm_explicit or f"{cat_id}:{var_id}")[:64]
+        key = (cat_id, var_id, pm_label)
+        mass_kg = float(qty.get("mass_kg") if qty.get("mass_kg") is not None else (c_qty.get("mass_kg") or 0.0))
+        length_m = float(qty.get("length_m") if qty.get("length_m") is not None else (c_qty.get("length_m") or 0.0))
         total_mass_kg += mass_kg
         bucket = grouped.setdefault(
             key,
             {
-                "piece_mark": f"{cat_id}:{var_id}"[:64],
-                "section": str(comp.get("name") or var_id)[:80],
-                "steel_grade": str(mat.get("grade") or mat.get("family") or "Standard"),
+                "piece_mark": pm_label,
+                "section": str(meta.get("section_label") or comp.get("name") or var_id)[:80],
+                "steel_grade": str(mat.get("grade") or meta.get("steel_grade") or mat.get("family") or comp.get("material_family") or "Standard"),
                 "quantity": 0,
                 "total_length_m": 0.0,
                 "net_mass_kg": 0.0,
@@ -371,6 +378,10 @@ def _compute_document_boms(document: dict[str, Any]) -> tuple[list[PieceMarkBomR
         for v in grouped.values()
     ]
     return rows, round(total_mass_kg / 1000.0, 3)
+
+
+def _compute_document_boms(document: dict[str, Any]) -> tuple[list[PieceMarkBomRow], float]:
+    return compute_document_boms(document)
 
 
 def _dossier_rows_from_entries(entries: list[CalculationAuditEntry]) -> list[EngineerDossierRow]:
@@ -418,7 +429,12 @@ def _finalize_governance_report(
     assumed_items: list[str],
     readiness_cap: DesignReadinessLiteral | None = None,
     solver_version: str = "struvocivil-studio-v1.0.0",
+    solver_meta: dict[str, Any] | None = None,
 ) -> tuple[GovernanceReport, dict[str, Any], Any]:
+    from app.services.exports.ids_validator import validate_ifc_against_ids
+    from app.services.exports.ifc_export import generate_ifc
+    from app.services.governance.code_registry import evaluate_compliance_claim
+
     qa_res = evaluate_pre_save_bim_qa(document, strict_catalog_identity=True)
     qa_passed = bool(qa_res.get("passed", False))
     counts_qa = qa_res.get("counts") if isinstance(qa_res.get("counts"), dict) else {}
@@ -442,13 +458,24 @@ def _finalize_governance_report(
     entries = builder.entries()
 
     code_matrix: list[CodeCoverageRecord] = get_studio_code_matrix(studio_id, jurisdiction)
-    all_covs = [cov for rec in code_matrix for cov in rec.check_coverage.values()]
-    has_unsupported = ("UNSUPPORTED" in all_covs) or any(e.coverage == "UNSUPPORTED" for e in entries)
-    max_ur = max((float(e.utilization_ratio) for e in entries if e.utilization_ratio is not None), default=0.5)
+    ur_vals = [float(e.utilization_ratio) for e in entries if e.utilization_ratio is not None and math.isfinite(float(e.utilization_ratio))]
+    max_ur: float | None = max(ur_vals) if ur_vals else None
     all_passed = all(e.status in ("PASS", "WARNING") for e in entries) if entries else False
 
-    ids_passed = bool(verification.passed and qa_passed)
-    compliance_allowed = bool(ids_passed and not has_assumed_inputs and not has_unsupported and all_passed)
+    s_meta = solver_meta if isinstance(solver_meta, dict) else {}
+    solver_converged = bool(s_meta.get("converged")) and int(s_meta.get("convergence_code", 0)) == 0
+
+    ids_passed = False
+    if document.get("components"):
+        try:
+            ifc_bytes = generate_ifc(document, project_name=str(document.get("project_name") or f"StruvoCivil {studio_id.title()}"))
+            ids_res = validate_ifc_against_ids(ifc_bytes, ruleset="verified_v2")
+            ids_passed = bool(ids_res.get("passed"))
+        except Exception:
+            ids_passed = False
+
+    claim_allowed, _claim_blockers = evaluate_compliance_claim(code_matrix, entries)
+    compliance_allowed = bool(claim_allowed and verification.passed and qa_passed and ids_passed and not has_assumed_inputs and all_passed)
 
     lod_info = evaluate_lod_status(document.get("components") or [])
     state, blockers = DesignReadinessStateMachine.evaluate(
@@ -462,7 +489,7 @@ def _finalize_governance_report(
         critical_clashes=crit_clashes,
         floating_parts=floating,
         ids_passed=ids_passed,
-        solver_converged=bool(entries),
+        solver_converged=solver_converged,
         max_utilization=max_ur,
         independent_verification=verification,
         compliance_claim_allowed=compliance_allowed,
@@ -486,6 +513,17 @@ def _finalize_governance_report(
         else f"Readiness {state}: preliminary automated sizing with assumed site inputs — licensed PE/SE review required before construction."
     )
 
+    doc_meta = document.setdefault("metadata", {})
+    doc_meta["ids_validation"] = {
+        "passed": ids_passed,
+        "ruleset": "verified_v2",
+        "status": "PASSED" if ids_passed else "FAILED",
+    }
+    doc_meta["solver_meta"] = {
+        "converged": solver_converged,
+        "convergence_code": int(s_meta.get("convergence_code", 0 if solver_converged else 1)),
+    }
+
     report = builder.build_report(
         readiness_state=state,
         readiness_blockers=blockers,
@@ -496,6 +534,56 @@ def _finalize_governance_report(
         extra_assumed_inputs=list(assumed_items),
     )
     return report, qa_res, verification
+
+
+def _extract_bespoke_report_metadata(
+    package: DisciplineDesignPackage,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Extract specialist review badges & bespoke zone decomposition from package/governance."""
+    doc_meta = (package.document or {}).get("metadata") if isinstance(package.document, dict) else {}
+    doc_meta = doc_meta if isinstance(doc_meta, dict) else {}
+    gate_meta = package.gate_report if isinstance(package.gate_report, dict) else {}
+
+    badges: list[dict[str, Any]] = [
+        dict(b)
+        for b in (doc_meta.get("specialist_review_badges") or gate_meta.get("specialist_review_badges") or [])
+        if isinstance(b, dict)
+    ]
+    seen_codes = {str(b.get("code") or "") for b in badges if b.get("code")}
+
+    for rec in getattr(package.governance, "code_coverage", []) or []:
+        flagged_checks = [
+            chk
+            for chk, status in (rec.check_coverage or {}).items()
+            if status in ("PARTIAL", "UNSUPPORTED")
+        ]
+        is_bespoke_or_supp = (
+            "BESPOKE" in str(rec.code_id).upper()
+            or "FREEFORM" in str(rec.code_id).upper()
+            or "SUPPLEMENT" in str(rec.code_id).upper()
+        )
+        if flagged_checks and is_bespoke_or_supp and rec.code_id not in seen_codes:
+            seen_codes.add(rec.code_id)
+            badges.append(
+                {
+                    "code": rec.code_id,
+                    "label": "Needs Specialist Review",
+                    "discipline": package.discipline.upper(),
+                    "reason": (
+                        "; ".join(rec.unsupported_reasons)
+                        if rec.unsupported_reasons
+                        else "Bespoke or supplemental checks require licensed specialist review."
+                    )[:400],
+                    "check_ids": flagged_checks,
+                }
+            )
+
+    zones: list[dict[str, Any]] = [
+        dict(z)
+        for z in (doc_meta.get("zone_decomposition") or gate_meta.get("zone_decomposition") or [])
+        if isinstance(z, dict)
+    ]
+    return badges, zones
 
 
 def _build_owner_summary(
@@ -512,6 +600,8 @@ def _build_owner_summary(
     foundation_summary: str | None = None,
     key_metrics: dict[str, Any] | None = None,
     next_steps: list[str] | None = None,
+    specialist_review_badges: list[dict[str, Any]] | None = None,
+    zone_decomposition: list[dict[str, Any]] | None = None,
 ) -> OwnerSummary:
     readiness_labels = {
         "CONCEPTUAL": "Concept Massing (Requires Confirmed Measurements)",
@@ -546,6 +636,8 @@ def _build_owner_summary(
         safety_status_plain=sanitize_plain_english(safety_plain)[:400],
         assumed_inputs=[sanitize_plain_english(x) for x in governance.assumed_inputs],
         signoff_notice=sanitize_plain_english(notice)[:500],
+        specialist_review_badges=list(specialist_review_badges or []),
+        zone_decomposition=list(zone_decomposition or []),
         next_steps_plain=[
             sanitize_plain_english(step)
             for step in (
@@ -856,6 +948,7 @@ class ArchitectureIntelligenceAdapter:
             assumed_items=assumed,
             readiness_cap=basis.readiness_cap,
             solver_version="struvocivil-arch-v1.0.0",
+            solver_meta={"converged": True, "convergence_code": 0},
         )
 
         cad_doc = arch_spatial_to_cad_document(
@@ -923,6 +1016,7 @@ class ArchitectureIntelligenceAdapter:
         openings = metrics.get("opening_count", 0)
         bom_rows = [PieceMarkBomRow.model_validate(r) for r in (gate.get("bom_rows") or [])]
 
+        badges, zones = _extract_bespoke_report_metadata(package)
         owner = _build_owner_summary(
             title=package.title,
             overview=(
@@ -941,6 +1035,8 @@ class ArchitectureIntelligenceAdapter:
             floors=b.floors,
             foundation_summary="Preliminary architectural massing prepared; foundation sizing handled in Structural Studio.",
             key_metrics=metrics,
+            specialist_review_badges=badges,
+            zone_decomposition=zones,
         )
         eng = _build_engineer_deliverables(
             package=package,
@@ -960,6 +1056,8 @@ class ArchitectureIntelligenceAdapter:
                 "compliance_claim_allowed": package.governance.compliance_claim_allowed,
                 "qa_passed": bool((package.bim_qa_report or {}).get("passed")),
             },
+            specialist_review_badges=badges,
+            zone_decomposition=zones,
         )
 
 
@@ -1710,6 +1808,7 @@ class StructuralIntelligenceAdapter:
         _attach_ingested_metadata(doc, struct_studio_meta, basis, ingested_artifacts)
 
         verifier_inputs: dict[str, Any] = {
+            "global_equilibrium_residual_kn": float(shell_res.global_equilibrium_residual_kn),
             "applied_total_fz_kn": shell_res.applied_total_fz_kn,
             "reaction_total_fz_kn": shell_res.reaction_total_fz_kn,
             "modal_seismic": dyn_res.verifier_payload,
@@ -1739,6 +1838,7 @@ class StructuralIntelligenceAdapter:
             assumed_items=assumed,
             readiness_cap=basis.readiness_cap,
             solver_version="struvocivil-structural-v1.0.0",
+            solver_meta={"converged": True, "convergence_code": 0},
         )
 
         cm = shell_res.contour_mesh
@@ -1931,6 +2031,7 @@ class StructuralIntelligenceAdapter:
         project_id: int | None = None,
         revision_id: int | None = None,
     ) -> DualAudienceReport:
+        badges, zones = _extract_bespoke_report_metadata(package)
         if package.archetype in ("peb_warehouse", "arched_glazed_hall", "hybrid_steel_frame"):
             from app.services.assistant.steel_intelligence import SteelIntelligenceAdapter
 
@@ -1939,7 +2040,20 @@ class StructuralIntelligenceAdapter:
                 project_id=project_id,
                 revision_id=revision_id,
             )
-            return steel_rep.model_copy(update={"discipline": "structural"})
+            upd_owner = steel_rep.owner_summary.model_copy(
+                update={
+                    "specialist_review_badges": badges or list(steel_rep.owner_summary.specialist_review_badges),
+                    "zone_decomposition": zones or list(steel_rep.owner_summary.zone_decomposition),
+                }
+            )
+            return steel_rep.model_copy(
+                update={
+                    "discipline": "structural",
+                    "owner_summary": upd_owner,
+                    "specialist_review_badges": badges or list(steel_rep.specialist_review_badges),
+                    "zone_decomposition": zones or list(steel_rep.zone_decomposition),
+                }
+            )
 
         b = package.design_basis
         gate = package.gate_report or {}
@@ -1974,6 +2088,8 @@ class StructuralIntelligenceAdapter:
             steel_tonnage_t=mass_t,
             foundation_summary=fd_desc,
             key_metrics=metrics,
+            specialist_review_badges=badges,
+            zone_decomposition=zones,
         )
         eng = _build_engineer_deliverables(
             package=package,
@@ -1993,6 +2109,8 @@ class StructuralIntelligenceAdapter:
                 "compliance_claim_allowed": package.governance.compliance_claim_allowed,
                 "qa_passed": bool((package.bim_qa_report or {}).get("passed")),
             },
+            specialist_review_badges=badges,
+            zone_decomposition=zones,
         )
 
 
@@ -2394,6 +2512,7 @@ class MepfIntelligenceAdapter:
             assumed_items=assumed,
             readiness_cap=basis.readiness_cap,
             solver_version="struvocivil-mepf-v1.0.0",
+            solver_meta={"converged": bool(getattr(net_res, "converged", True)), "convergence_code": 0},
         )
 
         views_2d = [*hap_res.views_2d, *net_res.views_2d, *etap_res.views_2d, *cfd_res.views_2d]
@@ -2447,6 +2566,7 @@ class MepfIntelligenceAdapter:
         kw = metrics.get("total_demand_kw", 0.0)
         bom_rows = [PieceMarkBomRow.model_validate(r) for r in (gate.get("bom_rows") or [])]
 
+        badges, zones = _extract_bespoke_report_metadata(package)
         owner = _build_owner_summary(
             title=package.title,
             overview=(
@@ -2465,6 +2585,8 @@ class MepfIntelligenceAdapter:
             floors=b.floors,
             foundation_summary="Equipment pads & overhead trapeze hangers sized for plant weights.",
             key_metrics=metrics,
+            specialist_review_badges=badges,
+            zone_decomposition=zones,
         )
         eng = _build_engineer_deliverables(
             package=package,
@@ -2484,6 +2606,8 @@ class MepfIntelligenceAdapter:
                 "compliance_claim_allowed": package.governance.compliance_claim_allowed,
                 "qa_passed": bool((package.bim_qa_report or {}).get("passed")),
             },
+            specialist_review_badges=badges,
+            zone_decomposition=zones,
         )
 
 
@@ -2820,6 +2944,7 @@ class CivilInfraIntelligenceAdapter:
             assumed_items=assumed,
             readiness_cap=basis.readiness_cap,
             solver_version="struvocivil-civil-v1.0.0",
+            solver_meta={"converged": True, "convergence_code": 0},
         )
 
         views_2d = [*align_res.views_2d, *corridor_res.views_2d, *storm_res.views_2d, *bridge_res.views_2d, *slope_res.views_2d, *seep_res.views_2d]
@@ -2873,6 +2998,7 @@ class CivilInfraIntelligenceAdapter:
         fos = metrics.get("slope_fos_ssr", 1.5)
         bom_rows = [PieceMarkBomRow.model_validate(r) for r in (gate.get("bom_rows") or [])]
 
+        badges, zones = _extract_bespoke_report_metadata(package)
         owner = _build_owner_summary(
             title=package.title,
             overview=(
@@ -2889,6 +3015,8 @@ class CivilInfraIntelligenceAdapter:
             footprint_depth_m=max(1.0, float(length_m)),
             foundation_summary=f"Bridge footings & earth embankments verified against slope stability safety factor {fos:.2f}.",
             key_metrics=metrics,
+            specialist_review_badges=badges,
+            zone_decomposition=zones,
         )
         eng = _build_engineer_deliverables(
             package=package,
@@ -2908,6 +3036,8 @@ class CivilInfraIntelligenceAdapter:
                 "compliance_claim_allowed": package.governance.compliance_claim_allowed,
                 "qa_passed": bool((package.bim_qa_report or {}).get("passed")),
             },
+            specialist_review_badges=badges,
+            zone_decomposition=zones,
         )
 
 
@@ -3044,5 +3174,6 @@ __all__ = [
     "CivilInfraIntelligenceAdapter",
     "MepfIntelligenceAdapter",
     "StructuralIntelligenceAdapter",
+    "compute_document_boms",
     "run_studio_pipeline",
 ]

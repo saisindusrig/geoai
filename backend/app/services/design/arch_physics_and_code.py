@@ -675,6 +675,10 @@ def evaluate_arch_physics_and_code(
 
     room_areas = [float(r.area_m2) for r in spatial.rooms]
     total_program_area = sum(room_areas)
+    wall_footprint_area_m2 = round(
+        sum(max(0.0, float(w.length_m)) * max(0.0, float(w.thickness_m)) for w in spatial.walls),
+        6,
+    )
 
     solver_results: dict[str, Any] = {
         "plot_area_m2": plot_area_m2,
@@ -693,6 +697,7 @@ def evaluate_arch_physics_and_code(
         "egress": egress_payload,
         "total_program_area_m2": total_program_area,
         "room_areas_m2": room_areas,
+        "wall_footprint_area_m2": wall_footprint_area_m2,
         "area_balance_residual_m2": round(abs(total_program_area - gfa_m2), 8),
     }
 

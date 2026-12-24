@@ -9,26 +9,26 @@ describe("theme route boundaries", () => {
     expect(normalizeThemePathname(null)).toBe("/");
   });
 
-  it("keeps public website and login routes on the light design", () => {
+  it("keeps public website and marketing routes on the light design", () => {
     expect(isMarketingThemePath("/")).toBe(true);
     expect(isMarketingThemePath("/about")).toBe(true);
     expect(isMarketingThemePath("/about/")).toBe(true);
     expect(isMarketingThemePath("/help-center")).toBe(true);
     expect(isMarketingThemePath("/help-center/")).toBe(true);
-    expect(isMarketingThemePath("/privacy")).toBe(true);
-    expect(isMarketingThemePath("/privacy/")).toBe(true);
     expect(isMarketingThemePath("/walkthrough")).toBe(true);
     expect(isMarketingThemePath("/walkthrough/")).toBe(true);
     for (const route of ["/terms", "/security", "/contact", "/formats", "/changelog"]) {
       expect(isMarketingThemePath(route)).toBe(true);
       expect(isMarketingThemePath(`${route}/`)).toBe(true);
     }
-    expect(isMarketingThemePath("/login")).toBe(true);
-    expect(isMarketingThemePath("/login/")).toBe(true);
   });
 
-  it("lets app and in-app help routes follow the device theme", () => {
+  it("lets app, auth, privacy, and in-app help routes follow the device theme", () => {
     for (const route of [
+      "/login",
+      "/login/",
+      "/privacy",
+      "/privacy/",
       "/help",
       "/dashboard",
       "/settings",

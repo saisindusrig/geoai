@@ -621,10 +621,69 @@ def export_arch_sheets_dxf(
     return buf.getvalue().encode("ascii", errors="replace")
 
 
+def _group_opening_summary_rows(
+    openings: list[OpeningScheduleItem],
+    kind: Literal["door", "window"],
+) -> list[dict[str, Any]]:
+    grouped: dict[tuple[str, float, float], dict[str, Any]] = {}
+    for op in openings:
+        if op.kind != kind:
+            continue
+        mark = str(getattr(op, "tag", "") or op.opening_id or op.variant_id)
+        w = round(float(op.width_m), 2)
+        h = round(float(op.height_m), 2)
+        key = (mark, w, h)
+        if key not in grouped:
+            grouped[key] = {
+                "mark": mark,
+                "variant": op.variant_id,
+                "width_m": w,
+                "height_m": h,
+                "count": 0,
+                "opening_ids": [],
+                "label": f"{mark}×0",
+            }
+        grouped[key]["count"] += 1
+        grouped[key]["opening_ids"].append(op.opening_id)
+        grouped[key]["label"] = f"{mark}×{grouped[key]['count']}"
+    return sorted(grouped.values(), key=lambda r: (r["mark"], r["width_m"], r["height_m"]))
+
+
+def generate_arch_door_summary_schedule(spatial: ArchSpatialModel) -> dict[str, Any]:
+    """Build grouped Door Type Summary Schedule (e.g. D01×2, D02×1)."""
+    summary_rows = _group_opening_summary_rows(list(spatial.openings), "door")
+    return {
+        "schedule_id": "arch_door_summary_schedule",
+        "studio_id": "architecture",
+        "title": "Door Type Summary Schedule",
+        "columns": [
+            {"key": "mark", "label": "Mark"},
+            {"key": "variant", "label": "Assembly"},
+            {"key": "width_m", "label": "Width", "unit": "m", "numeric": True},
+            {"key": "height_m", "label": "Height", "unit": "m", "numeric": True},
+            {"key": "count", "label": "Qty", "numeric": True},
+            {"key": "label", "label": "Summary"},
+        ],
+        "rows": summary_rows,
+    }
+
+
 def generate_arch_schedules(spatial: ArchSpatialModel) -> list[dict[str, Any]]:
     """Build Room, Door, Window, and Wall Assembly ``StudioSchedulePayload`` dicts."""
     room_rows: list[dict[str, Any]] = []
+    seen_room_keys: set[tuple[Any, ...]] = set()
     for rm in spatial.rooms:
+        rm_key = (
+            rm.storey_index,
+            round(rm.x_min_m, 3),
+            round(rm.y_min_m, 3),
+            round(rm.x_max_m, 3),
+            round(rm.y_max_m, 3),
+            rm.name.strip().lower(),
+        )
+        if rm_key in seen_room_keys:
+            continue
+        seen_room_keys.add(rm_key)
         occ = round(rm.area_m2 / rm.occupancy_load_factor_m2_per_person, 1) if rm.occupancy_load_factor_m2_per_person > 0 else 0.0
         room_rows.append({
             "component_id": rm.room_id,
@@ -669,6 +728,9 @@ def generate_arch_schedules(spatial: ArchSpatialModel) -> list[dict[str, Any]]:
                 "u_value_w_m2k": round(op.u_value_w_m2k, 2),
                 "shgc": round(op.shgc, 2),
             })
+
+    door_summary_rows = _group_opening_summary_rows(list(spatial.openings), "door")
+    window_summary_rows = _group_opening_summary_rows(list(spatial.openings), "window")
 
     ext_u = round(spatial.spec.wall_assembly.u_value_w_m2k(), 3)
     wall_rows: list[dict[str, Any]] = []
@@ -720,6 +782,7 @@ def generate_arch_schedules(spatial: ArchSpatialModel) -> list[dict[str, Any]]:
                 {"key": "accessible", "label": "ADA"},
             ],
             "rows": door_rows,
+            "summary_rows": door_summary_rows,
         },
         {
             "schedule_id": "arch_window_schedule",
@@ -738,6 +801,7 @@ def generate_arch_schedules(spatial: ArchSpatialModel) -> list[dict[str, Any]]:
                 {"key": "shgc", "label": "SHGC", "numeric": True},
             ],
             "rows": window_rows,
+            "summary_rows": window_summary_rows,
         },
         {
             "schedule_id": "arch_wall_assembly_schedule",
@@ -783,6 +847,7 @@ def generate_arch_drawing_set(
         "studio_id": "architecture",
         "views_2d": views,
         "schedules": schedules,
+        "arch_door_summary_schedule": generate_arch_door_summary_schedule(spatial),
         "dxf_bytes": dxf_bytes,
     }
 
@@ -849,9 +914,21 @@ def arch_spatial_to_cad_document(
         )
 
     rooms_2d: list[RoomZone2D] = []
+    seen_room_keys_2d: set[tuple[Any, ...]] = set()
     for rm in spatial.rooms:
         if rm.storey_index != 0:
             continue
+        rm_key = (
+            int(rm.storey_index),
+            round(float(rm.x_min_m), 3),
+            round(float(rm.y_min_m), 3),
+            round(float(rm.x_max_m), 3),
+            round(float(rm.y_max_m), 3),
+            rm.name.strip().lower(),
+        )
+        if rm_key in seen_room_keys_2d:
+            continue
+        seen_room_keys_2d.add(rm_key)
         poly = [
             (float(rm.x_min_m), float(rm.y_min_m)),
             (float(rm.x_max_m), float(rm.y_min_m)),

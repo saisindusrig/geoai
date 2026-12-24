@@ -7,9 +7,11 @@ Preserves legacy ``/api/v2/projects/{project_id}/cad2d/*`` routes (defaulting to
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any, Literal
+import uuid
 
-from fastapi import APIRouter, Body, Depends, File, Form, Header, Query, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, Response, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -17,8 +19,30 @@ from sqlalchemy.orm import Session
 from app.core.security import get_current_user
 from app.db.models import User
 from app.db.session import get_db
-from app.services.cad_kernel.access import acquire_lock, release_lock
-from app.services.cad_kernel.service import Cad2DService
+from app.services.assistant.storage import lock_project
+from app.services.cad_kernel.access import (
+    _validate_studio_id,
+    acquire_lock,
+    release_lock,
+    require_cad_access,
+)
+from app.services.cad_kernel.cad2d_background_check import (
+    DEFAULT_MAX_EGRESS_TRAVEL_M,
+    DEFAULT_MAX_SEGMENTS,
+    DEFAULT_TIME_BUDGET_MS,
+    run_background_checks,
+)
+from app.services.cad_kernel.models import (
+    AmbientBackgroundCheckResult,
+    CadDocumentV1,
+    RepairPreview,
+)
+from app.services.cad_kernel.service import (
+    Cad2DService,
+    _commit_cad_delta,
+    _load_current_cad_state,
+    require_if_match,
+)
 from app.services.ingestion.store import MAX_ATTACHMENT_BYTES
 
 router = APIRouter(tags=["cad2d"])
@@ -117,6 +141,178 @@ class CadWasmBridgeDiffRequest(_StrictBody):
 class CadBimSyncCommitRequest(_StrictBody):
     command_id: str | None = Field(default=None, max_length=160)
     target: Literal["working_model", "revision"] | None = None
+
+
+class CadBackgroundCheckRequest(_StrictBody):
+    enabled: bool | None = None
+    max_segments: int = Field(default=DEFAULT_MAX_SEGMENTS, ge=1, le=100000)
+    time_budget_ms: float = Field(default=DEFAULT_TIME_BUDGET_MS, ge=0.0, le=30000.0)
+    max_egress_travel_m: float = Field(default=DEFAULT_MAX_EGRESS_TRAVEL_M, gt=0.0, le=500.0)
+    dismissed_finding_ids: list[str] = Field(default_factory=list, max_length=500)
+    include_doc_snapshots: bool = True
+
+
+class CadAmbientRepairDismissRequest(_StrictBody):
+    finding_id: str = Field(min_length=1, max_length=128)
+    code: str | None = Field(default=None, max_length=64)
+    affected_entity_ids: list[str] = Field(default_factory=list, max_length=500)
+    command_id: str | None = Field(default=None, max_length=160)
+
+
+def _extract_dismissed_ambient(
+    doc: CadDocumentV1,
+    extra_finding_ids: list[str] | None = None,
+) -> tuple[set[str], set[tuple[str, tuple[str, ...]]]]:
+    dismissed_ids: set[str] = {str(fid) for fid in (extra_finding_ids or []) if str(fid).strip()}
+    dismissed_keys: set[tuple[str, tuple[str, ...]]] = set()
+    raw_list = (doc.metadata or {}).get("dismissed_ambient_findings") if isinstance(doc.metadata, dict) else None
+    if isinstance(raw_list, list):
+        for item in raw_list:
+            if isinstance(item, str) and item.strip():
+                dismissed_ids.add(item.strip())
+            elif isinstance(item, dict):
+                fid = str(item.get("finding_id") or "").strip()
+                if fid:
+                    dismissed_ids.add(fid)
+                code = str(item.get("code") or "").strip()
+                eids = tuple(sorted(str(x) for x in (item.get("affected_entity_ids") or []) if x))
+                if code and eids:
+                    dismissed_keys.add((code, eids))
+    return dismissed_ids, dismissed_keys
+
+
+def _execute_background_check(
+    db: Session,
+    project_id: int,
+    user_id: int,
+    *,
+    studio_id: str,
+    req: CadBackgroundCheckRequest,
+) -> dict[str, Any]:
+    resolved_studio = _validate_studio_id(studio_id)
+    require_cad_access(db, project_id, user_id, min_role="viewer", studio_id=resolved_studio)
+    state = _load_current_cad_state(db, project_id, studio_id=resolved_studio)
+    doc: CadDocumentV1 = state["document"]
+    dismissed_ids, dismissed_keys = _extract_dismissed_ambient(doc, req.dismissed_finding_ids)
+    res: AmbientBackgroundCheckResult = run_background_checks(
+        doc,
+        enabled=req.enabled,
+        max_segments=req.max_segments,
+        time_budget_ms=req.time_budget_ms,
+        max_egress_travel_m=req.max_egress_travel_m,
+        dismissed_finding_ids=dismissed_ids,
+        dismissed_keys=dismissed_keys,
+        include_doc_snapshots=req.include_doc_snapshots,
+    )
+    previews = [RepairPreview.model_validate(p).model_dump(mode="json") for p in res.previews]
+    dumped = res.model_dump(mode="json")
+    dumped["previews"] = previews
+    return {
+        "project_id": project_id,
+        "studio_id": resolved_studio,
+        "cad_etag": state["cad_etag"],
+        **dumped,
+    }
+
+
+def _execute_dismiss_ambient_repair(
+    db: Session,
+    project_id: int,
+    user_id: int,
+    *,
+    studio_id: str,
+    req: CadAmbientRepairDismissRequest,
+    if_match: str | None,
+) -> JSONResponse:
+    resolved_studio = _validate_studio_id(studio_id)
+    project, _, _ = require_cad_access(
+        db, project_id, user_id, min_role="reviewer", studio_id=resolved_studio
+    )
+    lock_project(db, project.id)
+    state = _load_current_cad_state(db, project.id, studio_id=resolved_studio)
+    if if_match is not None:
+        require_if_match(if_match, state["cad_etag"], changed_scope="cad2d.ambient_repairs.dismiss")
+
+    cur_doc: CadDocumentV1 = state["document"]
+    next_doc = cur_doc.model_copy(deep=True)
+    meta = dict(next_doc.metadata or {})
+    existing = list(meta.get("dismissed_ambient_findings") or [])
+    if not any(
+        (isinstance(x, dict) and x.get("finding_id") == req.finding_id) or x == req.finding_id
+        for x in existing
+    ):
+        existing.append(
+            {
+                "finding_id": req.finding_id,
+                "code": req.code,
+                "affected_entity_ids": list(req.affected_entity_ids),
+            }
+        )
+    meta["dismissed_ambient_findings"] = existing
+    next_doc.metadata = meta
+
+    # Also tag matching entities' xdata without touching any geometric attributes
+    affected_set = {str(eid) for eid in req.affected_entity_ids if eid}
+    if affected_set:
+        for coll in (next_doc.entities, next_doc.walls, next_doc.openings, next_doc.rooms):
+            for ent in coll:
+                if ent.entity_id in affected_set:
+                    xd = deepcopy(getattr(ent, "xdata", None) or {})
+                    fids = list(xd.get("dismissed_ambient_finding_ids") or [])
+                    if req.finding_id not in fids:
+                        fids.append(req.finding_id)
+                    xd["dismissed_ambient_finding_ids"] = fids
+                    if req.code:
+                        codes = list(xd.get("dismissed_ambient_codes") or [])
+                        if req.code not in codes:
+                            codes.append(req.code)
+                        xd["dismissed_ambient_codes"] = codes
+                    ent.xdata = xd
+
+    eff_cmd = (req.command_id or "").strip() or f"ambdis-{uuid.uuid4().hex[:16]}"
+    next_seq, new_etag, _ = _commit_cad_delta(
+        db,
+        project=project,
+        actor_id=user_id,
+        command_id=eff_cmd,
+        base_doc=cur_doc,
+        base_sha=state["blob_sha256"],
+        next_doc=next_doc,
+        cur_seq=state["journal_seq"],
+        ops_payload={
+            "action": "dismiss_ambient_repair",
+            "finding_id": req.finding_id,
+            "code": req.code,
+            "affected_entity_ids": list(req.affected_entity_ids),
+        },
+        inverse_payload={"action": "restore_ambient_repair", "finding_id": req.finding_id},
+        event_summary={
+            "action": "dismiss_ambient_repair",
+            "finding_id": req.finding_id,
+        },
+        studio_id=resolved_studio,
+        commit=True,
+        emit_event=True,
+    )
+    dismissed_ids, dismissed_keys = _extract_dismissed_ambient(next_doc, [req.finding_id])
+    fresh = run_background_checks(
+        next_doc,
+        enabled=True,
+        dismissed_finding_ids=dismissed_ids,
+        dismissed_keys=dismissed_keys,
+        include_doc_snapshots=False,
+    )
+    return _json_with_cad_etag(
+        {
+            "project_id": project.id,
+            "studio_id": resolved_studio,
+            "finding_id": req.finding_id,
+            "dismissed": True,
+            "journal_seq": next_seq,
+            "cad_etag": new_etag,
+            "background_check": fresh.model_dump(mode="json"),
+        }
+    )
 
 
 @legacy_router.get("/document")
@@ -636,6 +832,141 @@ async def post_cad2d_import(
     return _json_with_cad_etag(payload)
 
 
+@legacy_router.post("/background-check")
+def post_cad2d_background_check(
+    project_id: int,
+    req: CadBackgroundCheckRequest | None = Body(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    studio_id: str = "architecture",
+) -> dict[str, Any]:
+    return _execute_background_check(
+        db,
+        project_id,
+        current_user.id,
+        studio_id=studio_id,
+        req=req or CadBackgroundCheckRequest(),
+    )
+
+
+@legacy_router.get("/background-check")
+def get_cad2d_background_check(
+    project_id: int,
+    enabled: bool | None = Query(default=None),
+    include_doc_snapshots: bool = Query(default=True),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    studio_id: str = "architecture",
+) -> dict[str, Any]:
+    return _execute_background_check(
+        db,
+        project_id,
+        current_user.id,
+        studio_id=studio_id,
+        req=CadBackgroundCheckRequest(
+            enabled=enabled,
+            include_doc_snapshots=include_doc_snapshots,
+        ),
+    )
+
+
+@legacy_router.post("/ambient-repairs/dismiss")
+def post_cad2d_ambient_repair_dismiss(
+    project_id: int,
+    req: CadAmbientRepairDismissRequest,
+    if_match: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    studio_id: str = "architecture",
+) -> JSONResponse:
+    return _execute_dismiss_ambient_repair(
+        db,
+        project_id,
+        current_user.id,
+        studio_id=studio_id,
+        req=req,
+        if_match=if_match,
+    )
+
+
+class CadSectionSliceRequest(_StrictBody):
+    plane: dict[str, Any]
+    components: list[dict[str, Any]] | None = None
+    commit: bool = False
+    plan_sheet_id: str | None = None
+
+
+def _execute_list_sections(
+    db: Session,
+    project_id: int,
+    user_id: int,
+    *,
+    studio_id: str,
+) -> dict[str, Any]:
+    return Cad2DService().list_sections(
+        db,
+        project_id,
+        user_id,
+        studio_id=studio_id,
+    )
+
+
+def _execute_slice_section(
+    db: Session,
+    project_id: int,
+    user_id: int,
+    *,
+    studio_id: str,
+    req: CadSectionSliceRequest,
+    if_match: str | None,
+) -> dict[str, Any]:
+    return Cad2DService().slice_section(
+        db,
+        project_id,
+        user_id,
+        plane_payload=req.plane,
+        components_override=req.components,
+        commit=req.commit,
+        if_match=if_match,
+        plan_sheet_id=req.plan_sheet_id,
+        studio_id=studio_id,
+    )
+
+
+@legacy_router.get("/sections")
+def get_cad2d_sections(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    studio_id: str = "architecture",
+) -> dict[str, Any]:
+    return _execute_list_sections(
+        db,
+        project_id,
+        current_user.id,
+        studio_id=studio_id,
+    )
+
+
+@legacy_router.post("/sections/slice")
+def post_cad2d_section_slice(
+    project_id: int,
+    req: CadSectionSliceRequest,
+    if_match: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    studio_id: str = "architecture",
+) -> dict[str, Any]:
+    return _execute_slice_section(
+        db,
+        project_id,
+        current_user.id,
+        studio_id=studio_id,
+        req=req,
+        if_match=if_match,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Studio-Scoped Routes: /api/v2/projects/{project_id}/studios/{studio_id}/cad2d/*
 # ---------------------------------------------------------------------------
@@ -1031,6 +1362,97 @@ async def post_studio_cad2d_import(
         db=db,
         current_user=current_user,
         studio_id=studio_id,
+    )
+
+
+@studio_router.post("/background-check")
+def post_studio_cad2d_background_check(
+    project_id: int,
+    studio_id: str,
+    req: CadBackgroundCheckRequest | None = Body(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    return _execute_background_check(
+        db,
+        project_id,
+        current_user.id,
+        studio_id=studio_id,
+        req=req or CadBackgroundCheckRequest(),
+    )
+
+
+@studio_router.get("/background-check")
+def get_studio_cad2d_background_check(
+    project_id: int,
+    studio_id: str,
+    enabled: bool | None = Query(default=None),
+    include_doc_snapshots: bool = Query(default=True),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    return _execute_background_check(
+        db,
+        project_id,
+        current_user.id,
+        studio_id=studio_id,
+        req=CadBackgroundCheckRequest(
+            enabled=enabled,
+            include_doc_snapshots=include_doc_snapshots,
+        ),
+    )
+
+
+@studio_router.post("/ambient-repairs/dismiss")
+def post_studio_cad2d_ambient_repair_dismiss(
+    project_id: int,
+    studio_id: str,
+    req: CadAmbientRepairDismissRequest,
+    if_match: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> JSONResponse:
+    return _execute_dismiss_ambient_repair(
+        db,
+        project_id,
+        current_user.id,
+        studio_id=studio_id,
+        req=req,
+        if_match=if_match,
+    )
+
+
+@studio_router.get("/sections")
+def get_studio_cad2d_sections(
+    project_id: int,
+    studio_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    return _execute_list_sections(
+        db,
+        project_id,
+        current_user.id,
+        studio_id=studio_id,
+    )
+
+
+@studio_router.post("/sections/slice")
+def post_studio_cad2d_section_slice(
+    project_id: int,
+    studio_id: str,
+    req: CadSectionSliceRequest,
+    if_match: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    return _execute_slice_section(
+        db,
+        project_id,
+        current_user.id,
+        studio_id=studio_id,
+        req=req,
+        if_match=if_match,
     )
 
 

@@ -18,6 +18,7 @@ from typing import Any
 from app.domain.universal_component import (
     UniversalComponentProperties,
     compute_hardware_volume_and_mass,
+    resolve_effective_profile,
 )
 
 ARCH_FAMILIES: tuple[dict[str, str], ...] = (
@@ -47,9 +48,10 @@ def _av(
     clearance_m: tuple[float, float, float] | None = None,
     pitch_deg: float | None = None,
     layers: list[dict[str, Any]] | None = None,
+    freeform_recipe: dict[str, Any] | None = None,
     grade: str = "Architectural Spec",
 ) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "variant_id": variant_id,
         "label": label,
         "width_mm": w,
@@ -68,6 +70,9 @@ def _av(
         "wall_layers": layers,
         "grade": grade,
     }
+    if freeform_recipe is not None:
+        out["freeform_recipe"] = freeform_recipe
+    return out
 
 
 def _mat(mat_id: str, family: str, standard: str, density: float, finish: str) -> dict[str, Any]:
@@ -197,6 +202,37 @@ ARCH_CATALOG_SEED: tuple[dict[str, Any], ...] = (
         "variants": [
             _av("CW-UNIT-1.5X3.6", "Unitized DGU Curtain Wall Bay (1.5m Mullion Grid)", w=6000, h=3600, thk=160, length=6000, mullion_m=1.5, transom_m=1.2, grade="6063-T6 + 24mm Low-E DGU"),
             _av("CW-SPIDER-POINT", "Structural Point-Fixed Spider Glass Facade", w=4500, h=4200, thk=180, length=4500, mullion_m=1.5, transom_m=1.4, grade="SS316 Spider + 19mm Laminated"),
+            _av(
+                "CW-FREEFORM-SHELL",
+                "Freeform Curved Glazed Diagrid Shell Facade",
+                w=8000, h=4800, thk=160, length=8000, mullion_m=1.6, transom_m=1.2,
+                freeform_recipe={
+                    "operation": "freeform_shell",
+                    "shell_grid_m": [
+                        [[-4.0 + (8.0 * c / 3.0), round(0.8 * (1.0 - ((-4.0 + (8.0 * c / 3.0)) / 4.0) ** 2), 4), round(1.6 * r, 4)] for c in range(4)]
+                        for r in range(4)
+                    ],
+                    "shell_thickness_mm": 160.0,
+                },
+                grade="6063-T6 + Curved Low-E DGU",
+            ),
+            _av(
+                "CW-FREEFORM-LOFT",
+                "Lofted Twisted Glazed Facade Massing",
+                w=10000, h=12000, thk=180, length=10000, mullion_m=1.5, transom_m=1.5,
+                freeform_recipe={
+                    "operation": "freeform_loft",
+                    "profiles_xy_or_xyz_m": [
+                        [[-5.0, -4.0], [5.0, -4.0], [5.0, 4.0], [-5.0, 4.0]],
+                        [[-4.2, -4.8], [4.8, -3.2], [4.2, 4.8], [-4.8, 3.2]],
+                        [[-3.0, -5.0], [5.0, -2.0], [3.0, 5.0], [-5.0, 2.0]],
+                    ],
+                    "heights_m": [0.0, 6.0, 12.0],
+                    "ruled": True,
+                    "closed": True,
+                },
+                grade="6063-T6 + Twisted DGU Facade",
+            ),
         ],
     },
     {
@@ -222,6 +258,43 @@ ARCH_CATALOG_SEED: tuple[dict[str, Any], ...] = (
             _av("CLAD-ACP-A2", "4mm FR-A2 ACP Panel w/ GI Sub-Frame (6x3.6m)", w=6000, h=3600, thk=50, length=6000, grade="FR-A2 PVDF ACP"),
             _av("CLAD-GRANITE-30", "30mm Ventilated Dry Granite Cladding + SS Z-Brackets", w=4000, h=3600, thk=65, length=4000, grade="Flamed Grey Granite + SS304"),
             _av("LOUVER-BRISE-SOLEIL", "Extruded Aluminum Aerofoil Sunshade Louver Screen", w=3000, h=1200, thk=150, length=3000, grade="6063-T5 Anodized"),
+            _av(
+                "CLAD-FREEFORM-SWEEP",
+                "Swept Parametric Brise-Soleil Ribbon Fin",
+                w=350, h=120, thk=120, length=8000,
+                freeform_recipe={
+                    "operation": "freeform_sweep",
+                    "section_xy_m": [[-0.175, -0.06], [0.175, -0.06], [0.175, 0.06], [-0.175, 0.06]],
+                    "spine_points_m": [[-4.0, 0.0, 0.0], [-1.5, 0.8, 0.4], [1.5, 0.8, 0.4], [4.0, 0.0, 0.0]],
+                    "twist_deg": 15.0,
+                },
+                grade="6063-T5 Swept Louver",
+            ),
+            _av(
+                "CLAD-FREEFORM-REVOLVE",
+                "Revolved Rotunda Cladding Drum",
+                w=8400, h=4200, thk=120, length=8400,
+                freeform_recipe={
+                    "operation": "freeform_revolve",
+                    "profile_rz_m": [[3.88, 0.0], [4.0, 0.0], [4.2, 2.1], [3.9, 4.2], [3.78, 4.2], [4.08, 2.1]],
+                    "angle_deg": 360.0,
+                    "axis": "z",
+                    "segments": 32,
+                },
+                grade="FR-A2 Curved Cladding",
+            ),
+            _av(
+                "CLAD-FREEFORM-BOOLEAN",
+                "Sculpted Perforated Cladding Massing",
+                w=6000, h=3600, thk=200, length=6000,
+                freeform_recipe={
+                    "operation": "freeform_boolean",
+                    "boolean_op": "difference",
+                    "shape_a": {"kind": "box", "center_m": [0.0, 0.0, 0.0], "size_m": [6.0, 0.2, 3.6]},
+                    "shape_b": {"kind": "box", "center_m": [0.0, 0.0, 0.0], "size_m": [2.2, 0.6, 1.8]},
+                },
+                grade="FR-A2 Perforated Cladding",
+            ),
         ],
     },
     # --- 3. DOORS, WINDOWS & HARDWARE ---
@@ -638,6 +711,7 @@ def build_arch_component(
     assembly_id: str | None = None,
     assembly_role: str | None = None,
     installation_stage: str = "envelope_and_fitout",
+    freeform_recipe: dict[str, Any] | None = None,
     extras: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     entry = _arch_by_id().get(catalog_id)
@@ -648,6 +722,7 @@ def build_arch_component(
         variant = entry["variants"][0]
 
     ov = dimension_overrides_mm or {}
+    profile = resolve_effective_profile(entry["profile"], catalog_id, variant["variant_id"])
     op_w = (
         opening_width_m
         if opening_width_m is not None
@@ -662,9 +737,10 @@ def build_arch_component(
     h_mm = ov.get("height_mm", op_h * 1000.0 if op_h else variant.get("height_mm"))
     l_mm = ov.get("length_mm", op_w * 1000.0 if op_w else variant.get("length_mm"))
     t_mm = ov.get("thickness_mm", variant.get("thickness_mm"))
+    recipe = ov.get("freeform_recipe") or freeform_recipe or variant.get("freeform_recipe")
 
     geom_raw: dict[str, Any] = {
-        "profile": entry["profile"],
+        "profile": profile,
         "width_mm": w_mm,
         "height_mm": h_mm,
         "thickness_mm": t_mm,
@@ -684,7 +760,8 @@ def build_arch_component(
         "headroom_m": headroom_m if headroom_m is not None else variant.get("headroom_m"),
         "clearance_envelope_m": variant.get("clearance_envelope_m"),
         "roof_pitch_deg": ov.get("roof_pitch_deg", variant.get("roof_pitch_deg")),
-        "dimension_source": "custom" if ov else "standard_catalog",
+        "freeform_recipe": recipe,
+        "dimension_source": "custom" if (ov or freeform_recipe is not None) else "standard_catalog",
     }
 
     tmp = UniversalComponentProperties.model_validate({
@@ -701,7 +778,6 @@ def build_arch_component(
     length_m, area_m2, vol_m3, mass_kg = compute_hardware_volume_and_mass(tmp.geometry, entry["material"]["density_kg_m3"], 1)
     tmp.geometry.net_area_m2 = area_m2
 
-    profile = entry["profile"]
     if profile in ("masonry_wall", "drywall_partition", "curtain_wall", "cladding_panel", "louver_screen", "door_assembly", "window_assembly", "railing_guard"):
         # Plan-view X=length, Y=thickness, Z=height
         sx = max(0.05, float(l_mm or w_mm or 3000.0) / 1000.0)

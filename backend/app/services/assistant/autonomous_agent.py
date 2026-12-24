@@ -35,6 +35,7 @@ _PLAN_TOOLS = frozenset({
     "search_universal_library",
     "record_drawing_brief",
     "simulate_universal_blueprint",
+    "plan_bespoke_project",
     "switch_active_studio",
     "generate_studio_2d_sheet",
     "cad2d_inspect_document",
@@ -64,6 +65,7 @@ _EXECUTE_TOOLS = frozenset({
     "cad2d_apply_commands",
     "cad2d_calibrate_and_trace_underlay",
     "cad2d_manage_sheet_set",
+    "cad2d_slice_section",
     "cad2d_preview_bim_sync",
     "cad2d_export_and_publish",
     "cad2d_list_engines",
@@ -89,6 +91,7 @@ _SELF_FIX_TOOLS = frozenset({
     "cad2d_apply_commands",
     "cad2d_calibrate_and_trace_underlay",
     "cad2d_manage_sheet_set",
+    "cad2d_slice_section",
     "cad2d_preview_bim_sync",
     "cad2d_export_and_publish",
     "cad2d_list_engines",
@@ -152,6 +155,9 @@ class AutonomousRunState(BaseModel):
     max_steps: int = Field(default=MAX_AUTONOMOUS_STEPS, ge=1, le=MAX_AUTONOMOUS_STEPS)
     self_fix_attempt: int = Field(default=0, ge=0, le=MAX_SELF_FIX_ITERATIONS)
     max_self_fix_iterations: int = Field(default=MAX_SELF_FIX_ITERATIONS, ge=0, le=MAX_SELF_FIX_ITERATIONS)
+    numerical_iterations_used: int = Field(default=0, ge=0)
+    delegation_depth: int = Field(default=0, ge=0)
+    budget_exhausted: bool = False
     active_project_id: int | None = None
     active_revision_id: int | None = None
     last_validated_revision_id: int | None = None
@@ -168,6 +174,39 @@ class AutonomousRunState(BaseModel):
     completed: bool = False
     verified_pass: bool = False
     unverified_evidence_warnings: list[str] = Field(default_factory=list)
+
+
+class AutonomousBudgetLedger:
+    """Non-resettable shared budget ledger inherited across nested sub-controllers."""
+
+    def __init__(
+        self,
+        *,
+        max_steps: int = MAX_AUTONOMOUS_STEPS,
+        max_self_fix_iterations: int = MAX_SELF_FIX_ITERATIONS,
+    ) -> None:
+        self.max_steps: int = max(1, min(MAX_AUTONOMOUS_STEPS, int(max_steps)))
+        self.max_self_fix_iterations: int = max(0, min(MAX_SELF_FIX_ITERATIONS, int(max_self_fix_iterations)))
+        self.steps_used: int = 0
+        self.self_fix_iterations_used: int = 0
+        self.numerical_iterations_used: int = 0
+        self._controllers: list[AutonomousAgentController] = []
+
+    def bind(self, controller: AutonomousAgentController) -> None:
+        if controller not in self._controllers:
+            self._controllers.append(controller)
+        self.sync_controller(controller)
+
+    def sync_controller(self, controller: AutonomousAgentController) -> None:
+        controller.state.max_steps = self.max_steps
+        controller.state.max_self_fix_iterations = self.max_self_fix_iterations
+        controller.state.step_index = min(self.max_steps, self.steps_used)
+        controller.state.self_fix_attempt = min(self.max_self_fix_iterations, self.self_fix_iterations_used)
+        controller.state.numerical_iterations_used = self.numerical_iterations_used
+
+    def sync_all(self) -> None:
+        for ctrl in self._controllers:
+            self.sync_controller(ctrl)
 
 
 def _normalize_finding_message(f: ValidationFinding) -> str:
@@ -278,25 +317,93 @@ class AutonomousAgentController:
         revision_id: int | None = None,
         max_steps: int = MAX_AUTONOMOUS_STEPS,
         max_self_fix_iterations: int = MAX_SELF_FIX_ITERATIONS,
+        parent_controller: AutonomousAgentController | None = None,
+        budget_ledger: AutonomousBudgetLedger | None = None,
+        exec_context: Any = None,
     ) -> None:
-        bounded_steps = max(1, min(MAX_AUTONOMOUS_STEPS, int(max_steps)))
-        bounded_fixes = max(0, min(MAX_SELF_FIX_ITERATIONS, int(max_self_fix_iterations)))
+        if parent_controller is not None:
+            ledger = parent_controller._budget
+            delegation_depth = parent_controller.state.delegation_depth + 1
+        elif budget_ledger is not None:
+            ledger = budget_ledger
+            delegation_depth = 1
+        elif exec_context is not None and isinstance(getattr(exec_context, "_autonomous_budget", None), AutonomousBudgetLedger):
+            ledger = exec_context._autonomous_budget
+            delegation_depth = 1
+        else:
+            ledger = AutonomousBudgetLedger(
+                max_steps=max_steps,
+                max_self_fix_iterations=max_self_fix_iterations,
+            )
+            delegation_depth = 0
+            if exec_context is not None:
+                try:
+                    setattr(exec_context, "_autonomous_budget", ledger)
+                except Exception:
+                    pass
+
+        self._budget = ledger
+        self.parent_controller = parent_controller
         self.state = AutonomousRunState(
             phase="plan",
-            step_index=0,
-            max_steps=bounded_steps,
-            self_fix_attempt=0,
-            max_self_fix_iterations=bounded_fixes,
+            step_index=min(ledger.max_steps, ledger.steps_used),
+            max_steps=ledger.max_steps,
+            self_fix_attempt=min(ledger.max_self_fix_iterations, ledger.self_fix_iterations_used),
+            max_self_fix_iterations=ledger.max_self_fix_iterations,
+            numerical_iterations_used=ledger.numerical_iterations_used,
+            delegation_depth=delegation_depth,
             active_project_id=project_id,
             active_revision_id=revision_id,
             plan=build_default_plan(prompt, has_project=project_id is not None),
         )
+        self._budget.bind(self)
         self._current_round_findings: list[ValidationFinding] = []
         self._ran_fix_since_last_validate: bool = False
         self._phase_ok: set[str] = set()
         self._phase_failed: set[str] = set()
         self._attempted_execute: bool = False
         self._last_execute_error: str | None = None
+
+    def spawn_subcontroller(
+        self,
+        *,
+        prompt: str,
+        project_id: int | None = None,
+        revision_id: int | None = None,
+        max_steps: int = MAX_AUTONOMOUS_STEPS,
+        max_self_fix_iterations: int = MAX_SELF_FIX_ITERATIONS,
+    ) -> AutonomousAgentController:
+        """Delegate to a nested sub-controller while strictly inheriting the non-resettable root budget."""
+        _ = (max_steps, max_self_fix_iterations)
+        return AutonomousAgentController(
+            prompt=prompt,
+            project_id=project_id if project_id is not None else self.state.active_project_id,
+            revision_id=revision_id if revision_id is not None else self.state.active_revision_id,
+            parent_controller=self,
+        )
+
+    def record_numerical_iterations(self, iterations: int, *, solver: str | None = None) -> int:
+        """Track inner FEA/fixed-point iterations separately from the 4-repair structural/QA budget."""
+        _ = solver
+        delta = max(0, int(iterations))
+        if delta > 0:
+            self._budget.numerical_iterations_used += delta
+            self._budget.sync_all()
+        return self.state.numerical_iterations_used
+
+    def _extract_numerical_iterations(self, result: dict[str, Any]) -> None:
+        if not isinstance(result, dict):
+            return
+        for key in ("numerical_iterations_used", "solver_iterations", "fea_iterations", "fixed_point_iterations"):
+            raw = result.get(key)
+            if raw is not None and not isinstance(raw, bool):
+                try:
+                    val = int(raw)
+                except (TypeError, ValueError):
+                    continue
+                if val > 0:
+                    self.record_numerical_iterations(val, solver=key)
+                    break
 
     def record_tool_outcome(self, tool_name: str, ok: bool, *, error: str | None = None, args: dict[str, Any] | None = None) -> None:
         """Track real tool outcomes so phases are only marked done when a tool actually succeeded."""
@@ -358,8 +465,17 @@ class AutonomousAgentController:
                     else:
                         step.status = "pending"
         self.state.phase = new_phase
-        if advance_step and self.state.step_index < self.state.max_steps:
-            self.state.step_index += 1
+        if advance_step:
+            if new_phase != "complete" and self._budget.steps_used >= self._budget.max_steps:
+                self.state.budget_exhausted = True
+                if not self.state.escalated:
+                    self.state.escalated = True
+                    self.state.escalation_reason = (
+                        f"Reached max autonomous step cap ({self._budget.max_steps}/{self._budget.max_steps})."
+                    )
+            elif self._budget.steps_used < self._budget.max_steps:
+                self._budget.steps_used += 1
+                self._budget.sync_all()
         for step in self.state.plan:
             if step.phase == new_phase:
                 if new_phase == "complete":
@@ -421,6 +537,7 @@ class AutonomousAgentController:
 
     def record_execution(self, tool_name: str, result: dict[str, Any]) -> None:
         self.state.executed_tools.append(tool_name)
+        self._extract_numerical_iterations(result)
         rev_id = result.get("revisionId") or result.get("modelRevisionId")
         if rev_id is not None:
             self.state.active_revision_id = int(rev_id)
@@ -535,8 +652,28 @@ class AutonomousAgentController:
         return True, False, None
 
     def record_self_fix(self, result: dict[str, Any]) -> SelfFixAttemptEvent:
-        if self.state.self_fix_attempt < self.state.max_self_fix_iterations:
-            self.state.self_fix_attempt += 1
+        self._extract_numerical_iterations(result)
+        if self._budget.self_fix_iterations_used >= self._budget.max_self_fix_iterations:
+            self.state.budget_exhausted = True
+            self.state.escalated = True
+            self.state.escalation_reason = (
+                f"Reached max self-fix iteration cap ({self._budget.max_self_fix_iterations}/{self._budget.max_self_fix_iterations}) "
+                "and cannot reset budget via nested delegation."
+            )
+            self._update_plan_step("self_fix", "failed", detail=self.state.escalation_reason)
+            self._budget.sync_all()
+            return SelfFixAttemptEvent(
+                attempt=max(1, self._budget.self_fix_iterations_used),
+                max_attempts=max(1, self._budget.max_self_fix_iterations),
+                root_cause=str(result.get("root_cause") or result.get("rootCause") or self.state.escalation_reason)[:400],
+                target_action=str(result.get("target_action") or result.get("targetAction") or "apply_autonomous_self_fix")[:240],
+                before_failures=[str(x) for x in (result.get("before_failures") or result.get("beforeFailures") or [])],
+                after_failures=[str(x) for x in (result.get("after_failures") or result.get("afterFailures") or [])],
+                resolved=False,
+                changes=[],
+            )
+        self._budget.self_fix_iterations_used += 1
+        self._budget.sync_all()
         attempt_num = max(1, self.state.self_fix_attempt)
         rev_id = result.get("revisionId") or result.get("modelRevisionId")
         if rev_id is not None:
@@ -579,9 +716,10 @@ class AutonomousAgentController:
         return ev
 
     def should_finalize(self) -> bool:
-        if self.state.completed or self.state.escalated or self.state.stagnated:
+        self._budget.sync_controller(self)
+        if self.state.completed or self.state.escalated or self.state.stagnated or self.state.budget_exhausted:
             return True
-        if self.state.step_index >= self.state.max_steps:
+        if self._budget.steps_used >= self._budget.max_steps or self.state.step_index >= self.state.max_steps:
             return True
         if self.state.phase == "validate" and self.state.has_validated:
             blocking = [f for f in self.state.findings if f.severity in ("critical", "major")]
@@ -611,6 +749,11 @@ class AutonomousAgentController:
             return emitted
         if self.state.escalated or self.state.stagnated:
             return emitted
+        if exec_context is not None and not hasattr(exec_context, "_autonomous_budget"):
+            try:
+                setattr(exec_context, "_autonomous_budget", self._budget)
+            except Exception:
+                pass
 
         def _validate_once() -> tuple[bool, bool, list[ValidationFinding]]:
             phase_ev = self.transition_to("validate", message="Running deterministic BIM QA, coordination & IDS validation")

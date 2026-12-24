@@ -19,6 +19,12 @@ from app.services.assistant.discipline_intelligence import (
     register_discipline_adapter,
 )
 from app.services.assistant.jargon_linter import assert_plain_english, lint_plain_english
+from app.services.assistant.unit_parser import (
+    normalize_numeric_text,
+    parse_dimension_pairs,
+    parse_floor_count,
+    parse_named_dimensions,
+)
 from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
 from app.services.design.steel_fabrication import generate_steel_fabrication_schedule
 from app.services.design.steel_is800_design import (
@@ -157,44 +163,51 @@ def _infer_site_wind_and_seismic(
 
 
 def _parse_steel_prompt_dimensions(prompt: str) -> dict[str, Any]:
-    q = (prompt or "").lower()
+    raw = prompt or ""
+    q = normalize_numeric_text(raw).lower()
     out: dict[str, Any] = {}
 
-    # Match "<W>m x <D>m" or "<W> x <D> m"
-    dim_pair = re.search(r"(\d+(?:\.\d+)?)\s*m?\s*[x×]\s*(\d+(?:\.\d+)?)\s*m?\b", q)
-    if dim_pair:
-        v1 = float(dim_pair.group(1))
-        v2 = float(dim_pair.group(2))
-        if 4.0 <= v1 <= 500.0 and 4.0 <= v2 <= 500.0:
-            # For PEB/halls: clear span width is usually <= 80m, length/depth can be larger
-            out["footprint_width_m"] = v1
-            out["footprint_depth_m"] = v2
+    # Multilingual unit-aware W x D parsing (fixes "30 x 60 feet" -> 9.144 x 18.288 m)
+    for pair in parse_dimension_pairs(raw):
+        if 3.0 <= pair.width_m <= 500.0 and 3.0 <= pair.depth_m <= 500.0:
+            out["footprint_width_m"] = pair.width_m
+            out["footprint_depth_m"] = pair.depth_m
+            if pair.height_m is not None and 2.5 <= pair.height_m <= 100.0:
+                out["clear_eave_height_m"] = pair.height_m
+            break
 
-    w_m = re.search(r"(\d+(?:\.\d+)?)\s*m\s*(?:wide|width|span|clear\s*span)\b", q)
-    if w_m:
-        out["footprint_width_m"] = float(w_m.group(1))
+    named = parse_named_dimensions(raw)
+    if "width_m" in named:
+        out["footprint_width_m"] = named["width_m"].value_m
+    if "span_length_m" in named and "width_m" not in named:
+        out["footprint_width_m"] = named["span_length_m"].value_m
 
     if "footprint_width_m" not in out:
         nat_w = re.search(
-            r"(\d+(?:\.\d+)?)\s*m\s+(?:steel|peb|industrial|warehouse|shed|hall|building|bay|frame|structure)\b",
+            r"(\d+(?:\.\d+)?)\s*(?:m|meter|meters|metre|metres|ft|feet|foot)\s+(?:steel|peb|industrial|warehouse|shed|hall|building|bay|frame|structure)\b",
             q,
         )
         if nat_w:
+            from app.services.assistant.unit_parser import FT_TO_M
             cand_w = float(nat_w.group(1))
-            if 4.0 <= cand_w <= 500.0:
+            if any(u in nat_w.group(0) for u in ("ft", "feet", "foot")):
+                cand_w = round(cand_w * FT_TO_M, 6)
+            if 3.0 <= cand_w <= 500.0:
                 out["footprint_width_m"] = cand_w
 
-    d_m = re.search(r"(\d+(?:\.\d+)?)\s*m\s*(?:long|length|deep|depth)\b", q)
-    if d_m:
-        out["footprint_depth_m"] = float(d_m.group(1))
+    if "depth_m" in named:
+        out["footprint_depth_m"] = named["depth_m"].value_m
+    elif "length_m" in named:
+        out["footprint_depth_m"] = named["length_m"].value_m
 
-    h_m = re.search(r"(\d+(?:\.\d+)?)\s*m\s*(?:clear|eave|high|height|tall)\b", q)
-    if h_m:
-        out["clear_eave_height_m"] = float(h_m.group(1))
+    if "clearance_m" in named:
+        out["clear_eave_height_m"] = named["clearance_m"].value_m
+    elif "height_m" in named:
+        out["clear_eave_height_m"] = named["height_m"].value_m
 
-    fl_m = re.search(r"(\d+)\s*[-\s]?(?:story|storey|stories|storeys|floor|floors)\b", q)
-    if fl_m:
-        out["floors"] = max(1, min(20, int(fl_m.group(1))))
+    fl_count = parse_floor_count(raw)
+    if fl_count is not None:
+        out["floors"] = max(1, min(20, fl_count))
 
     crane_m = re.search(r"(\d+(?:\.\d+)?)\s*(?:t|ton|tons|tonne|tonnes)\s*(?:eot\s*)?(?:overhead\s*)?crane\b", q)
     if crane_m:
@@ -311,19 +324,22 @@ class SteelIntelligenceAdapter:
             if isinstance(snippets, list):
                 joined_snips = " ".join(str(s) for s in snippets if s)
                 if cand_w is None:
-                    pair_m = re.search(r"(\d+(?:\.\d+)?)\s*m?\s*[x×]\s*(\d+(?:\.\d+)?)\s*m?\b", joined_snips, re.IGNORECASE)
-                    if pair_m:
-                        cand_w = float(pair_m.group(1))
+                    snip_pairs = parse_dimension_pairs(joined_snips)
+                    if snip_pairs:
+                        cand_w = snip_pairs[0].width_m
                         if cand_d is None:
-                            cand_d = float(pair_m.group(2))
+                            cand_d = snip_pairs[0].depth_m
+                snip_named = parse_named_dimensions(joined_snips)
                 if cand_w is None:
-                    span_m = re.search(r"\b(?:span|width|clear\s*span)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b", joined_snips, re.IGNORECASE)
-                    if span_m:
-                        cand_w = float(span_m.group(1))
+                    if "width_m" in snip_named:
+                        cand_w = snip_named["width_m"].value_m
+                    elif "span_length_m" in snip_named:
+                        cand_w = snip_named["span_length_m"].value_m
                 if cand_d is None:
-                    len_m = re.search(r"\b(?:length|depth)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b", joined_snips, re.IGNORECASE)
-                    if len_m:
-                        cand_d = float(len_m.group(1))
+                    if "depth_m" in snip_named:
+                        cand_d = snip_named["depth_m"].value_m
+                    elif "length_m" in snip_named:
+                        cand_d = snip_named["length_m"].value_m
             if isinstance(cand_w, (int, float)) and cand_w > 2.0:
                 art_width = float(cand_w)
             if isinstance(cand_d, (int, float)) and cand_d > 2.0:
@@ -985,8 +1001,11 @@ class SteelIntelligenceAdapter:
             revision_id=1,
             schema="IFC4X3",
         )
-        ids_res: dict[str, Any] = validate_ifc_against_ids(ifc_bytes, DEFAULT_IDS_PATH)
-        doc.setdefault("metadata", {})["ids_validation"] = {"passed": bool(ids_res.get("passed"))}
+        ids_res: dict[str, Any] = validate_ifc_against_ids(ifc_bytes, ruleset="verified_v2")
+        doc.setdefault("metadata", {})["ids_validation"] = {
+            "passed": bool(ids_res.get("passed")),
+            "ruleset": "verified_v2",
+        }
 
         # 2. Build R6 AuditTrailBuilder entries with provenance & source_sha256
         audit_builder = AuditTrailBuilder(solver_version=STEEL_SOLVER_VERSION)
@@ -1125,7 +1144,14 @@ class SteelIntelligenceAdapter:
         # 5. Independent verification object & readiness evaluation
         ind_raw = (doc.get("metadata") or {}).get("independent_verification")
         ind_verif = IndependentVerificationResult.model_validate(ind_raw) if isinstance(ind_raw, dict) else None
-        eq_verified = bool((doc.get("solved_physics") or {}).get("second_order_solver", {}).get("equilibrium_verified", True))
+        so2_solver = (doc.get("solved_physics") or {}).get("second_order_solver")
+        eq_verified = isinstance(so2_solver, dict) and (so2_solver.get("equilibrium_verified") is True)
+        raw_max_ur = gate_report.get("max_ur")
+        eff_max_ur: float | None = (
+            float(raw_max_ur)
+            if raw_max_ur is not None and not isinstance(raw_max_ur, bool) and math.isfinite(float(raw_max_ur))
+            else None
+        )
 
         from app.services.governance.readiness import evaluate_lod_status
         lod_info = evaluate_lod_status(doc.get("components") or [])
@@ -1139,7 +1165,7 @@ class SteelIntelligenceAdapter:
             floating_parts=int((bim_qa.get("counts") or {}).get("structural_connectivity", 0)),
             ids_passed=bool(ids_res.get("passed", False)),
             solver_converged=eq_verified and not bool(gate_report.get("gate1_locked")),
-            max_utilization=float(gate_report.get("max_ur") or 0.0),
+            max_utilization=eff_max_ur,
             independent_verification=ind_verif,
             compliance_claim_allowed=compliance_allowed,
         )

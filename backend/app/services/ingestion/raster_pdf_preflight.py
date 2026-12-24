@@ -7,6 +7,7 @@ dependency-free PDF vector-vs-scanned stream classification.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import math
 import re
@@ -36,6 +37,12 @@ _PDF_TEXT_OP_RE = re.compile(r"(?:^|\s)(BT|ET|Tj|TJ|Tf|Td|TD|Tm)(?:\s|$)")
 _PDF_PAREN_STR_RE = re.compile(r"\(([^()\\]{2,160}(?:\\.[^()\\]*)*)\)\s*Tj")
 _PDF_TJ_ARRAY_RE = re.compile(r"\[(.*?)\]\s*TJ", re.DOTALL)
 _PDF_ARRAY_STR_RE = re.compile(r"\(([^()\\]{1,120}(?:\\.[^()\\]*)*)\)")
+_PDF_NTS_RE = re.compile(r"\b(?:NTS|NOT\s+TO\s+SCALE)\b", re.IGNORECASE)
+_PDF_SCALE_RE = re.compile(
+    r"(?:\bSCALE\s*[:=]?\s*(?:1\s*:\s*\d{1,5}|\d+(?:\.\d+)?\s*(?:\"|in|mm|cm)\s*=\s*\d+(?:\.\d+)?\s*(?:'|ft|m)))"
+    r"|\b1\s*:\s*(?:5|10|20|25|50|75|100|150|200|250|500|1000|2000)\b",
+    re.IGNORECASE,
+)
 
 
 def _estimate_deskew_deg(gray: np.ndarray) -> float:
@@ -113,8 +120,8 @@ def _clahe_contrast_stretch(gray: np.ndarray, grid_size: int = 4) -> tuple[np.nd
     return stretched, round(float(p95_after - p5_after), 2)
 
 
-def analyze_raster_quality(img: Image.Image) -> dict[str, Any]:
-    """Run EXIF transpose, Laplacian blur variance, contrast stretch, and deskew analysis."""
+def normalize_raster_with_quality(img: Image.Image) -> tuple[dict[str, Any], bytes]:
+    """Run EXIF transpose, Laplacian blur variance, deskew, CLAHE stretch, and encode normalized PNG sidecar."""
     exif = img.getexif()
     raw_orientation = int(exif.get(274, 1)) if exif else 1
     transposed = ImageOps.exif_transpose(img)
@@ -140,14 +147,33 @@ def analyze_raster_quality(img: Image.Image) -> dict[str, Any]:
 
     p5, p95 = np.percentile(gray, [5, 95])
     dynamic_range = float(p95 - p5)
+    dynamic_range_before = round(dynamic_range, 2)
     contrast_std = float(np.std(gray))
     low_contrast = bool(dynamic_range < LOW_CONTRAST_RANGE_THRESHOLD or contrast_std < LOW_CONTRAST_STD_THRESHOLD)
     is_blurry = bool(blur_variance < BLUR_VARIANCE_THRESHOLD)
 
     deskew_deg = _estimate_deskew_deg(gray)
-    _, dynamic_range_after = _clahe_contrast_stretch(gray)
+    if abs(deskew_deg) >= 0.25:
+        bg_val = float(np.median(gray))
+        deskewed_gray = ndimage.rotate(
+            gray,
+            float(deskew_deg),
+            reshape=False,
+            order=1,
+            mode="constant",
+            cval=bg_val,
+        )
+    else:
+        deskewed_gray = gray
+    stretched_gray, dynamic_range_after = _clahe_contrast_stretch(deskewed_gray)
 
-    return {
+    norm_img = Image.fromarray(np.clip(stretched_gray, 0, 255).astype(np.uint8), mode="L")
+    norm_buf = io.BytesIO()
+    norm_img.save(norm_buf, format="PNG")
+    norm_png_bytes = norm_buf.getvalue()
+    normalized_sha256 = hashlib.sha256(norm_png_bytes).hexdigest()
+
+    quality = {
         "width_px": int(width),
         "height_px": int(height),
         "exif_orientation": raw_orientation,
@@ -156,49 +182,66 @@ def analyze_raster_quality(img: Image.Image) -> dict[str, Any]:
         "blur_variance": round(blur_variance, 2),
         "blur_threshold": BLUR_VARIANCE_THRESHOLD,
         "is_blurry": is_blurry,
-        "dynamic_range": round(dynamic_range, 2),
+        "dynamic_range": dynamic_range_before,
+        "dynamic_range_before": dynamic_range_before,
+        "dynamic_range_after": dynamic_range_after,
         "dynamic_range_after_stretch": dynamic_range_after,
         "contrast_std": round(contrast_std, 2),
         "low_contrast": low_contrast,
         "contrast_stretched": True,
         "deskew_deg": deskew_deg,
+        "deskew_applied": abs(deskew_deg) >= 0.25,
         "deskew_recommended": abs(deskew_deg) >= 0.75,
+        "normalized_sha256": normalized_sha256,
     }
+    return quality, norm_png_bytes
 
 
-def ingest_raster(
+def analyze_raster_quality(img: Image.Image) -> dict[str, Any]:
+    """Run EXIF transpose, Laplacian blur variance, contrast stretch, and deskew analysis."""
+    quality, _ = normalize_raster_with_quality(img)
+    return quality
+
+
+def ingest_raster_with_sidecar(
     raw_bytes: bytes,
     *,
     attachment_id: str,
     filename: str,
     sha256: str,
     detected_format: str,
-) -> IngestedAttachmentSummary:
-    """Preflight a PNG/JPEG/WEBP drawing or photograph."""
+) -> tuple[IngestedAttachmentSummary, bytes | None]:
+    """Preflight a PNG/JPEG/WEBP drawing or photograph and produce normalized sidecar PNG bytes."""
     try:
         with Image.open(io.BytesIO(raw_bytes)) as img:
             img.load()
-            quality = analyze_raster_quality(img)
+            quality, norm_png_bytes = normalize_raster_with_quality(img)
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
-        return IngestedAttachmentSummary(
-            attachment_id=attachment_id,
-            filename=filename,
-            sha256=sha256,
-            byte_size=len(raw_bytes),
-            detected_format=detected_format,  # type: ignore[arg-type]
-            quarantined=True,
-            quarantine_reason=f"Image could not be decoded safely: {str(exc)[:180]}",
-            preflight_quality={},
-            extracted_facts={},
-            confidence_summary={
-                "image_clarity": "MISSING_ASSUMED",
-                "dimensions": "MISSING_ASSUMED",
-            },
-            provenance_tag="IMAGE_ESTIMATED",
-            readiness_cap="PRELIMINARY",
-            requires_clarification=True,
-            clarification_reasons=["Uploaded image file is corrupt or unreadable; please upload a clean PNG, JPEG, or WEBP."],
+        return (
+            IngestedAttachmentSummary(
+                attachment_id=attachment_id,
+                filename=filename,
+                sha256=sha256,
+                byte_size=len(raw_bytes),
+                detected_format=detected_format,  # type: ignore[arg-type]
+                quarantined=True,
+                quarantine_reason=f"Image could not be decoded safely: {str(exc)[:180]}",
+                preflight_quality={},
+                extracted_facts={},
+                confidence_summary={
+                    "image_clarity": "MISSING_ASSUMED",
+                    "dimensions": "MISSING_ASSUMED",
+                },
+                provenance_tag="IMAGE_ESTIMATED",
+                readiness_cap="PRELIMINARY",
+                requires_clarification=True,
+                clarification_reasons=["Uploaded image file is corrupt or unreadable; please upload a clean PNG, JPEG, or WEBP."],
+            ),
+            None,
         )
+
+    normalized_relpath = f"{attachment_id}.normalized.png"
+    quality["normalized_relpath"] = normalized_relpath
 
     clarification_reasons: list[str] = []
     if quality["is_blurry"]:
@@ -217,11 +260,12 @@ def ingest_raster(
 
     confidence_summary: dict[str, ConfidenceLevelLiteral] = {
         "image_clarity": "ESTIMATED_LOW_CONF" if (quality["is_blurry"] or quality["low_contrast"]) else "MEASURED_HIGH_CONF",
+        "deskew_orientation": "MEASURED_HIGH_CONF" if abs(quality["deskew_deg"]) < 0.75 else "ESTIMATED_LOW_CONF",
         "dimensions": "MISSING_ASSUMED" if quality["is_blurry"] else "ESTIMATED_LOW_CONF",
         "scale_calibration": "MISSING_ASSUMED",
     }
 
-    return IngestedAttachmentSummary(
+    summary = IngestedAttachmentSummary(
         attachment_id=attachment_id,
         filename=filename,
         sha256=sha256,
@@ -236,6 +280,10 @@ def ingest_raster(
             "dpi": quality["dpi"],
             "aspect_ratio": round(quality["width_px"] / max(1, quality["height_px"]), 4),
             "deskew_deg": quality["deskew_deg"],
+            "dynamic_range_before": quality["dynamic_range_before"],
+            "dynamic_range_after": quality["dynamic_range_after"],
+            "normalized_relpath": normalized_relpath,
+            "normalized_sha256": quality["normalized_sha256"],
             "note": "Raster image geometry and dimensions require visual/user confirmation before structural verification.",
         },
         confidence_summary=confidence_summary,
@@ -244,6 +292,26 @@ def ingest_raster(
         requires_clarification=bool(clarification_reasons),
         clarification_reasons=clarification_reasons,
     )
+    return summary, norm_png_bytes
+
+
+def ingest_raster(
+    raw_bytes: bytes,
+    *,
+    attachment_id: str,
+    filename: str,
+    sha256: str,
+    detected_format: str,
+) -> IngestedAttachmentSummary:
+    """Preflight a PNG/JPEG/WEBP drawing or photograph."""
+    summary, _ = ingest_raster_with_sidecar(
+        raw_bytes,
+        attachment_id=attachment_id,
+        filename=filename,
+        sha256=sha256,
+        detected_format=detected_format,
+    )
+    return summary
 
 
 def _decompress_pdf_stream(body: bytes, dict_bytes: bytes) -> str | None:
@@ -374,6 +442,29 @@ def ingest_pdf(
         )
 
     if is_vector:
+        joined_snippets = "\n".join(text_snippets)
+        is_nts = bool(_PDF_NTS_RE.search(joined_snippets))
+        scale_match = None if is_nts else _PDF_SCALE_RE.search(joined_snippets)
+        detected_scale = scale_match.group(0).strip() if scale_match else None
+        scale_verified = bool(detected_scale) and not is_nts
+
+        if scale_verified:
+            scale_conf: ConfidenceLevelLiteral = "MEASURED_HIGH_CONF"
+            vec_clarification = False
+            vec_reasons: list[str] = []
+            scale_status = "VERIFIED"
+        else:
+            scale_conf = "MISSING_ASSUMED" if (is_nts or not text_snippets) else "ESTIMATED_LOW_CONF"
+            vec_clarification = True
+            scale_status = "NOT_TO_SCALE" if is_nts else "UNVERIFIED"
+            vec_reasons = [
+                (
+                    "Vector PDF is marked Not To Scale (NTS); please confirm the real-world building span or one known reference length in plain English."
+                    if is_nts
+                    else "Vector PDF does not state a verified drawing scale (for example, 1:100); please confirm one known real-world reference length or span in plain English."
+                )
+            ]
+
         return IngestedAttachmentSummary(
             attachment_id=attachment_id,
             filename=filename,
@@ -382,23 +473,25 @@ def ingest_pdf(
             detected_format="pdf_vector",
             quarantined=False,
             quarantine_reason=None,
-            preflight_quality=preflight,
+            preflight_quality={**preflight, "scale_verified": scale_verified, "scale_status": scale_status},
             extracted_facts={
                 "page_count": page_count,
                 "vector_op_count": vector_op_count,
                 "text_op_count": text_op_count,
                 "image_count": image_count,
                 "text_snippets": text_snippets[:25],
+                "detected_scale": detected_scale,
+                "scale_status": scale_status,
             },
             confidence_summary={
                 "vector_geometry": "MEASURED_HIGH_CONF" if vector_op_count >= 4 else "ESTIMATED_LOW_CONF",
                 "text_annotations": "MEASURED_HIGH_CONF" if text_snippets else "MISSING_ASSUMED",
-                "scale_calibration": "ESTIMATED_LOW_CONF",
+                "scale_calibration": scale_conf,
             },
             provenance_tag="CAD_PARSED",
             readiness_cap="PRELIMINARY",
-            requires_clarification=False,
-            clarification_reasons=[],
+            requires_clarification=vec_clarification,
+            clarification_reasons=vec_reasons,
         )
 
     reasons = [

@@ -11,7 +11,7 @@ def references(db,p,context):
             row=owned_row(db,table,p,context[field])
             result[key]={'kind':kind,'id':str(row['id']),'alias':alias}
     if context.get('siteProfileVersionId'):
-        ids=sorted({r['evidence_id'] for r in rows(db,'site_profile_evidence',p) if r['profile_version_id']==context['siteProfileVersionId']})[:8]
+        ids=sorted({r['evidence_id'] for r in rows(db,'site_profile_evidence',p) if r['profile_version_id']==context['siteProfileVersionId']})
         result['evidenceReference']=[{'kind':'EVIDENCE','id':owned_row(db,'site_evidence',p,eid)['id'],'alias':f'site-evidence-{i+1}'} for i,eid in enumerate(ids)]
     return result
 
@@ -31,4 +31,4 @@ def resolve_evidence(db,p,context,requested,outputs,diagnostics):
         # Arbitrary and other-project IDs remain forbidden. Never silently accept them.
         raise AssistantProviderError('EVIDENCE_REFERENCE_INVALID')
     # The model's opaque references never become authority. Only frozen/profile and tool-owned evidence is stamped.
-    return sorted(allowed)[:20]
+    return sorted(allowed)

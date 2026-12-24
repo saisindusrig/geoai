@@ -72,6 +72,7 @@ export default function CreativeDashboard() {
   const searchRef = useRef<HTMLInputElement>(null);
   const newProjectButton = useRef<HTMLButtonElement>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [initialTemplate, setInitialTemplate] = useState("unclassified");
 
   const [recentOnly,setRecentOnly] = useState(true);
 
@@ -248,7 +249,8 @@ export default function CreativeDashboard() {
       toast("Project folder updated", { variant: "success" });
     } catch (err) {
       setProjects(current => current?.map(item => item.id === project.id ? { ...item, folder_id: previousFolder } : item) ?? current);
-      const message = err instanceof Error && err.message ? err.message : "The project folder could not be updated.";
+      const detail = err instanceof Error && err.message ? `${err.message} — ` : "";
+      const message = `${detail}The project folder could not be updated; the previous folder was restored.`;
       setError(message);
       toast(message, { variant: "error" });
     } finally { pending(project.id, false); }
@@ -381,7 +383,13 @@ export default function CreativeDashboard() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (!params.has("newProject") && !params.has("template")) return;
-    if (params.get("newProject") === "1") {
+    const tpl = params.get("template")?.trim();
+    if (tpl) {
+      queueMicrotask(() => {
+        setInitialTemplate(tpl);
+        setNewProjectOpen(true);
+      });
+    } else if (params.get("newProject") === "1") {
       queueMicrotask(() => setNewProjectOpen(true));
     }
     const url = new URL(window.location.href);
@@ -698,7 +706,16 @@ export default function CreativeDashboard() {
           </section>
         </div>
       </div>
-      {newProjectOpen && <NewProjectDialog onClose={() => setNewProjectOpen(false)} returnFocus={() => newProjectButton.current?.focus()} />}
+      {newProjectOpen && (
+        <NewProjectDialog
+          initialTemplate={initialTemplate}
+          onClose={() => {
+            setNewProjectOpen(false);
+            setInitialTemplate("unclassified");
+          }}
+          returnFocus={() => newProjectButton.current?.focus()}
+        />
+      )}
       {renameDialog && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-8"

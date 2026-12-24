@@ -1,13 +1,14 @@
 """Project-authorized Stage 1 site, conversation and memory application commands."""
 import sqlalchemy as sa
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Query, Request
 from sqlalchemy.orm import Session
 from app.core.project_access import require_project_access
 from app.core.security import get_current_user_id
 from app.db.models import EngineeringAnalysis
 from app.db.session import get_db
 from app.domain.site_workspace import (SelectionInput, ProfileInput, ConversationInput, MessageInput,
-                                      MemoryInput, MemoryRevisionInput, MemoryAction, ProfileView, ReadinessView, ConversationView, MemoryView, MessageView, RunSummary)
+                                      MemoryInput, MemoryRevisionInput, MemoryAction, ConfirmAssumptionInput,
+                                      ProfileView, ReadinessView, ConversationView, MemoryView, MessageView, RunSummary)
 from app.services.assistant.storage import owned_row, table, error
 from app.services.assistant.conversations import ConversationService
 from app.services.assistant.memory import MemoryService
@@ -279,6 +280,17 @@ def accept_memory(project_id:int,item_id:str,version:int,body:MemoryAction,acces
 @router.post("/memory/{item_id}/versions/{version}/reject",response_model=MemoryView)
 def reject_memory(project_id:int,item_id:str,version:int,body:MemoryAction,access=Depends(scope)):
     return memory.transition(access[0],project_id,access[1],item_id,version,"reject",body.expected_status)
+
+
+@router.post("/memory/{item_id}/versions/{version}/retract",response_model=MemoryView)
+def retract_memory(project_id:int,item_id:str,version:int,body:MemoryAction|None=Body(default=None),access=Depends(scope)):
+    expected=body.expected_status if body is not None else None
+    return memory.retract(access[0],project_id,access[1],item_id,version,expected_status=expected)
+
+
+@router.post("/memory/confirm-assumption",response_model=MemoryView)
+def confirm_memory_assumption(project_id:int,body:ConfirmAssumptionInput,access=Depends(scope)):
+    return memory.confirm_assumption(access[0],project_id,access[1],body)
 
 
 @router.get("/assistant/offline-platform")

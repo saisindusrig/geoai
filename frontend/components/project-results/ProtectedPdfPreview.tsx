@@ -82,7 +82,7 @@ export default function ProtectedPdfPreview({ path, identity }: { path: string; 
           href={resource.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 dark:border-[#75D4C5]"
         >
           <ExternalLink className="size-3.5" />
           Open PDF in new tab

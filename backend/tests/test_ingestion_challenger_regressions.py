@@ -441,3 +441,33 @@ def test_sketch_vs_text_dimension_conflict_detection_and_pdf_vector_spans():
     assert basis_pdf.requires_clarification is True, (
         "Failed to detect conflict between '24m x 30m' prompt and vector PDF 'SPAN 18.0 m'"
     )
+
+
+def test_cp1252_crlf_dxf_and_pin_idor_isolation(challenger_env):
+    """Regression: cp1252 CRLF DXF decodes cleanly (6,000 mm = 6.0 m) and pin_attachments enforces IDOR."""
+    client, _db, _mp, _app, active_user, _ = challenger_env
+
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 4
+    msp = doc.modelspace()
+    msp.add_line((0.0, 0.0), (6000.0, 0.0), dxfattribs={"layer": "GRID"})
+    msp.add_line((0.0, 0.0), (0.0, 4000.0), dxfattribs={"layer": "GRID"})
+    msp.add_text("BEAM \u00d820 BOLT \u00b12mm", dxfattribs={"height": 200.0, "insert": (100.0, 100.0)})
+    buf = io.StringIO()
+    doc.write(buf)
+    raw_cp1252 = buf.getvalue().replace("\n", "\r\n").encode("cp1252")
+
+    r = _ingest(client, "legacy_cp1252.dxf", raw_cp1252, project_id=1)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["quarantined"] is False
+    assert body["extracted_facts"]["bounds_m"]["span_x_m"] == pytest.approx(6.0, abs=1e-6)
+    att_id = body["attachment_id"]
+
+    # User 2 must not be able to pin User 1's attachment
+    with pytest.raises(ingest_store.AttachmentAccessError):
+        ingest_store.pin_attachments([att_id], user_id=2, project_id=1)
+    # Cross-project pin by User 1 onto project 3 must also fail
+    with pytest.raises(ingest_store.AttachmentAccessError):
+        ingest_store.pin_attachments([att_id], user_id=1, project_id=3)
+    assert ingest_store.pin_attachments([att_id], user_id=1, project_id=1) == 1

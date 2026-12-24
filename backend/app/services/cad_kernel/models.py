@@ -39,6 +39,7 @@ _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _VALID_SUITABILITY_RE = re.compile(r"^(?:S[0-5]|A[1-9]\d*|CR)$")
 
 Point2D = tuple[float, float]
+Point3D = tuple[float, float, float]
 
 
 def _validate_finite_nested(value: Any, path: str = "") -> Any:
@@ -375,11 +376,25 @@ class SectionCutMarker2D(EntityBase):
     end: Point2D
     section_label: str = "A-A"
     view_direction: Literal["left", "right"] = "left"
+    path_points: list[Point2D] = Field(default_factory=list)
+    is_curved: bool = False
+    pitch_deg: float = Field(default=90.0, ge=5.0, le=175.0)
+    azimuth_deg: float | None = Field(default=None, ge=0.0, le=360.0)
+    flipped: bool = False
+    cut_depth_m: float = Field(default=25.0, gt=0.1, le=500.0)
 
     @model_validator(mode="after")
     def _check_sec(self) -> "SectionCutMarker2D":
         self.start = _check_point2d(self.start, "SectionCutMarker2D.start")
         self.end = _check_point2d(self.end, "SectionCutMarker2D.end")
+        self.path_points = [
+            _check_point2d(p, f"SectionCutMarker2D.path_points[{i}]")
+            for i, p in enumerate(self.path_points)
+        ]
+        if not (math.isfinite(self.pitch_deg) and math.isfinite(self.cut_depth_m)):
+            raise ValueError("SectionCutMarker2D pitch_deg and cut_depth_m must be finite.")
+        if self.azimuth_deg is not None and not math.isfinite(self.azimuth_deg):
+            raise ValueError("SectionCutMarker2D.azimuth_deg must be finite.")
         return self
 
 
@@ -1360,6 +1375,12 @@ class AddSectionCutMarkerOp(StrictModel):
     end: Point2D
     section_label: str = "A-A"
     view_direction: Literal["left", "right"] = "left"
+    path_points: list[Point2D] = Field(default_factory=list)
+    is_curved: bool = False
+    pitch_deg: float = Field(default=90.0, ge=5.0, le=175.0)
+    azimuth_deg: float | None = Field(default=None, ge=0.0, le=360.0)
+    flipped: bool = False
+    cut_depth_m: float = Field(default=25.0, gt=0.1, le=500.0)
 
 
 class AddWallOp(StrictModel):
@@ -1401,6 +1422,26 @@ class MoveEntitiesOp(StrictModel):
     entity_ids: list[str] = Field(min_length=1)
     dx: float
     dy: float
+
+
+class StretchEntitiesOp(StrictModel):
+    op: Literal["stretch_entities"] = "stretch_entities"
+    entity_ids: list[str] = Field(min_length=1)
+    dx: float
+    dy: float
+    window_min: Point2D | None = None
+    window_max: Point2D | None = None
+    endpoint_mode: Literal["all", "start", "end", "inside_window"] = "inside_window"
+
+    @model_validator(mode="after")
+    def _check_stretch(self) -> "StretchEntitiesOp":
+        if not (math.isfinite(self.dx) and math.isfinite(self.dy)):
+            raise ValueError("StretchEntitiesOp dx and dy must be finite.")
+        if self.window_min is not None:
+            self.window_min = _check_point2d(self.window_min, "StretchEntitiesOp.window_min")
+        if self.window_max is not None:
+            self.window_max = _check_point2d(self.window_max, "StretchEntitiesOp.window_max")
+        return self
 
 
 class RotateEntitiesOp(StrictModel):
@@ -1805,6 +1846,7 @@ CadCommandOp = Annotated[
         AddCivilRetainingWallOp,
         AddCivilBoreholeOp,
         MoveEntitiesOp,
+        StretchEntitiesOp,
         RotateEntitiesOp,
         ScaleEntitiesOp,
         MirrorEntitiesOp,
@@ -1843,6 +1885,7 @@ ToolEnvelopeOpLiteral = Literal[
     "add_wall",
     "add_opening",
     "move_entities",
+    "stretch_entities",
     "rotate_entities",
     "scale_entities",
     "mirror_entities",
@@ -1889,6 +1932,9 @@ class CadToolOpEnvelope(StrictModel):
     block_name: str | None = None
     dx: float | None = None
     dy: float | None = None
+    window_min: Point2D | None = None
+    window_max: Point2D | None = None
+    endpoint_mode: Literal["all", "start", "end", "inside_window"] | None = None
     angle_deg: float | None = None
     factor: float | None = None
     distance_m: float | None = None
@@ -2123,3 +2169,129 @@ def verify_cad_sheet_geometry(doc: CadDocumentV1 | dict[str, Any]) -> dict[str, 
         "opening_count": len(parsed.openings),
         "sheet_count": len(parsed.sheets),
     }
+
+
+class AmbientFinding(StrictModel):
+    """Non-destructive proactive 2D CAD finding emitted by background checks."""
+
+    finding_id: str = Field(min_length=1, max_length=128)
+    code: str = Field(min_length=1, max_length=64)
+    severity: Literal["INFO", "WARNING", "BLOCKER"] = "WARNING"
+    title: str = Field(min_length=1, max_length=255)
+    plain_english_reason: str = Field(min_length=1, max_length=2000)
+    affected_entity_ids: list[str] = Field(default_factory=list)
+    repairable: bool = False
+    dismissed: bool = False
+    repair_preview_id: str | None = Field(default=None, max_length=128)
+    location_xy: Point2D | None = None
+
+    @model_validator(mode="after")
+    def _check_loc(self) -> "AmbientFinding":
+        if self.location_xy is not None:
+            self.location_xy = _check_point2d(self.location_xy, "AmbientFinding.location_xy")
+        return self
+
+
+class RepairPreview(StrictModel):
+    """Non-destructive repair patch preview linked to an ambient 2D CAD finding."""
+
+    preview_id: str = Field(min_length=1, max_length=128)
+    finding_id: str = Field(min_length=1, max_length=128)
+    code: str = Field(min_length=1, max_length=64)
+    title: str = Field(default="", max_length=255)
+    reason: str = Field(min_length=1, max_length=2000)
+    effects: list[str] = Field(default_factory=list)
+    affected_ids: list[str] = Field(default_factory=list)
+    before_ops: list[dict[str, Any]] = Field(default_factory=list)
+    after_ops: list[dict[str, Any]] = Field(default_factory=list)
+    before_doc: dict[str, Any] | None = None
+    after_doc: dict[str, Any] | None = None
+    applied: bool = False
+
+    @field_validator("before_ops", "after_ops", mode="after")
+    @classmethod
+    def _check_ops_finite(cls, v: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return _validate_finite_nested(v, "RepairPreview.ops")
+
+    @field_validator("before_doc", "after_doc", mode="after")
+    @classmethod
+    def _check_doc_finite(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        if v is None:
+            return None
+        return _validate_finite_nested(v, "RepairPreview.doc")
+
+
+class AmbientBackgroundCheckResult(StrictModel):
+    """Outcome of a bounded, non-destructive background 2D CAD geometry check."""
+
+    enabled: bool = True
+    findings: list[AmbientFinding] = Field(default_factory=list)
+    previews: list[RepairPreview] = Field(default_factory=list)
+    paused: bool = False
+    pause_reason: str | None = None
+    duration_ms: float = Field(default=0.0, ge=0.0)
+    segment_count: int = Field(default=0, ge=0)
+    checked_at: str = ""
+
+    @model_validator(mode="after")
+    def _check_duration(self) -> "AmbientBackgroundCheckResult":
+        if not math.isfinite(self.duration_ms):
+            raise ValueError("AmbientBackgroundCheckResult.duration_ms must be finite.")
+        return self
+
+
+class SectionPlaneSpec(StrictModel):
+    """Multi-named, oblique, or curved-path section plane specification for 3D-to-2D slicing."""
+
+    section_id: str = Field(default="sec-A-A", min_length=1, max_length=64)
+    section_label: str = Field(default="A-A", min_length=1, max_length=32)
+    sheet_id: str | None = Field(default=None, max_length=128)
+    origin_xyz_m: Point3D = (0.0, 0.0, 0.0)
+    azimuth_deg: float = Field(default=0.0, ge=0.0, le=360.0)
+    pitch_deg: float = Field(default=90.0, ge=5.0, le=175.0)
+    normal_3d: Point3D | None = None
+    flipped: bool = False
+    cut_depth_m: float = Field(default=25.0, gt=0.1, le=500.0)
+    slice_thickness_m: float = Field(default=0.25, gt=0.01, le=10.0)
+    path_points_xy: list[Point2D] = Field(default_factory=list)
+    is_curved: bool = False
+    spline_degree: int = Field(default=3, ge=1, le=5)
+    scale_label: str = "1:100"
+
+    @model_validator(mode="after")
+    def _check_section_plane(self) -> "SectionPlaneSpec":
+        for idx, val in enumerate(self.origin_xyz_m):
+            if not math.isfinite(val):
+                raise ValueError(f"SectionPlaneSpec.origin_xyz_m[{idx}] must be finite.")
+        if self.normal_3d is not None:
+            nx, ny, nz = self.normal_3d
+            if not (math.isfinite(nx) and math.isfinite(ny) and math.isfinite(nz)):
+                raise ValueError("SectionPlaneSpec.normal_3d must contain finite floats.")
+            if math.sqrt(nx * nx + ny * ny + nz * nz) <= LINEAR_TOL_M:
+                raise ValueError("SectionPlaneSpec.normal_3d must be non-zero.")
+        self.path_points_xy = [
+            _check_point2d(p, f"SectionPlaneSpec.path_points_xy[{i}]")
+            for i, p in enumerate(self.path_points_xy)
+        ]
+        if not (math.isfinite(self.azimuth_deg) and math.isfinite(self.pitch_deg) and math.isfinite(self.cut_depth_m) and math.isfinite(self.slice_thickness_m)):
+            raise ValueError("SectionPlaneSpec numeric fields must be finite.")
+        return self
+
+
+class SectionSliceResult(StrictModel):
+    """Deterministic 2D cut-loop, silhouette, datum, and marker output of a 3D section slice."""
+
+    section_id: str = Field(min_length=1, max_length=64)
+    section_label: str = Field(min_length=1, max_length=32)
+    sheet_id: str = Field(min_length=1, max_length=128)
+    plane: SectionPlaneSpec
+    marker: SectionCutMarker2D | None = None
+    cut_hatches: list[Hatch2D] = Field(default_factory=list)
+    cut_polylines: list[Polyline2D] = Field(default_factory=list)
+    silhouette_lines: list[Line2D] = Field(default_factory=list)
+    curved_splines: list[BSpline2D] = Field(default_factory=list)
+    datum_texts: list[Text2D] = Field(default_factory=list)
+    sliced_component_ids: list[str] = Field(default_factory=list)
+    total_cut_area_m2: float = Field(default=0.0, ge=0.0)
+    unfolded_length_m: float = Field(default=0.0, ge=0.0)
+    bounds_2d: tuple[float, float, float, float] | None = None

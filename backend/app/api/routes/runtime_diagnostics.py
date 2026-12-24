@@ -9,6 +9,7 @@ from app.core.infrastructure import database_status
 from app.core.production import collect_production_warnings
 from app.core.security import get_current_user_id
 from app.db.session import get_db
+from app.services.assistant.assistant_telemetry import get_telemetry_recorder
 from app.services.design import opensees_benchmark
 from app.api.routes.analysis_capabilities import capabilities
 
@@ -77,5 +78,7 @@ def diagnostics(response: Response, project_id: int | None = Query(None, gt=0), 
                 checks.append(check('Saved model / results', 'UNAVAILABLE', 'Saved evidence could not be read.', 'Check backend logs for this request, then Retry. No analysis has been rerun.'))
     else:
         checks.append(check('Saved model / results', 'BLOCKED', 'No saved project context selected.', 'Open Diagnostics from the Analysis panel to inspect saved model freshness and capabilities.'))
+    telemetry_snap = get_telemetry_recorder().snapshot(recent_limit=10)
     return dict(checked_at=datetime.now(timezone.utc).isoformat(), checks=checks, methods=methods,
-        warning_codes=[w['code'] for w in warnings], engineering_approval='DISABLED', inference_requested=False)
+        warning_codes=[w['code'] for w in warnings], engineering_approval='DISABLED', inference_requested=False,
+        telemetry=telemetry_snap.model_dump(mode='json'))

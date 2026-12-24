@@ -52,7 +52,7 @@ export interface CoverageRegistryFilter {
 }
 
 export const COVERAGE_REGISTRY_SUMMARY = registryData.summary as CoverageRegistrySummary;
-export const COVERAGE_REGISTRY_ENTRIES = registryData.entries as CoverageRegistryEntry[];
+export const COVERAGE_REGISTRY_ENTRIES = registryData.entries as unknown as CoverageRegistryEntry[];
 
 export function searchCoverageRegistry(filter: CoverageRegistryFilter = {}): CoverageRegistryEntry[] {
   const {

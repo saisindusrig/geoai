@@ -120,3 +120,96 @@ def test_validation_cannot_pass_blocker():
         ValidationResult(id="v",level="CONCEPT_VALIDATION",validator_id="v",validator_version="1",
             input_hash=HASH,status="PASSED",issues=[dict(code="MISSING",severity="BLOCKER",component_ids=[],
                 field_paths=[],evidence_ids=[],message="Missing",remediation="Supply input")])
+
+
+def test_wave2_assistant_draft_contracts_strict_roundtrip():
+    from app.domain.assistant_drafts import (
+        AcceptanceReceiptContract,
+        CheckRecordContract,
+        DraftConflictContract,
+        DraftVersionContract,
+        EditScopeRequestContract,
+        ReviewPackageContract,
+        SourceSnapshotContract,
+    )
+
+    snap = SourceSnapshotContract(
+        project_id=10,
+        federated_revision_id=3,
+        federated_etag='"rev-3"',
+        cad_journal_seqs={"architecture": 4},
+        cad_blob_sha256s={"architecture": HASH},
+        studio_working_etags={"structural": '"w-2"'},
+        captured_at="2026-12-23T00:00:00Z",
+    )
+    conflict = DraftConflictContract(
+        conflict_id="c1",
+        draft_id="d1",
+        studio_id="structural",
+        entity_or_component_id="col-1",
+        conflict_kind="concurrent_manual_edit",
+        description="Column moved manually",
+        resolution_options=["keep_mine", "use_ai"],
+    )
+    check = CheckRecordContract(
+        check_id="chk-1",
+        discipline="structural",
+        code_clause="IS 800:2007 Cl. 7.1",
+        status="PASSED",
+        source="CODE_TABLE",
+        tolerance="0.01",
+        verifier_version="2.1",
+        amendment="2019",
+        utilization=0.62,
+    )
+    draft = DraftVersionContract(
+        draft_id="d1",
+        version_number=1,
+        project_id=10,
+        target_scope="project_head",
+        studio_id="structural",
+        status="ACTIVE",
+        source_snapshot=snap,
+        package_hash=HASH,
+        summary="Staged beam resize",
+        created_at="2026-12-23T00:00:00Z",
+    )
+    pkg = ReviewPackageContract(
+        package_id="p1",
+        draft_id="d1",
+        version_number=1,
+        package_hash=HASH,
+        readiness_state="DETAILED",
+        owner_summary="Updated column size",
+        changed_2d_count=2,
+        changed_3d_count=1,
+        assumed_inputs=["SBC 150 kPa assumed"],
+        checks=[check],
+        conflicts=[conflict],
+    )
+    receipt = AcceptanceReceiptContract(
+        receipt_id="r1",
+        draft_id="d1",
+        project_id=10,
+        model_revision_id=4,
+        client_request_id="req-1",
+        accepted_target="project_head",
+        publication_state="PENDING_ARTIFACTS",
+        pending_artifact_jobs=2,
+        created_at="2026-12-23T00:00:00Z",
+    )
+    edit_scope = EditScopeRequestContract(
+        edit_scope="whole_assembly",
+        target_ids=["col-1", "col-2"],
+        locked_exception_ids=["col-3"],
+    )
+
+    for model in (snap, conflict, check, draft, pkg, receipt, edit_scope):
+        cls = type(model)
+        dumped = model.model_dump_json(by_alias=True)
+        assert cls.model_validate_json(dumped) == model
+
+    with pytest.raises(ValidationError):
+        ReviewPackageContract.model_validate({**pkg.model_dump(), "unknown_extra": 1})
+    with pytest.raises(ValidationError):
+        CheckRecordContract.model_validate({**check.model_dump(), "utilization": float("nan")})

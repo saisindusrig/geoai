@@ -353,6 +353,9 @@ def test_independent_verifier_catches_06pct_drift(drift_key: str):
 
 def test_revision_document_sha256_invariant_across_repeated_audits_and_signoffs(client, db_session):
     """ModelRevision.document_json and its SHA-256 digest must remain strictly immutable across audit & signoff calls."""
+    from datetime import datetime, timedelta, timezone
+    from app.services.governance.license_registry import submit_credential, verify_credential
+
     peb = build_peb_warehouse(width_m=24.0, depth_m=30.0, include_crane=True)
     doc = {
         "project_id": 1,
@@ -364,13 +367,85 @@ def test_revision_document_sha256_invariant_across_repeated_audits_and_signoffs(
             "lod_detailed": True,
             "bim_qa": {"passed": True, "release_status": "PASS", "floating_parts": 0},
             "ids_passed": True,
+            "ids_validation": {"passed": True, "ruleset": "verified_v2"},
+            "solver_meta": {"converged": True, "convergence_code": 0},
+            "governance": {
+                "readiness_state": "COMPUTATIONALLY_VERIFIED",
+                "readiness_blockers": [],
+                "compliance_claim_allowed": True,
+                "compliance_disclaimer": "Pending licensed engineer sign-off.",
+                "assumed_inputs": [],
+                "code_coverage": [
+                    {
+                        "code_id": "IS_800_2007",
+                        "jurisdiction": "IN",
+                        "standard": "IS 800",
+                        "edition": "2007",
+                        "amendments": ["Amendment 1"],
+                        "catalog_edition": "SP6_1964",
+                        "check_coverage": {"flexure": "SUPPORTED"},
+                        "unsupported_reasons": {},
+                    }
+                ],
+                "audit_entries": [
+                    {
+                        "check_id": "peb_rafter_flexure",
+                        "discipline": "STEEL",
+                        "title": "PEB Rafter Flexure Check",
+                        "inputs": [
+                            {
+                                "name": "design_wind_speed_ms",
+                                "value": 44.0,
+                                "unit": "m/s",
+                                "source": "SITE_DATA",
+                            }
+                        ],
+                        "formula": "Md = beta_b * Zp * fy / gamma_m0",
+                        "substitution": "171.0 <= 202.18 kNm",
+                        "si_units": "[N, mm, MPa]",
+                        "code_standard": "IS 800",
+                        "code_edition": "2007",
+                        "code_clause": "Cl. 8.2.1.2",
+                        "demand_value": 171.0,
+                        "capacity_value": 202.18,
+                        "utilization_ratio": 0.846,
+                        "status": "PASS",
+                        "assumptions": [],
+                        "coverage": "SUPPORTED",
+                        "solver_version": "steel-is800-v1.0.0",
+                        "timestamp_utc": "2026-12-23T00:00:00+00:00",
+                    }
+                ],
+                "independent_verification": {
+                    "verifier_id": "SteelIndependentVerifier",
+                    "verifier_version": "1.0.0",
+                    "passed": True,
+                    "global_equilibrium_residual_kn": 0.0,
+                    "deltas": [
+                        {
+                            "check_id": "equilibrium_fy",
+                            "primary_value": 100.0,
+                            "independent_value": 100.0,
+                            "rel_diff": 0.0,
+                            "tolerance": 0.005,
+                            "passed": True,
+                        }
+                    ],
+                    "blockers": [],
+                },
+                "dependency_trace": [],
+                "solver_version": "steel-is800-v1.0.0",
+            },
         },
         "components": peb["components"],
     }
     user = User(name="SHA Guard", email="sha_guard@struvo.local", password_hash="x", role="admin", plan="admin")
-    db_session.add(user)
-    db_session.flush()
-    proj = Project(name="SHA Invariance", project_type="building", user_id=user.id)
+    verifier_admin = User(name="Registry Verifier", email="reg_ver@struvo.local", password_hash="x", role="admin", plan="admin")
+    db_session.add_all([user, verifier_admin])
+    db_session.commit()
+    user_id = int(user.id)
+    verifier_admin_id = int(verifier_admin.id)
+    proj = Project(name="SHA Invariance", project_type="building", user_id=user_id)
     db_session.add(proj)
     db_session.flush()
     scen = DesignScenario(project_id=proj.id, name="S1", input_parameters_json={"archetype": "peb_warehouse"}, status="completed")
@@ -378,6 +453,24 @@ def test_revision_document_sha256_invariant_across_repeated_audits_and_signoffs(
     db_session.flush()
     rev = ModelRevision(project_id=proj.id, design_scenario_id=scen.id, revision_number=1, document_json=copy.deepcopy(doc), source="assistant")
     db_session.add(rev)
+    db_session.commit()
+
+    cred = submit_credential(
+        db_session,
+        user_id=user_id,
+        license_number="PE-99",
+        licensing_authority="IEI India",
+        jurisdiction="IS",
+        disciplines=["structural"],
+        evidence_document_sha256="f" * 64,
+        expires_at=datetime.now(timezone.utc) + timedelta(days=365),
+    )
+    verify_credential(
+        db_session,
+        credential_id=cred.id,
+        admin_user_id=verifier_admin_id,
+        verification_method="ADMIN_DOCUMENT_ATTESTATION",
+    )
     db_session.commit()
 
     sha0 = document_digest(rev)
@@ -388,14 +481,30 @@ def test_revision_document_sha256_invariant_across_repeated_audits_and_signoffs(
         assert client.post(f"/api/projects/{proj.id}/engineering-audit").status_code == 200
         assert client.post(f"/api/projects/{proj.id}/engineering-audit").status_code == 200
         assert client.get(f"/api/projects/{proj.id}/engineering-audit").status_code == 200
-        assert client.post(
+        r1 = client.post(
             f"/api/projects/{proj.id}/engineering-signoff",
-            json={"reviewer_name": "Er. Guard", "license_id": "PE-99", "confirmed_site_geotech": True, "document_sha256": sha0},
-        ).status_code == 200
-        assert client.post(
+            json={
+                "revision_id": rev.id,
+                "document_sha256": sha0,
+                "reviewer_name": "Er. Guard",
+                "license_id": "PE-99",
+                "credential_id": cred.id,
+                "confirmed_site_geotech": True,
+            },
+        )
+        assert r1.status_code == 200, r1.text
+        r2 = client.post(
             f"/api/projects/{proj.id}/engineering-signoff",
-            json={"reviewer_name": "Er. Guard", "license_id": "PE-99", "confirmed_site_geotech": True},
-        ).status_code == 200
+            json={
+                "revision_id": rev.id,
+                "document_sha256": sha0,
+                "reviewer_name": "Er. Guard",
+                "license_id": "PE-99",
+                "credential_id": cred.id,
+                "confirmed_site_geotech": True,
+            },
+        )
+        assert r2.status_code == 200, r2.text
         r_post = client.post(f"/api/projects/{proj.id}/engineering-audit")
         assert r_post.status_code == 200
         assert r_post.json()["readinessState"] == "PROFESSIONALLY_APPROVED"

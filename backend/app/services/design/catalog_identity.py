@@ -322,7 +322,23 @@ def _infer_registered_catalog_id(
     if layer in ("pipes", "pipe", "pipeline", "penstock") or "penstock" in hay:
         return "si.hyd.penstock_surge" if ("penstock" in hay or ptype in ("dam", "dams_hydraulic")) else "mep_plumb_supply_drain_pipe"
 
-    # 7. Timber & long-span shells
+    # 7. Timber, long-span shells & freeform bespoke forms
+    if profile in (
+        "freeform_loft",
+        "freeform_revolve",
+        "freeform_sweep",
+        "freeform_shell",
+        "freeform_boolean",
+    ):
+        if layer in ("glazing", "curtain_wall", "facade") or mat_family in ("glass", "glazing"):
+            return "arch_curtain_wall"
+        if layer in ("cladding", "louvers"):
+            return "arch_cladding_louvers"
+        if profile == "freeform_boolean" and layer in ("slab", "slabs", "concrete"):
+            return "str_rcc_slab"
+        if profile == "freeform_sweep" and mat_family == "timber":
+            return "str_timber_glulam"
+        return "str_longspan_dome_shell"
     if mat_family == "timber" or layer == "timber":
         return "str_timber_clt_panel" if ("panel" in name or "clt" in name or "deck" in name or "slab" in layer) else "str_timber_glulam"
     if layer in ("shells", "shell", "dome", "canopy"):

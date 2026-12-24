@@ -49,6 +49,7 @@
     "terra-draw": "^1.31.1",
     "terra-draw-maplibre-gl-adapter": "^1.4.1",
     "three": "^0.184.0",
+    "three-mesh-bvh": "^0.8.3",
     "zod": "^4.4.3",
     "zustand": "^5.0.14"
   },

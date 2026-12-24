@@ -21,6 +21,7 @@ import { ProjectError, ProjectLoading } from "@/components/layout/ProjectHeader"
 import ChartCard from "@/components/project-results/ChartCard";
 import MetricCard from "@/components/project-results/MetricCard";
 import ProjectResultShell from "@/components/project-results/ProjectResultShell";
+import ReadinessAndOwnerBanner from "@/components/project-results/ReadinessAndOwnerBanner";
 import ResultPageHeader from "@/components/project-results/ResultPageHeader";
 import ScenarioSelector from "@/components/scenarios/ScenarioSelector";
 import { StatusPill } from "@/components/project-results/StatusPill";
@@ -89,7 +90,9 @@ export default function CostDashboardPage() {
   const categoryData = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of filteredItems) {
-      map.set(item.category, (map.get(item.category) ?? 0) + item.quantity * item.rate);
+      if (item.rate == null || !Number.isFinite(item.rate)) continue;
+      const amt = item.amount != null && Number.isFinite(item.amount) ? item.amount : item.quantity * item.rate;
+      map.set(item.category, (map.get(item.category) ?? 0) + amt);
     }
     return Array.from(map.entries()).map(([name, value]) => ({ name, value }));
   }, [filteredItems]);
@@ -111,7 +114,11 @@ export default function CostDashboardPage() {
   }, [categoryData]);
 
   const lineSubtotal = useMemo(
-    () => filteredItems.reduce((s, i) => s + i.quantity * i.rate, 0),
+    () => filteredItems.reduce((s, i) => {
+      if (i.rate == null || !Number.isFinite(i.rate)) return s;
+      const amt = i.amount != null && Number.isFinite(i.amount) ? i.amount : i.quantity * i.rate;
+      return s + amt;
+    }, 0),
     [filteredItems],
   );
 
@@ -119,11 +126,19 @@ export default function CostDashboardPage() {
   if (error || !project) return <ProjectError error={error || "Not found"} onRetry={load} />;
 
   const cost = activeEstimate?.cost_summary ?? activeCalc?.cost_summary;
+  const missingRateItems = (activeEstimate?.line_items ?? []).filter(
+    (item) => item.rate == null || item.amount == null || item.pricing_status === "unknown",
+  );
+  const unpricedCount = Math.max(cost?.unpriced_item_count ?? 0, missingRateItems.length);
+  const isPartialTotal = cost?.total_status === "PARTIAL_EXCLUSIONS" || unpricedCount > 0;
   const sourceCurrency = normalizeCurrency(cost?.currency || activeEstimate?.line_items?.[0]?.currency || "INR");
   const displayCurrency = preferences.currency;
   const fxNote = fxDisclosureText(sourceCurrency, displayCurrency);
   const moneyFmt = (val: number) => formatCurrency(val, displayCurrency, { convertFrom: sourceCurrency });
   const axisFmt = (val: number) => formatMoney(val, displayCurrency, { compact: true, convertFrom: sourceCurrency });
+
+  const revisionId = scenario?.design_output_json?.editable_model_revision_id ?? null;
+  const revisionNumber = scenario?.design_output_json?.editable_model_revision_number ?? null;
 
   return (
     <ProjectResultShell projectId={projectId} stats={summaryStats}>
@@ -133,9 +148,19 @@ export default function CostDashboardPage() {
         status={activeEstimate ? undefined : "Pending design"}
         actions={
           activeEstimate ? (
-            <DownloadButton path={`/api/projects/${projectId}/exports/csv?scenario_id=${scenarioId}`} filename={`boq_project_${projectId}_scenario_${scenarioId}.csv`} size="sm" variant="secondary" className="gap-1.5"><Download className="h-3.5 w-3.5" />Export CSV</DownloadButton>
+            <DownloadButton path={`/api/projects/${projectId}/exports/csv?scenario_id=${scenarioId}${revisionId != null ? `&revision_id=${revisionId}` : ""}`} filename={`boq_project_${projectId}_scenario_${scenarioId}.csv`} size="sm" variant="secondary" className="gap-1.5"><Download className="h-3.5 w-3.5" />Export CSV</DownloadButton>
           ) : undefined
         }
+      />
+
+      <ReadinessAndOwnerBanner
+        scenarioId={scenario?.id ?? null}
+        scenarioName={scenario?.name ?? null}
+        revisionId={revisionId}
+        revisionNumber={revisionNumber}
+        codeStandard={preferences.codeStandard}
+        assumedInputs={scenario?.assumptions_json ?? scenario?.design_output_json?.assumptions ?? null}
+        requiredEngineerReview={scenario?.design_output_json?.required_engineer_review}
       />
 
       <div className="max-w-xs">
@@ -184,7 +209,7 @@ export default function CostDashboardPage() {
                   unit={pctDiff(cost.total_low, cost.total_medium) ? `${pctDiff(cost.total_low, cost.total_medium)} vs medium` : undefined}
                 />
                 <MetricCard
-                  label="Medium estimate"
+                  label={isPartialTotal ? "Partial planning total" : "Medium estimate"}
                   value={moneyFmt(cost.total_medium)}
                   unit={`Default planning estimate · ${cost.contingency_percent ?? preferences.contingencyPct}% cont.`}
                   highlight
@@ -195,6 +220,11 @@ export default function CostDashboardPage() {
                   unit={pctDiff(cost.total_medium, cost.total_high) ? `${pctDiff(cost.total_medium, cost.total_high)} vs medium` : undefined}
                 />
               </div>
+              {isPartialTotal && (
+                <p role="status" className="text-xs text-warning-text">
+                  Partial planning total: {unpricedCount} {unpricedCount === 1 ? "item has" : "items have"} an unknown (rate missing) value and {unpricedCount === 1 ? "is" : "are"} excluded from totals.
+                </p>
+              )}
               {fxNote && <p className="text-[11px] text-muted-foreground">{fxNote}</p>}
             </div>
           )}
@@ -297,10 +327,14 @@ export default function CostDashboardPage() {
                           {formatEngineeringQty(item.quantity, item.unit, preferences.units)}
                         </td>
                         <td className="text-right font-data text-xs">
-                          {formatMoney(item.rate, displayCurrency, { compact: false, decimals: 2, convertFrom: item.currency || sourceCurrency })}
+                          {item.rate == null || !Number.isFinite(item.rate)
+                            ? <span className="text-warning-text">Unknown (rate missing)</span>
+                            : formatMoney(item.rate, displayCurrency, { compact: false, decimals: 2, convertFrom: item.currency || sourceCurrency })}
                         </td>
                         <td className="text-right font-medium font-data">
-                          {formatMoney(item.quantity * item.rate, displayCurrency, { compact: false, decimals: 2, convertFrom: item.currency || sourceCurrency })}
+                          {item.rate == null || !Number.isFinite(item.rate) || (item.pricing_status === "unknown" && item.amount == null)
+                            ? <span className="text-warning-text">Unknown (rate missing)</span>
+                            : formatMoney(item.amount ?? item.quantity * item.rate, displayCurrency, { compact: false, decimals: 2, convertFrom: item.currency || sourceCurrency })}
                         </td>
                       </tr>
                     );
@@ -309,7 +343,7 @@ export default function CostDashboardPage() {
                 <tfoot className="border-t border-border bg-background/95">
                   <tr className="font-semibold text-foreground">
                     <td colSpan={4} className="text-right py-2.5">
-                      Subtotal ({displayCurrency})
+                      {isPartialTotal ? `Partial subtotal (${displayCurrency})` : `Subtotal (${displayCurrency})`}
                     </td>
                     <td className="text-right py-2.5 font-data text-primary">
                       {formatMoney(lineSubtotal, displayCurrency, { compact: false, decimals: 2, convertFrom: sourceCurrency })}

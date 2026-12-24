@@ -17,6 +17,53 @@ export {
 
 export type DimensionSource = "standard_catalog" | "manufacturer" | "custom";
 
+export type FreeformOpLiteral =
+  | "freeform_loft"
+  | "freeform_revolve"
+  | "freeform_sweep"
+  | "freeform_shell"
+  | "freeform_boolean";
+
+export interface FreeformBooleanShapeSpec {
+  kind: "box" | "cylinder" | "twisted_tower" | "mesh";
+  center_m?: [number, number, number];
+  size_m?: [number, number, number] | null;
+  radius_m?: number | null;
+  height_m?: number | null;
+  width_m?: number | null;
+  depth_m?: number | null;
+  total_twist_deg?: number | null;
+  taper_ratio?: number | null;
+  storeys?: number | null;
+  vertices_m?: [number, number, number][] | null;
+  faces?: [number, number, number][] | null;
+}
+
+export interface FreeformRecipeSpec {
+  operation: FreeformOpLiteral;
+  // Loft
+  profiles_xy_or_xyz_m?: number[][][] | null;
+  heights_m?: number[] | null;
+  ruled?: boolean;
+  closed?: boolean;
+  // Revolve
+  profile_rz_m?: number[][] | null;
+  angle_deg?: number;
+  axis?: "x" | "y" | "z";
+  segments?: number;
+  // Sweep
+  section_xy_m?: number[][] | null;
+  spine_points_m?: [number, number, number][] | null;
+  twist_deg?: number;
+  // Shell
+  shell_grid_m?: [number, number, number][][] | null;
+  shell_thickness_mm?: number | null;
+  // Boolean
+  boolean_op?: "union" | "difference" | "intersection" | null;
+  shape_a?: FreeformBooleanShapeSpec | null;
+  shape_b?: FreeformBooleanShapeSpec | null;
+}
+
 export type UniversalMaterialFamily =
   | "steel"
   | "concrete"
@@ -219,6 +266,7 @@ export interface UniversalComponentData {
     base_diameter_m?: number | null;
     crane_capacity_kn?: number | null;
     rated_mw?: number | null;
+    freeform_recipe?: FreeformRecipeSpec | null;
     dimension_source: DimensionSource;
     modified_from_variant?: string | null;
     custom_note?: string | null;

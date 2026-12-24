@@ -7,10 +7,11 @@ Quantities, BIM, Visualization, and Construction.
 
 from __future__ import annotations
 
+from copy import deepcopy
 import math
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.engineering_constants import (
     ISO_METRIC_BOLTS,
@@ -21,6 +22,59 @@ from app.core.engineering_constants import (
 
 
 DimensionSourceLiteral = Literal["standard_catalog", "manufacturer", "custom"]
+FreeformOpLiteral = Literal[
+    "freeform_loft",
+    "freeform_revolve",
+    "freeform_sweep",
+    "freeform_shell",
+    "freeform_boolean",
+]
+
+
+class FreeformBooleanShapeSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    kind: Literal["box", "cylinder", "twisted_tower", "mesh"]
+    center_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    size_m: tuple[float, float, float] | None = None
+    radius_m: float | None = Field(default=None, gt=0.0)
+    height_m: float | None = Field(default=None, gt=0.0)
+    width_m: float | None = Field(default=None, gt=0.0)
+    depth_m: float | None = Field(default=None, gt=0.0)
+    total_twist_deg: float | None = None
+    taper_ratio: float | None = Field(default=None, gt=0.05, le=3.0)
+    storeys: int | None = Field(default=None, ge=2, le=120)
+    vertices_m: list[tuple[float, float, float]] | None = None
+    faces: list[tuple[int, int, int]] | None = None
+
+
+class FreeformRecipeSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    operation: FreeformOpLiteral
+    # Loft
+    profiles_xy_or_xyz_m: list[list[list[float]]] | None = None
+    heights_m: list[float] | None = None
+    ruled: bool = True
+    closed: bool = True
+    # Revolve
+    profile_rz_m: list[list[float]] | None = None
+    angle_deg: float = Field(default=360.0, gt=0.0, le=360.0)
+    axis: Literal["x", "y", "z"] = "z"
+    segments: int = Field(default=32, ge=4, le=128)
+    # Sweep
+    section_xy_m: list[list[float]] | None = None
+    spine_points_m: list[tuple[float, float, float]] | None = None
+    twist_deg: float = 0.0
+    # Shell
+    shell_grid_m: list[list[tuple[float, float, float]]] | None = None
+    shell_thickness_mm: float | None = Field(default=None, gt=1.0, le=2000.0)
+    # Boolean
+    boolean_op: Literal["union", "difference", "intersection"] | None = None
+    shape_a: FreeformBooleanShapeSpec | None = None
+    shape_b: FreeformBooleanShapeSpec | None = None
+
+
 MaterialFamilyLiteral = Literal[
     "steel",
     "concrete",
@@ -38,7 +92,7 @@ MaterialFamilyLiteral = Literal[
 
 
 class SnapPointSpec(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     id: str
     label: str
@@ -49,7 +103,7 @@ class SnapPointSpec(BaseModel):
 
 
 class ConnectionConstraintSpec(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     constraint_type: Literal["mate_plane", "bolt_hole", "host_face", "array_member"] = "host_face"
     target_component_id: str
@@ -59,17 +113,37 @@ class ConnectionConstraintSpec(BaseModel):
 
 
 class UniversalIdentity(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     component_id: str
     catalog_id: str
     family: str
     variant: str
     revision: int = Field(default=1, ge=1)
+    occurrence_id: str | None = None
+    type_id: str | None = None
+    zone_id: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_identity_defaults(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        cid = out.get("component_id")
+        cat = out.get("catalog_id")
+        var = out.get("variant")
+        if out.get("occurrence_id") is None and cid is not None:
+            out["occurrence_id"] = str(cid)
+        if out.get("type_id") is None and (cat is not None or var is not None):
+            out["type_id"] = f"{cat or ''}:{var or ''}".strip(":") or "unknown"
+        if out.get("zone_id") is None:
+            out["zone_id"] = "default"
+        return out
 
 
 class UniversalGeometryMeta(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     profile: str
     diameter_mm: float | None = Field(default=None, gt=0)
@@ -231,13 +305,14 @@ class UniversalGeometryMeta(BaseModel):
     web_hole_dia_mm: float | None = Field(default=None, gt=0)
     elbow_radius_mm: float | None = Field(default=None, gt=0)
     flange_count: int | None = Field(default=None, ge=0)
+    freeform_recipe: FreeformRecipeSpec | None = None
     dimension_source: DimensionSourceLiteral = "standard_catalog"
     modified_from_variant: str | None = None
     custom_note: str | None = None
 
 
 class UniversalMaterial(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     material_id: str = "steel-carbon-10.9"
     family: MaterialFamilyLiteral = "steel"
@@ -248,7 +323,7 @@ class UniversalMaterial(BaseModel):
 
 
 class UniversalPlacement(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     position_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
@@ -264,7 +339,7 @@ class UniversalPlacement(BaseModel):
 
 
 class UniversalConnections(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     attachment_points: list[str] = Field(default_factory=list)
     host_component_id: str | None = None
@@ -273,7 +348,7 @@ class UniversalConnections(BaseModel):
 
 
 class UniversalEngineering(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     yield_strength_mpa: float | None = Field(default=None, ge=0)
     tensile_strength_mpa: float | None = Field(default=None, ge=0)
@@ -289,7 +364,7 @@ class UniversalEngineering(BaseModel):
 
 
 class UniversalQuantities(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     count: int = Field(default=1, ge=1)
     length_m: float = Field(default=0.0, ge=0)
@@ -302,13 +377,13 @@ class UniversalQuantities(BaseModel):
 
 
 class UniversalBim(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     ifc_entity: str = "IfcMechanicalFastener"
     ifc_predefined_type: str | None = "BOLT"
     properties: dict[str, Any] = Field(default_factory=dict)
     requested_lod: int = Field(default=400, ge=100, le=500)
-    achieved_lod: int = Field(default=400, ge=100, le=500)
+    achieved_lod: int = Field(default=200, ge=100, le=500)
     uniformat_code: str | None = "B1010.10"
     uniclass_code: str | None = "Pr_20_29"
     # Plan 09 — BIMForum LOD 2025 & Reality Capture fields
@@ -320,7 +395,7 @@ class UniversalBim(BaseModel):
 
 
 class UniversalVisualization(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     appearance: dict[str, Any] = Field(
         default_factory=lambda: {
@@ -341,7 +416,7 @@ class UniversalVisualization(BaseModel):
 
 
 class UniversalConstruction(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     installation_stage: str = "erection_bolting"
     assembly_id: str | None = None
@@ -358,7 +433,7 @@ class UniversalConstruction(BaseModel):
 class UniversalComponentProperties(BaseModel):
     """Canonical 10-aspect component specification embedded in EditableModelComponent.universal."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     identity: UniversalIdentity
     geometry: UniversalGeometryMeta
@@ -382,6 +457,27 @@ def resolve_effective_profile(
     prof = (raw_profile or "").strip().lower()
     cid = (catalog_id or "").lower()
     vid = (variant_id or "").upper()
+
+    if prof in (
+        "freeform_loft",
+        "freeform_revolve",
+        "freeform_sweep",
+        "freeform_shell",
+        "freeform_boolean",
+    ):
+        return prof
+
+    # Freeform variant-level profile overrides on registered existing catalog items
+    if "FREEFORM-LOFT" in vid or vid.endswith("-LOFT"):
+        return "freeform_loft"
+    if "FREEFORM-REVOLVE" in vid or vid.endswith("-REVOLVE"):
+        return "freeform_revolve"
+    if "FREEFORM-SWEEP" in vid or vid.endswith("-SWEEP"):
+        return "freeform_sweep"
+    if "FREEFORM-SHELL" in vid:
+        return "freeform_shell"
+    if "FREEFORM-BOOLEAN" in vid or vid.endswith("-BOOLEAN"):
+        return "freeform_boolean"
 
     # Variant-specific overrides when item shares a multi-variant base profile
     if cid == "str_steel_open_section":
@@ -1272,14 +1368,191 @@ def compute_hardware_volume_and_mass(
     return round(length, 4), round(area * count, 6), total_vol, total_mass
 
 
-def validate_universal_block(raw: Any, label: str = "component") -> list[str]:
+def adapt_legacy_universal_component(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize historical UniversalComponent payloads at read boundaries without weakening strict writes."""
+    if not isinstance(raw, dict):
+        return raw
+    out = deepcopy(raw)
+    geom = out.get("geometry")
+    bim = out.get("bim")
+    placement = out.get("placement")
+    conns = out.get("connections")
+    eng = out.get("engineering")
+    vis = out.get("visualization")
+    constr = out.get("construction")
+
+    def _bim_props() -> dict[str, Any]:
+        nonlocal bim
+        if not isinstance(bim, dict):
+            bim = {}
+            out["bim"] = bim
+        props = bim.get("properties")
+        if not isinstance(props, dict):
+            props = {}
+            bim["properties"] = props
+        return props
+
+    if isinstance(geom, dict):
+        if "depth_mm" in geom:
+            depth_val = geom.pop("depth_mm")
+            if depth_val is not None:
+                if "height_mm" not in geom:
+                    geom["height_mm"] = depth_val
+                elif "thickness_mm" not in geom:
+                    geom["thickness_mm"] = depth_val
+        if "dimensions_mm" in geom:
+            dims_mm = geom.pop("dimensions_mm")
+            if isinstance(dims_mm, dict):
+                key_map = (
+                    ("h", "height_mm"),
+                    ("height_mm", "height_mm"),
+                    ("depth_mm", "height_mm"),
+                    ("b", "width_mm"),
+                    ("w", "width_mm"),
+                    ("width_mm", "width_mm"),
+                    ("tw", "web_thickness_mm"),
+                    ("web_thickness_mm", "web_thickness_mm"),
+                    ("tf", "flange_thickness_mm"),
+                    ("flange_thickness_mm", "flange_thickness_mm"),
+                    ("length", "length_mm"),
+                    ("length_mm", "length_mm"),
+                    ("t", "thickness_mm"),
+                    ("thickness_mm", "thickness_mm"),
+                    ("d", "diameter_mm"),
+                    ("diameter_mm", "diameter_mm"),
+                )
+                for src_k, dst_k in key_map:
+                    if src_k in dims_mm and dims_mm[src_k] is not None:
+                        geom.setdefault(dst_k, dims_mm[src_k])
+                if "b" in dims_mm and dims_mm["b"] is not None and ("tw" in dims_mm or "tf" in dims_mm):
+                    geom.setdefault("flange_width_mm", dims_mm["b"])
+            elif isinstance(dims_mm, (list, tuple)) and len(dims_mm) == 3:
+                w_val, d_val, h_val = dims_mm[0], dims_mm[1], dims_mm[2]
+                if w_val is not None:
+                    geom.setdefault("width_mm", w_val)
+                if d_val is not None:
+                    geom.setdefault("thickness_mm", d_val)
+                if h_val is not None:
+                    geom.setdefault("height_mm", h_val)
+                vals = [float(v) for v in (w_val, d_val, h_val) if v is not None]
+                if vals:
+                    geom.setdefault("length_mm", max(vals))
+
+    if isinstance(bim, dict):
+        if "lod" in bim:
+            lod_val = bim.pop("lod")
+            if lod_val is not None:
+                lod_int = max(100, min(500, int(lod_val)))
+                bim.setdefault("requested_lod", lod_int)
+                bim.setdefault("achieved_lod", lod_int)
+        if "crs" in bim:
+            crs_val = bim.pop("crs")
+            if crs_val is not None:
+                if isinstance(geom, dict):
+                    geom.setdefault("crs", str(crs_val))
+                _bim_props().setdefault("crs", str(crs_val))
+        if "usibd_loa" in bim:
+            loa_val = bim.pop("usibd_loa")
+            if loa_val is not None:
+                _bim_props().setdefault("usibd_loa", loa_val)
+        if "gcp_rmse_m" in bim:
+            rmse_val = bim.pop("gcp_rmse_m")
+            if rmse_val is not None:
+                _bim_props().setdefault("gcp_rmse_m", rmse_val)
+
+    if isinstance(placement, dict):
+        if "storey" in placement:
+            storey_val = placement.pop("storey")
+            if storey_val is not None:
+                _bim_props().setdefault("storey", storey_val)
+        if "parent_id" in placement:
+            parent_val = placement.pop("parent_id")
+            if parent_val is not None:
+                if not isinstance(constr, dict):
+                    constr = {}
+                    out["construction"] = constr
+                constr.setdefault("parent_id", str(parent_val))
+                if not isinstance(conns, dict):
+                    conns = {}
+                    out["connections"] = conns
+                conns.setdefault("host_component_id", str(parent_val))
+
+    if isinstance(conns, dict) and "parent_id" in conns:
+        c_parent = conns.pop("parent_id")
+        if c_parent is not None:
+            conns.setdefault("host_component_id", str(c_parent))
+
+    if isinstance(eng, dict):
+        if "design_code" in eng:
+            dcode = eng.pop("design_code")
+            if dcode is not None:
+                stds = eng.get("standards")
+                if not isinstance(stds, list):
+                    stds = []
+                    eng["standards"] = stds
+                if str(dcode) not in stds:
+                    stds.append(str(dcode))
+                _bim_props().setdefault("design_code", str(dcode))
+        if "utilization_ratio" in eng:
+            ur_val = eng.pop("utilization_ratio")
+            if ur_val is not None:
+                _bim_props().setdefault("CodeUtilizationRatio", ur_val)
+        for geo_flag in ("assumed_geotech_default", "ASSUMED_GEOTECH_DEFAULT"):
+            if geo_flag in eng:
+                flag_val = eng.pop(geo_flag)
+                if flag_val:
+                    missing = eng.get("missing_evidence")
+                    if not isinstance(missing, list):
+                        missing = []
+                        eng["missing_evidence"] = missing
+                    if "SOIL_BEARING_CAPACITY" not in missing:
+                        missing.append("SOIL_BEARING_CAPACITY")
+
+    if isinstance(vis, dict) and "color" in vis:
+        col_val = vis.pop("color")
+        if col_val is not None:
+            app = vis.get("appearance")
+            if not isinstance(app, dict):
+                app = {}
+                vis["appearance"] = app
+            app.setdefault("color", col_val)
+
+    if isinstance(constr, dict) and "phase" in constr:
+        phase_val = constr.pop("phase")
+        if phase_val is not None:
+            constr.setdefault("installation_stage", str(phase_val))
+
+    ifc_block = out.pop("ifc", None)
+    if isinstance(ifc_block, dict):
+        if not isinstance(bim, dict):
+            bim = {}
+            out["bim"] = bim
+        entity = ifc_block.get("entity") or ifc_block.get("ifc_entity")
+        predef = ifc_block.get("predefined_type") or ifc_block.get("ifc_predefined_type")
+        if entity is not None:
+            bim["ifc_entity"] = str(entity)
+        if predef is not None:
+            bim["ifc_predefined_type"] = str(predef)
+        extra_ifc = {
+            k: v
+            for k, v in ifc_block.items()
+            if k not in ("entity", "ifc_entity", "predefined_type", "ifc_predefined_type")
+        }
+        if extra_ifc:
+            _bim_props().update(extra_ifc)
+
+    return out
+
+
+def validate_universal_block(raw: Any, label: str = "component", *, legacy_read: bool = False) -> list[str]:
     """Validate component['universal'] when present on an EditableModelComponent."""
     if raw is None:
         return []
     if not isinstance(raw, dict):
         return [f"{label}.universal must be an object"]
     try:
-        UniversalComponentProperties.model_validate(raw)
+        payload = adapt_legacy_universal_component(raw) if legacy_read else raw
+        UniversalComponentProperties.model_validate(payload)
         return []
     except Exception as exc:
         return [f"{label}.universal is invalid: {exc}"]

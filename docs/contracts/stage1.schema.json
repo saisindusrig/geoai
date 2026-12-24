@@ -123,6 +123,87 @@
       "title": "AI3DDesign",
       "type": "object"
     },
+    "AcceptanceReceiptContract": {
+      "additionalProperties": false,
+      "properties": {
+        "receiptId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Receiptid",
+          "type": "string"
+        },
+        "draftId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Draftid",
+          "type": "string"
+        },
+        "projectId": {
+          "title": "Projectid",
+          "type": "integer"
+        },
+        "modelRevisionId": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Modelrevisionid"
+        },
+        "clientRequestId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Clientrequestid",
+          "type": "string"
+        },
+        "acceptedTarget": {
+          "enum": [
+            "project_head",
+            "working_branch",
+            "new_project"
+          ],
+          "title": "Acceptedtarget",
+          "type": "string"
+        },
+        "publicationState": {
+          "enum": [
+            "PENDING_ARTIFACTS",
+            "PUBLISHED",
+            "FAILED_RETRYABLE",
+            "DEAD_LETTER"
+          ],
+          "title": "Publicationstate",
+          "type": "string"
+        },
+        "pendingArtifactJobs": {
+          "minimum": 0,
+          "title": "Pendingartifactjobs",
+          "type": "integer"
+        },
+        "createdAt": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Createdat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "receiptId",
+        "draftId",
+        "projectId",
+        "clientRequestId",
+        "acceptedTarget",
+        "publicationState",
+        "pendingArtifactJobs",
+        "createdAt"
+      ],
+      "title": "AcceptanceReceiptContract",
+      "type": "object"
+    },
     "Accuracy": {
       "additionalProperties": false,
       "properties": {
@@ -277,6 +358,87 @@
         "payload"
       ],
       "title": "AlternativeView",
+      "type": "object"
+    },
+    "AmbientFindingContract": {
+      "additionalProperties": false,
+      "properties": {
+        "findingId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Findingid",
+          "type": "string"
+        },
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "INFO",
+            "WARNING",
+            "BLOCKER"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "plainEnglishReason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Plainenglishreason",
+          "type": "string"
+        },
+        "affectedEntityIds": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 500,
+          "title": "Affectedentityids",
+          "type": "array"
+        },
+        "repairable": {
+          "default": false,
+          "title": "Repairable",
+          "type": "boolean"
+        },
+        "dismissed": {
+          "default": false,
+          "title": "Dismissed",
+          "type": "boolean"
+        },
+        "repairPreviewId": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repairpreviewid"
+        }
+      },
+      "required": [
+        "findingId",
+        "code",
+        "severity",
+        "title",
+        "plainEnglishReason"
+      ],
+      "title": "AmbientFindingContract",
       "type": "object"
     },
     "ApplicableQuantity": {
@@ -1589,6 +1751,93 @@
       "title": "Channel",
       "type": "object"
     },
+    "CheckRecordContract": {
+      "additionalProperties": false,
+      "properties": {
+        "checkId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Checkid",
+          "type": "string"
+        },
+        "discipline": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Discipline",
+          "type": "string"
+        },
+        "codeClause": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Codeclause",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "PASSED",
+            "FAILED",
+            "PARTIAL",
+            "UNSUPPORTED",
+            "PENDING"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "USER",
+            "SITE_DATA",
+            "CODE_TABLE",
+            "CAD_PARSED",
+            "IFC_PARSED",
+            "IMAGE_ESTIMATED",
+            "ASSUMED"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "tolerance": {
+          "maxLength": 255,
+          "title": "Tolerance",
+          "type": "string"
+        },
+        "verifierVersion": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Verifierversion",
+          "type": "string"
+        },
+        "amendment": {
+          "maxLength": 128,
+          "title": "Amendment",
+          "type": "string"
+        },
+        "utilization": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Utilization"
+        }
+      },
+      "required": [
+        "checkId",
+        "discipline",
+        "codeClause",
+        "status",
+        "source",
+        "tolerance",
+        "verifierVersion",
+        "amendment"
+      ],
+      "title": "CheckRecordContract",
+      "type": "object"
+    },
     "CivilIntent": {
       "additionalProperties": false,
       "properties": {
@@ -1906,6 +2155,63 @@
         "id"
       ],
       "title": "ConceptColumn",
+      "type": "object"
+    },
+    "ConfirmAssumptionInput": {
+      "additionalProperties": false,
+      "properties": {
+        "assumptionItemId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Assumptionitemid",
+          "type": "string"
+        },
+        "assumptionVersion": {
+          "minimum": 1,
+          "title": "Assumptionversion",
+          "type": "integer"
+        },
+        "confirmedValue": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            }
+          ],
+          "title": "Confirmedvalue"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "maxLength": 50,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "clientRequestId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Clientrequestid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "assumptionItemId",
+        "assumptionVersion",
+        "confirmedValue",
+        "clientRequestId"
+      ],
+      "title": "ConfirmAssumptionInput",
       "type": "object"
     },
     "ConstraintSnapshot": {
@@ -2820,6 +3126,299 @@
       "title": "Dimensions",
       "type": "object"
     },
+    "DraftConflictContract": {
+      "additionalProperties": false,
+      "properties": {
+        "conflictId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Conflictid",
+          "type": "string"
+        },
+        "draftId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Draftid",
+          "type": "string"
+        },
+        "studioId": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Studioid",
+          "type": "string"
+        },
+        "entityOrComponentId": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Entityorcomponentid",
+          "type": "string"
+        },
+        "conflictKind": {
+          "enum": [
+            "stale_base",
+            "concurrent_manual_edit",
+            "lease_held",
+            "schema_mismatch"
+          ],
+          "title": "Conflictkind",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "resolutionOptions": {
+          "items": {
+            "enum": [
+              "keep_mine",
+              "use_ai",
+              "keep_both",
+              "manual_merge"
+            ],
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Resolutionoptions",
+          "type": "array"
+        },
+        "resolved": {
+          "default": false,
+          "title": "Resolved",
+          "type": "boolean"
+        },
+        "chosenResolution": {
+          "anyOf": [
+            {
+              "enum": [
+                "keep_mine",
+                "use_ai",
+                "keep_both",
+                "manual_merge"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chosenresolution"
+        }
+      },
+      "required": [
+        "conflictId",
+        "draftId",
+        "studioId",
+        "entityOrComponentId",
+        "conflictKind",
+        "description",
+        "resolutionOptions"
+      ],
+      "title": "DraftConflictContract",
+      "type": "object"
+    },
+    "DraftContracts": {
+      "additionalProperties": false,
+      "properties": {
+        "sourceSnapshot": {
+          "$ref": "#/$defs/SourceSnapshotContract"
+        },
+        "draftConflict": {
+          "$ref": "#/$defs/DraftConflictContract"
+        },
+        "checkRecord": {
+          "$ref": "#/$defs/CheckRecordContract"
+        },
+        "draftVersion": {
+          "$ref": "#/$defs/DraftVersionContract"
+        },
+        "reviewPackage": {
+          "$ref": "#/$defs/ReviewPackageContract"
+        },
+        "acceptanceReceipt": {
+          "$ref": "#/$defs/AcceptanceReceiptContract"
+        },
+        "editScopeRequest": {
+          "$ref": "#/$defs/EditScopeRequestContract"
+        },
+        "standardsImpactItem": {
+          "$ref": "#/$defs/StandardsImpactItemContract"
+        },
+        "evidencedTradeoffMeasure": {
+          "$ref": "#/$defs/EvidencedTradeoffMeasureContract"
+        },
+        "ambientFinding": {
+          "$ref": "#/$defs/AmbientFindingContract"
+        }
+      },
+      "required": [
+        "sourceSnapshot",
+        "draftConflict",
+        "checkRecord",
+        "draftVersion",
+        "reviewPackage",
+        "acceptanceReceipt",
+        "editScopeRequest",
+        "standardsImpactItem",
+        "evidencedTradeoffMeasure",
+        "ambientFinding"
+      ],
+      "title": "DraftContracts",
+      "type": "object"
+    },
+    "DraftVersionContract": {
+      "additionalProperties": false,
+      "properties": {
+        "draftId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Draftid",
+          "type": "string"
+        },
+        "versionNumber": {
+          "minimum": 1,
+          "title": "Versionnumber",
+          "type": "integer"
+        },
+        "projectId": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Projectid"
+        },
+        "preConversationId": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Preconversationid"
+        },
+        "targetScope": {
+          "enum": [
+            "project_head",
+            "working_branch",
+            "new_project"
+          ],
+          "title": "Targetscope",
+          "type": "string"
+        },
+        "studioId": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Studioid"
+        },
+        "status": {
+          "enum": [
+            "ACTIVE",
+            "STALE",
+            "CONFLICT",
+            "ACCEPTED",
+            "DISMISSED",
+            "CANCELLED_GATEWAY_DISABLED"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "sourceSnapshot": {
+          "$ref": "#/$defs/SourceSnapshotContract"
+        },
+        "packageHash": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Packagehash",
+          "type": "string"
+        },
+        "summary": {
+          "maxLength": 4000,
+          "title": "Summary",
+          "type": "string"
+        },
+        "createdAt": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Createdat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "draftId",
+        "versionNumber",
+        "targetScope",
+        "status",
+        "sourceSnapshot",
+        "packageHash",
+        "summary",
+        "createdAt"
+      ],
+      "title": "DraftVersionContract",
+      "type": "object"
+    },
+    "EditScopeRequestContract": {
+      "additionalProperties": false,
+      "properties": {
+        "editScope": {
+          "enum": [
+            "single_occurrence",
+            "whole_assembly",
+            "matching_copies"
+          ],
+          "title": "Editscope",
+          "type": "string"
+        },
+        "targetIds": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 500,
+          "minItems": 1,
+          "title": "Targetids",
+          "type": "array"
+        },
+        "lockedExceptionIds": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 500,
+          "title": "Lockedexceptionids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "editScope",
+        "targetIds"
+      ],
+      "title": "EditScopeRequestContract",
+      "type": "object"
+    },
     "ElevationSample": {
       "additionalProperties": false,
       "properties": {
@@ -3157,6 +3756,70 @@
         "evidenceIds"
       ],
       "title": "EvidencePart",
+      "type": "object"
+    },
+    "EvidencedTradeoffMeasureContract": {
+      "additionalProperties": false,
+      "properties": {
+        "axis": {
+          "enum": [
+            "space",
+            "time",
+            "environment",
+            "cost",
+            "capacity",
+            "constructability"
+          ],
+          "title": "Axis",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "unit": {
+          "default": "",
+          "maxLength": 32,
+          "title": "Unit",
+          "type": "string"
+        },
+        "status": {
+          "default": "EVIDENCED",
+          "enum": [
+            "EVIDENCED",
+            "PARTIAL",
+            "UNAVAILABLE"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "evidenceSource": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Evidencesource",
+          "type": "string"
+        }
+      },
+      "required": [
+        "axis",
+        "label",
+        "evidenceSource"
+      ],
+      "title": "EvidencedTradeoffMeasureContract",
       "type": "object"
     },
     "Extrude": {
@@ -3819,7 +4482,8 @@
             "PROPOSED",
             "ACCEPTED",
             "REJECTED",
-            "SUPERSEDED"
+            "SUPERSEDED",
+            "RETRACTED"
           ],
           "title": "Expectedstatus",
           "type": "string"
@@ -4031,7 +4695,8 @@
             "PROPOSED",
             "ACCEPTED",
             "REJECTED",
-            "SUPERSEDED"
+            "SUPERSEDED",
+            "RETRACTED"
           ],
           "title": "Status",
           "type": "string"
@@ -5482,6 +6147,32 @@
           ],
           "title": "Scope",
           "type": "string"
+        },
+        "rationale": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rationale"
+        },
+        "confirmationRequirement": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confirmationrequirement"
         }
       },
       "required": [
@@ -5598,6 +6289,42 @@
           ],
           "title": "Hardness",
           "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "USER",
+                "USER_CONFIRMED",
+                "SITE_DATA",
+                "CODE_TABLE",
+                "CAD_PARSED",
+                "IFC_PARSED",
+                "IMAGE_ESTIMATED",
+                "ASSUMED"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        },
+        "confirmedFromAssumptionId": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confirmedfromassumptionid"
         }
       },
       "required": [
@@ -6768,6 +7495,140 @@
       "title": "RetryCommand",
       "type": "object"
     },
+    "ReviewPackageContract": {
+      "additionalProperties": false,
+      "properties": {
+        "packageId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Packageid",
+          "type": "string"
+        },
+        "draftId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Draftid",
+          "type": "string"
+        },
+        "versionNumber": {
+          "minimum": 1,
+          "title": "Versionnumber",
+          "type": "integer"
+        },
+        "packageHash": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Packagehash",
+          "type": "string"
+        },
+        "readinessState": {
+          "enum": [
+            "CONCEPTUAL",
+            "PRELIMINARY",
+            "DETAILED",
+            "COMPUTATIONALLY_VERIFIED",
+            "PROFESSIONALLY_APPROVED"
+          ],
+          "title": "Readinessstate",
+          "type": "string"
+        },
+        "ownerSummary": {
+          "maxLength": 4000,
+          "title": "Ownersummary",
+          "type": "string"
+        },
+        "changed2DCount": {
+          "minimum": 0,
+          "title": "Changed2Dcount",
+          "type": "integer"
+        },
+        "changed3DCount": {
+          "minimum": 0,
+          "title": "Changed3Dcount",
+          "type": "integer"
+        },
+        "assumedInputs": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Assumedinputs",
+          "type": "array"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckRecordContract"
+          },
+          "maxItems": 500,
+          "title": "Checks",
+          "type": "array"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/DraftConflictContract"
+          },
+          "maxItems": 200,
+          "title": "Conflicts",
+          "type": "array"
+        },
+        "pendingClarificationId": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pendingclarificationid"
+        },
+        "signoffTransferred": {
+          "const": false,
+          "default": false,
+          "title": "Signofftransferred",
+          "type": "boolean"
+        },
+        "standardsImpacts": {
+          "items": {
+            "$ref": "#/$defs/StandardsImpactItemContract"
+          },
+          "maxItems": 200,
+          "title": "Standardsimpacts",
+          "type": "array"
+        },
+        "evidencedMeasures": {
+          "items": {
+            "$ref": "#/$defs/EvidencedTradeoffMeasureContract"
+          },
+          "maxItems": 200,
+          "title": "Evidencedmeasures",
+          "type": "array"
+        },
+        "ambientFindings": {
+          "items": {
+            "$ref": "#/$defs/AmbientFindingContract"
+          },
+          "maxItems": 200,
+          "title": "Ambientfindings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "packageId",
+        "draftId",
+        "versionNumber",
+        "packageHash",
+        "readinessState",
+        "ownerSummary",
+        "changed2DCount",
+        "changed3DCount"
+      ],
+      "title": "ReviewPackageContract",
+      "type": "object"
+    },
     "RoadAttributes": {
       "additionalProperties": false,
       "properties": {
@@ -7029,6 +7890,9 @@
         },
         "proposalView": {
           "$ref": "#/$defs/ProposalView"
+        },
+        "drafts": {
+          "$ref": "#/$defs/DraftContracts"
         }
       },
       "required": [
@@ -7038,7 +7902,8 @@
         "response",
         "toolInvocation",
         "intent",
-        "proposalView"
+        "proposalView",
+        "drafts"
       ],
       "title": "RuntimeContracts",
       "type": "object"
@@ -7491,6 +8356,104 @@
       "title": "SourceKind",
       "type": "string"
     },
+    "SourceSnapshotContract": {
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Projectid"
+        },
+        "federatedRevisionId": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Federatedrevisionid"
+        },
+        "federatedEtag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Federatedetag"
+        },
+        "cadJournalSeqs": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Cadjournalseqs",
+          "type": "object"
+        },
+        "cadBlobSha256S": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Cadblobsha256S",
+          "type": "object"
+        },
+        "studioWorkingEtags": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Studioworkingetags",
+          "type": "object"
+        },
+        "capturedAt": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Capturedat",
+          "type": "string"
+        },
+        "reviewBranchParentRevisionId": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewbranchparentrevisionid"
+        },
+        "inputFingerprint": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inputfingerprint"
+        }
+      },
+      "required": [
+        "capturedAt"
+      ],
+      "title": "SourceSnapshotContract",
+      "type": "object"
+    },
     "SourceSnapshotRef": {
       "additionalProperties": false,
       "properties": {
@@ -7555,6 +8518,155 @@
         "specificationComponentId"
       ],
       "title": "SpecificationPatch",
+      "type": "object"
+    },
+    "StandardsImpactItemContract": {
+      "additionalProperties": false,
+      "properties": {
+        "sourceKey": {
+          "maxLength": 96,
+          "minLength": 1,
+          "title": "Sourcekey",
+          "type": "string"
+        },
+        "standardName": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Standardname",
+          "type": "string"
+        },
+        "pinnedEdition": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pinnededition"
+        },
+        "latestEdition": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latestedition"
+        },
+        "amendment": {
+          "default": "",
+          "maxLength": 128,
+          "title": "Amendment",
+          "type": "string"
+        },
+        "jurisdiction": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Jurisdiction",
+          "type": "string"
+        },
+        "impactStatus": {
+          "enum": [
+            "UNCHANGED",
+            "NOT_ADOPTED_OR_INAPPLICABLE",
+            "APPLICABLE_SUPPORTED",
+            "APPLICABLE_UNSUPPORTED",
+            "SOURCE_UNAVAILABLE",
+            "ACCESS_EXPIRED",
+            "SOLVER_SUPERSEDED",
+            "OUT_OF_SCOPE"
+          ],
+          "title": "Impactstatus",
+          "type": "string"
+        },
+        "localAdoptionStatus": {
+          "default": "ADOPTED",
+          "enum": [
+            "ADOPTED",
+            "NOT_ADOPTED",
+            "PENDING",
+            "TRANSITION",
+            "INAPPLICABLE",
+            "UNKNOWN"
+          ],
+          "title": "Localadoptionstatus",
+          "type": "string"
+        },
+        "accessRights": {
+          "default": "PUBLIC_OPEN",
+          "enum": [
+            "PUBLIC_OPEN",
+            "LICENSED_ACTIVE",
+            "EXPIRED",
+            "REVOKED",
+            "UNAVAILABLE"
+          ],
+          "title": "Accessrights",
+          "type": "string"
+        },
+        "offlineFallback": {
+          "default": false,
+          "title": "Offlinefallback",
+          "type": "boolean"
+        },
+        "signoffTransferred": {
+          "const": false,
+          "default": false,
+          "title": "Signofftransferred",
+          "type": "boolean"
+        },
+        "affectedElementIds": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 500,
+          "title": "Affectedelementids",
+          "type": "array"
+        },
+        "unresolvedQuestion": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unresolvedquestion"
+        },
+        "sourceSha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sourcesha256"
+        }
+      },
+      "required": [
+        "sourceKey",
+        "standardName",
+        "jurisdiction",
+        "impactStatus"
+      ],
+      "title": "StandardsImpactItemContract",
       "type": "object"
     },
     "SubmitContext": {
@@ -8491,6 +9603,9 @@
         "memoryAction": {
           "$ref": "#/$defs/MemoryAction"
         },
+        "confirmAssumption": {
+          "$ref": "#/$defs/ConfirmAssumptionInput"
+        },
         "messageView": {
           "$ref": "#/$defs/MessageView"
         },
@@ -8520,6 +9635,7 @@
         "memoryInput",
         "memoryRevision",
         "memoryAction",
+        "confirmAssumption",
         "messageView",
         "conversationView",
         "memoryView",
@@ -8619,6 +9735,9 @@
     },
     "composition": {
       "$ref": "#/$defs/CompositionContracts"
+    },
+    "drafts": {
+      "$ref": "#/$defs/DraftContracts"
     }
   },
   "required": [
@@ -8640,7 +9759,8 @@
     "civilIntent",
     "workspace",
     "runtime",
-    "composition"
+    "composition",
+    "drafts"
   ],
   "title": "AllContracts",
   "type": "object"

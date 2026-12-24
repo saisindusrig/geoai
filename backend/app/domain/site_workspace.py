@@ -299,6 +299,17 @@ class ProjectRequirement(Contract):
     key: Annotated[str, Field(min_length=1, max_length=128)]
     constraint: RequirementConstraint
     hardness: Literal["HARD", "SOFT"]
+    source: Literal[
+        "USER",
+        "USER_CONFIRMED",
+        "SITE_DATA",
+        "CODE_TABLE",
+        "CAD_PARSED",
+        "IFC_PARSED",
+        "IMAGE_ESTIMATED",
+        "ASSUMED",
+    ] | None = None
+    confirmed_from_assumption_id: Id | None = None
 
 
 class ProjectPreference(Contract):
@@ -321,6 +332,8 @@ class ProjectAssumption(Contract):
     impact: Annotated[str, Field(max_length=2000)]
     required_verification: Annotated[str, Field(max_length=2000)] | None = None
     scope: Literal["CONCEPT_ONLY", "PROJECT"]
+    rationale: Annotated[str, Field(max_length=4000)] | None = None
+    confirmation_requirement: Annotated[str, Field(max_length=2000)] | None = None
 
 
 MemoryPayload = Annotated[ProjectRequirement | ProjectPreference | ProjectDecision | ProjectAssumption, Field(discriminator="kind")]
@@ -339,7 +352,15 @@ class MemoryRevisionInput(MemoryInput):
 
 
 class MemoryAction(Contract):
-    expected_status: Literal["PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED"] = "PROPOSED"
+    expected_status: Literal["PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED", "RETRACTED"] = "PROPOSED"
+
+
+class ConfirmAssumptionInput(Contract):
+    assumption_item_id: Id
+    assumption_version: Annotated[int, Field(ge=1)]
+    confirmed_value: str | Finite | bool
+    unit: Annotated[str, Field(max_length=50)] | None = None
+    client_request_id: Id
 
 
 class RunSummary(Contract):
@@ -381,7 +402,7 @@ class MemoryView(Contract):
     version: int
     project_id: Id
     asset_id: Id | None
-    status: Literal["PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED"]
+    status: Literal["PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED", "RETRACTED"]
     content_hash: Digest
     supersedes_version_id: Id | None
     actor_id: Id | None
@@ -429,6 +450,7 @@ class WorkspaceContracts(Contract):
     memory_input: MemoryInput
     memory_revision: MemoryRevisionInput
     memory_action: MemoryAction
+    confirm_assumption: ConfirmAssumptionInput
     message_view: MessageView
     conversation_view: ConversationView
     memory_view: MemoryView

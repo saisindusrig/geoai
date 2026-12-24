@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.services.design.editable_model import expand_occurrence_patterns
 from app.services.design.steel_constants import (
     STEEL_RHO_KG_M3,
     bolt_clearance_hole_mm,
@@ -373,7 +374,11 @@ def evaluate_dstv_gate1_status(
         if isinstance(g1, dict) and (g1.get("passed") is False or g1.get("locked") is True):
             reasons.append("Math-to-BIM gate1 status is failed/locked.")
 
-    comps = list(document.get("components") or document.get("objects") or [])
+    comps = (
+        expand_occurrence_patterns(document)
+        if isinstance(document, dict) and document.get("occurrence_patterns")
+        else list(document.get("components") or document.get("objects") or [])
+    )
     steel_comps = [c for c in comps if isinstance(c, dict) and _is_steel_fab_component(c)]
     steel_traceable_count = 0
 
@@ -744,8 +749,10 @@ def _extract_holes(
     flange_width_mm: float,
     code_profile: DstvCodeProfileLiteral,
     meta: dict[str, Any],
+    u_geom: dict[str, Any] | None = None,
 ) -> list[DstvHoleSpec]:
     holes: list[DstvHoleSpec] = []
+    ug = u_geom if isinstance(u_geom, dict) else {}
     raw_holes = meta.get("bolt_holes") or meta.get("holes") or meta.get("dstv_holes")
     if isinstance(raw_holes, list):
         for h in raw_holes:
@@ -768,19 +775,59 @@ def _extract_holes(
                     depth_mm=max(0.0, _f64(h.get("depth_mm"), 0.0)),
                 )
             )
-    elif code_profile == "B" and (meta.get("bolt_count") or meta.get("column_baseplate") or meta.get("connection_clearance")):
+    elif code_profile == "B" and (
+        ug.get("hole_rows")
+        or meta.get("hole_rows")
+        or meta.get("bolt_count")
+        or meta.get("column_baseplate")
+        or meta.get("connection_clearance")
+    ):
         cc = meta.get("connection_clearance") if isinstance(meta.get("connection_clearance"), dict) else {}
         bolt_dia = _f64(cc.get("bolt_diameter_mm") or meta.get("bolt_dia_mm"), 24.0)
-        d0 = _f64(cc.get("hole_diameter_mm"), bolt_clearance_hole_mm(bolt_dia))
-        edge_mm = max(25.0, min(length_mm * 0.25, _f64(cc.get("edge_distance_mm"), 50.0)))
-        edge_y = max(25.0, min(height_mm * 0.25, _f64(cc.get("edge_distance_mm"), 50.0)))
-        n_bolts = int(meta.get("bolt_count") or 4)
-        xs = [edge_mm, length_mm - edge_mm]
-        ys = [edge_y, height_mm - edge_y]
-        if n_bolts >= 6:
-            xs = [edge_mm, length_mm * 0.5, length_mm - edge_mm]
-        if n_bolts >= 8 and len(xs) == 2:
-            ys = [edge_y, height_mm * 0.5, height_mm - edge_y]
+        d0 = _f64(
+            ug.get("hole_dia_mm") or meta.get("hole_dia_mm") or cc.get("hole_diameter_mm"),
+            bolt_clearance_hole_mm(bolt_dia),
+        )
+        rows_n = int(ug.get("hole_rows") or meta.get("hole_rows") or 0)
+        cols_n = int(ug.get("hole_cols") or meta.get("hole_cols") or 0)
+        if rows_n >= 1 and cols_n >= 1:
+            px = _f64(ug.get("pitch_x_mm") or meta.get("pitch_x_mm") or cc.get("pitch_mm"), 65.0)
+            py = _f64(ug.get("pitch_y_mm") or meta.get("pitch_y_mm") or cc.get("pitch_mm"), 65.0)
+            # Determine grid orientation consistent with plate length_mm (larger) vs height_mm
+            if rows_n > cols_n and length_mm >= height_mm:
+                nx, ny = rows_n, cols_n
+                dx_p, dy_p = py, px
+            else:
+                nx, ny = cols_n, rows_n
+                dx_p, dy_p = px, py
+            span_x = (nx - 1) * dx_p
+            span_y = (ny - 1) * dy_p
+            if span_x >= length_mm - 20.0:
+                dx_p = max(20.0, (length_mm - 60.0) / max(1, nx - 1))
+                span_x = (nx - 1) * dx_p
+            if span_y >= height_mm - 20.0:
+                dy_p = max(20.0, (height_mm - 60.0) / max(1, ny - 1))
+                span_y = (ny - 1) * dy_p
+            x0 = 0.5 * (length_mm - span_x)
+            y0 = 0.5 * (height_mm - span_y)
+            xs = [round(x0 + i * dx_p, 3) for i in range(nx)]
+            ys = [round(y0 + j * dy_p, 3) for j in range(ny)]
+        else:
+            edge_mm = max(25.0, min(length_mm * 0.25, _f64(cc.get("edge_distance_mm"), 50.0)))
+            edge_y = max(25.0, min(height_mm * 0.25, _f64(cc.get("edge_distance_mm"), 50.0)))
+            n_bolts = int(meta.get("bolt_count") or 4)
+            if n_bolts >= 8:
+                xs = [
+                    round(edge_mm + i * (length_mm - 2.0 * edge_mm) / 3.0, 3)
+                    for i in range(4)
+                ]
+                ys = [edge_y, height_mm - edge_y]
+            elif n_bolts >= 6:
+                xs = [edge_mm, length_mm * 0.5, length_mm - edge_mm]
+                ys = [edge_y, height_mm - edge_y]
+            else:
+                xs = [edge_mm, length_mm - edge_mm]
+                ys = [edge_y, height_mm - edge_y]
         for bx in xs:
             for by in ys:
                 holes.append(DstvHoleSpec(face="v", x_mm=bx, y_ref="u", y_mm=by, diameter_mm=d0, depth_mm=0.0))
@@ -832,7 +879,11 @@ def extract_dstv_parts(
     phase = _to_ascii(doc_meta.get("phase") or doc_meta.get("cde_state") or "PH-1", "PH-1")
     catalog_ed = _to_ascii(doc_meta.get("catalog_edition") or "SP6_1964", "SP6_1964")
 
-    comps = list(document.get("components") or document.get("objects") or [])
+    comps = (
+        expand_occurrence_patterns(document)
+        if isinstance(document, dict) and document.get("occurrence_patterns")
+        else list(document.get("components") or document.get("objects") or [])
+    )
     steel_comps = [c for c in comps if isinstance(c, dict) and _is_steel_fab_component(c)]
     if not steel_comps:
         raise ValueError("No structural steel fabrication parts found in model document.")
@@ -861,7 +912,7 @@ def extract_dstv_parts(
         grade_lbl = _resolve_steel_grade_label(comp, meta, doc_meta)
         outer_contour = _build_outer_contour(length_mm, height_mm, meta)
         inner_contours = _build_inner_contours(length_mm, height_mm, meta)
-        holes = _extract_holes(length_mm, height_mm, bf_mm, code_profile, meta)
+        holes = _extract_holes(length_mm, height_mm, bf_mm, code_profile, meta, u_geom=u.get("geometry"))
 
         explicit_mark = meta.get("piece_mark") or meta.get("PieceMark") or u_con.get("piece_mark")
         if explicit_mark:
@@ -1052,6 +1103,214 @@ def generate_dstv_zip(
             zinfo.compress_type = zipfile.ZIP_DEFLATED
             zf.writestr(zinfo, render_dstv_part(part).encode("ascii"))
     return buf.getvalue()
+
+
+def verify_dstv_hole_parity(
+    document: dict[str, Any],
+    *,
+    piece_mark: str | None = None,
+) -> dict[str, Any]:
+    """Verify .nc1 BO hole count, diameter (0.0 mm delta), and in-bounds coordinates against BIM plates."""
+    comps = (
+        expand_occurrence_patterns(document)
+        if isinstance(document, dict) and document.get("occurrence_patterns")
+        else list(document.get("components") or document.get("objects") or [])
+    )
+    parts = extract_dstv_parts(document, piece_mark=piece_mark)
+    part_by_mark = {p.piece_mark: p for p in parts}
+    mismatches: list[dict[str, Any]] = []
+    checked = 0
+
+    for comp in comps:
+        if not isinstance(comp, dict) or not _is_steel_fab_component(comp):
+            continue
+        meta = _comp_meta(comp)
+        u = comp.get("universal") if isinstance(comp.get("universal"), dict) else {}
+        ug = u.get("geometry") if isinstance(u.get("geometry"), dict) else {}
+        u_con = u.get("construction") if isinstance(u.get("construction"), dict) else {}
+        pm = _to_ascii(meta.get("piece_mark") or meta.get("PieceMark") or u_con.get("piece_mark") or "")
+        if not pm or pm not in part_by_mark:
+            continue
+        part = part_by_mark[pm]
+        nc1_txt = render_dstv_part(part)
+        # Parse BO block lines from rendered .nc1 text
+        bo_holes: list[tuple[str, float, float, float]] = []
+        in_bo = False
+        for line in nc1_txt.splitlines():
+            s = line.strip()
+            if s == "BO":
+                in_bo = True
+                continue
+            if in_bo and s in ("SI", "EN", "AK", "IK", "SC"):
+                in_bo = False
+                continue
+            if in_bo and s:
+                toks = s.split()
+                if len(toks) >= 4:
+                    face = toks[0]
+                    x_str = toks[1].rstrip("ous")
+                    y_val = float(toks[2])
+                    d_val = float(toks[3])
+                    bo_holes.append((face, float(x_str), y_val, d_val))
+
+        checked += 1
+        # Check in-bounds coordinates
+        for face, hx, hy, hd in bo_holes:
+            if hx < -1e-6 or hx > part.length_mm + 1e-6 or hy < -1e-6 or hy > max(part.height_mm, part.flange_width_mm) + 1e-6:
+                mismatches.append(
+                    {
+                        "piece_mark": pm,
+                        "code": "DSTV_HOLE_OUT_OF_BOUNDS",
+                        "message": f"{pm}: BO hole ({hx}, {hy}) outside part bounds ({part.length_mm} x {part.height_mm} mm).",
+                    }
+                )
+
+        # Check expected count & exact diameter when specified
+        exp_count: int | None = None
+        if isinstance(meta.get("bolt_holes"), list):
+            exp_count = len(meta["bolt_holes"])
+        elif ug.get("hole_rows") and ug.get("hole_cols"):
+            exp_count = int(ug["hole_rows"]) * int(ug["hole_cols"])
+        elif meta.get("bolt_count") and part.code_profile == "B":
+            exp_count = int(meta["bolt_count"])
+
+        if exp_count is not None and len(bo_holes) != exp_count:
+            mismatches.append(
+                {
+                    "piece_mark": pm,
+                    "code": "DSTV_HOLE_COUNT_MISMATCH",
+                    "message": f"{pm}: expected {exp_count} BO holes, rendered {len(bo_holes)} in .nc1.",
+                }
+            )
+
+        cc = meta.get("connection_clearance") if isinstance(meta.get("connection_clearance"), dict) else {}
+        exp_d0 = _f64(ug.get("hole_dia_mm") or meta.get("hole_dia_mm") or cc.get("hole_diameter_mm"), 0.0)
+        if exp_d0 > 0.0:
+            for _face, _hx, _hy, hd in bo_holes:
+                if abs(hd - exp_d0) > 1e-3:
+                    mismatches.append(
+                        {
+                            "piece_mark": pm,
+                            "code": "DSTV_HOLE_DIAMETER_MISMATCH",
+                            "message": f"{pm}: .nc1 hole diameter {hd:.2f} mm != BIM hole {exp_d0:.2f} mm.",
+                        }
+                    )
+                    break
+
+    return {
+        "passed": len(mismatches) == 0,
+        "checked_parts": checked,
+        "mismatches": mismatches,
+    }
+
+
+def parse_dstv_nc1_bytes(raw_bytes: bytes) -> dict[str, Any]:
+    """Parse reopened ASCII DSTV .nc1 bytes back into structured header, contours, holes & mass."""
+    text = raw_bytes.decode("ascii", errors="strict")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines or lines[0] != "ST" or lines[-1] != "EN":
+        raise ValueError("DSTV .nc1 missing ST/EN envelope.")
+    if len(lines) < 26:
+        raise ValueError(f"DSTV .nc1 ST header incomplete ({len(lines)} lines).")
+    order_id = lines[1]
+    drawing_id = lines[2]
+    phase = lines[3]
+    piece_mark = lines[4]
+    steel_grade = lines[5]
+    quantity = int(lines[6])
+    profile_name = lines[7]
+    code_profile = lines[8]
+    length_mm = float(lines[9])
+    height_mm = float(lines[10])
+    flange_width_mm = float(lines[11])
+    flange_thickness_mm = float(lines[12])
+    web_thickness_mm = float(lines[13])
+    root_radius_mm = float(lines[14])
+    weight_kg_per_m = float(lines[15])
+    surface_m2_per_m = float(lines[16])
+    for val in (
+        length_mm,
+        height_mm,
+        flange_width_mm,
+        flange_thickness_mm,
+        web_thickness_mm,
+        root_radius_mm,
+        weight_kg_per_m,
+        surface_m2_per_m,
+    ):
+        if not math.isfinite(val):
+            raise ValueError("Non-finite float in reopened DSTV .nc1 header.")
+
+    ak_points: list[tuple[str, float, float, float]] = []
+    ik_points: list[tuple[str, float, float, float]] = []
+    bo_holes: list[tuple[str, float, float, float, float]] = []
+    scribes: list[str] = []
+    mode = ""
+    for line in lines[25:-1]:
+        if line in ("AK", "IK", "BO", "SI", "SC"):
+            mode = line
+            continue
+        toks = line.split()
+        if mode == "AK" and len(toks) >= 4:
+            x_v = float(toks[1].rstrip("ous"))
+            y_v = float(toks[2])
+            r_v = float(toks[3])
+            if not all(math.isfinite(v) for v in (x_v, y_v, r_v)):
+                raise ValueError("Non-finite AK coordinate in DSTV .nc1.")
+            ak_points.append((toks[0], x_v, y_v, r_v))
+        elif mode == "IK" and len(toks) >= 4:
+            x_v = float(toks[1].rstrip("ous"))
+            y_v = float(toks[2])
+            r_v = float(toks[3])
+            if not all(math.isfinite(v) for v in (x_v, y_v, r_v)):
+                raise ValueError("Non-finite IK coordinate in DSTV .nc1.")
+            ik_points.append((toks[0], x_v, y_v, r_v))
+        elif mode == "BO" and len(toks) >= 5:
+            x_v = float(toks[1].rstrip("ous"))
+            y_v = float(toks[2])
+            d_v = float(toks[3])
+            dp_v = float(toks[4])
+            if not all(math.isfinite(v) for v in (x_v, y_v, d_v, dp_v)):
+                raise ValueError("Non-finite BO hole coordinate in DSTV .nc1.")
+            bo_holes.append((toks[0], x_v, y_v, d_v, dp_v))
+        elif mode == "SI":
+            scribes.append(line)
+
+    total_mass_kg = weight_kg_per_m * (length_mm / 1000.0) * quantity
+    return {
+        "order_id": order_id,
+        "drawing_id": drawing_id,
+        "phase": phase,
+        "piece_mark": piece_mark,
+        "steel_grade": steel_grade,
+        "quantity": quantity,
+        "profile_name": profile_name,
+        "code_profile": code_profile,
+        "length_mm": length_mm,
+        "height_mm": height_mm,
+        "weight_kg_per_m": weight_kg_per_m,
+        "total_mass_kg": total_mass_kg,
+        "ak_points": ak_points,
+        "ik_points": ik_points,
+        "bo_holes": bo_holes,
+        "scribes": scribes,
+    }
+
+
+def parse_dstv_bundle_bytes(raw_bytes: bytes) -> list[dict[str, Any]]:
+    """Parse either a single .nc1 byte stream or a .zip bundle of .nc1 files."""
+    if raw_bytes.startswith(b"PK\x03\x04"):
+        parsed: list[dict[str, Any]] = []
+        with zipfile.ZipFile(io.BytesIO(raw_bytes), mode="r") as zf:
+            for name in sorted(zf.namelist()):
+                if name.lower().endswith(".nc1"):
+                    item = parse_dstv_nc1_bytes(zf.read(name))
+                    item["filename"] = name
+                    parsed.append(item)
+        return parsed
+    item = parse_dstv_nc1_bytes(raw_bytes)
+    item["filename"] = f"{_safe_filename_token(item['piece_mark'])}.nc1"
+    return [item]
 
 
 def generate_dstv_bundle(

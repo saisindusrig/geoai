@@ -13,7 +13,12 @@ from app.services.calculations.cost import cost_summary, line_amount
 router = APIRouter(prefix="/api/projects/{project_id}/estimates", tags=["estimates"])
 
 
-def latest_estimate(db: Session, project_id: int, scenario_id: int | None = None) -> QuantityEstimate | None:
+def latest_estimate(
+    db: Session,
+    project_id: int,
+    scenario_id: int | None = None,
+    revision_id: int | None = None,
+) -> QuantityEstimate | None:
     query = (
         db.query(QuantityEstimate)
         .join(DesignScenario, QuantityEstimate.design_scenario_id == DesignScenario.id)
@@ -21,6 +26,8 @@ def latest_estimate(db: Session, project_id: int, scenario_id: int | None = None
     )
     if scenario_id is not None:
         query = query.filter(DesignScenario.id == scenario_id)
+    if revision_id is not None:
+        query = query.filter(QuantityEstimate.model_revision_id == revision_id)
     return query.order_by(QuantityEstimate.created_at.desc(), QuantityEstimate.id.desc()).first()
 
 
@@ -67,19 +74,11 @@ def get_estimate(
     scenario_id: int | None = None,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
+    revision_id: int | None = None,
 ):
     from app.core.project_access import require_project_access
     require_project_access(db, project_id, user_id, min_role="viewer")
-    if scenario_id is not None:
-        estimate = (
-            db.query(QuantityEstimate)
-            .join(DesignScenario, QuantityEstimate.design_scenario_id == DesignScenario.id)
-            .filter(DesignScenario.project_id == project_id, DesignScenario.id == scenario_id)
-            .order_by(QuantityEstimate.created_at.desc(), QuantityEstimate.id.desc())
-            .first()
-        )
-    else:
-        estimate = latest_estimate(db, project_id)
+    estimate = latest_estimate(db, project_id, scenario_id=scenario_id, revision_id=revision_id)
     if estimate is None:
         return None
     return estimate_out(estimate, contingency_percent=_user_contingency_pct(db, user_id))
@@ -110,27 +109,41 @@ def update_line_items(
     for index, item in enumerate(line_items):
         if not isinstance(item, dict):
             raise HTTPException(422, "Each BOQ row must be an object")
-        for field in ('quantity', 'rate'):
-            value = item.get(field)
-            try:
-                valid = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
-            except OverflowError:
-                valid = False
-            if not valid:
-                raise HTTPException(422, "BOQ quantity and rate must be finite, non-negative numbers")
+        qty_val = item.get("quantity")
         try:
-            amount = line_amount(item["quantity"], item["rate"])
-            if not math.isfinite(amount):
+            qty_valid = not isinstance(qty_val, bool) and isinstance(qty_val, (int, float)) and math.isfinite(qty_val) and qty_val >= 0
+        except OverflowError:
+            qty_valid = False
+        if not qty_valid:
+            raise HTTPException(422, "BOQ quantity must be a finite, non-negative number")
+
+        rate_val = item.get("rate")
+        if rate_val is not None:
+            try:
+                rate_valid = not isinstance(rate_val, bool) and isinstance(rate_val, (int, float)) and math.isfinite(rate_val) and rate_val >= 0
+            except OverflowError:
+                rate_valid = False
+            if not rate_valid:
+                raise HTTPException(422, "BOQ rate must be null or a finite, non-negative number")
+
+        try:
+            amount = line_amount(qty_val, rate_val)
+            if amount is not None and not math.isfinite(amount):
                 raise InvalidOperation
         except (InvalidOperation, OverflowError):
             raise HTTPException(422, "BOQ amount is outside the supported numeric range") from None
         currency = item.get("currency")
         if currency is not None and not isinstance(currency, str):
             raise HTTPException(422, "BOQ currency must be text")
-        row = {**item, "amount": amount}
+        pricing_status = "priced" if amount is not None else "unknown"
+        row = {**item, "rate": rate_val, "amount": amount, "pricing_status": pricing_status}
         previous = previous_rows[index] if index < len(previous_rows) else None
         if previous and previous.get("item_code") == row.get("item_code") and previous.get("rate") != row["rate"]:
-            row["rate_source"] = "manual_override"
+            if row["rate"] is None:
+                if row.get("rate_source") != "unit_mismatch":
+                    row["rate_source"] = "unpriced"
+            else:
+                row["rate_source"] = "manual_override"
             row.pop("rate_region", None)
             row.pop("rate_updated_at", None)
         validated.append(row)

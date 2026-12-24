@@ -4,9 +4,16 @@ import pytest
 from pydantic import ValidationError
 
 from app.api.routes.site_assistant import AssistantUserPreferences
+from app.core.config import settings
 from app.core.security import DEV_USER_ID
 from app.db.models import DesignScenario, Project, QuantityEstimate, User
 from app.services.calculations.cost import cost_summary
+
+
+@pytest.fixture(autouse=True)
+def _disable_jwt_in_prefs_tests(monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_REQUIRE_JWT", False)
+    monkeypatch.setattr(settings, "FIREBASE_AUTH_ENABLED", False)
 
 
 def _ensure_dev_user(db_session) -> User:
@@ -38,6 +45,9 @@ def test_preferences_defaults_and_partial_persistence(client, db_session):
     assert body["preferences"]["codeStandard"] == "IS_456"
     assert body["preferences"]["concreteGrade"] == "M25"
     assert body["preferences"]["steelGrade"] == "Fe500"
+    assert body["preferences"]["language"] == "en"
+    assert body["preferences"]["showDualUnits"] is True
+    assert body["preferences"]["bilingualDrawingLabels"] is False
 
     put = client.put(
         "/api/auth/preferences",
@@ -51,6 +61,9 @@ def test_preferences_defaults_and_partial_persistence(client, db_session):
                 "steelGrade": "Fe550",
                 "showGridHelper": False,
                 "assistantDetail": "detailed",
+                "language": "te",
+                "showDualUnits": False,
+                "bilingualDrawingLabels": True,
             }
         },
     )
@@ -65,6 +78,9 @@ def test_preferences_defaults_and_partial_persistence(client, db_session):
     assert updated["preferences"]["steelGrade"] == "Fe550"
     assert updated["preferences"]["showGridHelper"] is False
     assert updated["preferences"]["assistantDetail"] == "detailed"
+    assert updated["preferences"]["language"] == "te"
+    assert updated["preferences"]["showDualUnits"] is False
+    assert updated["preferences"]["bilingualDrawingLabels"] is True
 
     # Updating only billing_profile must preserve saved engineering preferences.
     put_profile = client.put(
@@ -94,6 +110,7 @@ def test_preferences_defaults_and_partial_persistence(client, db_session):
         {"preferences": {"codeStandard": "BS_8110"}},
         {"preferences": {"concreteGrade": "M50"}},
         {"preferences": {"steelGrade": "Fe600"}},
+        {"preferences": {"language": "fr"}},
         {"preferences": {"unexpectedField": True}},
         {"extraTopLevel": "nope"},
     ],
@@ -187,9 +204,19 @@ def test_assistant_user_preferences_strict_validation():
         concrete_grade="M30",
         steel_grade="Fe550",
         assistant_detail="detailed",
+        language="hi",
+        show_dual_units=False,
+        bilingual_drawing_labels=True,
     )
     assert valid.units == "imperial"
+    assert valid.language == "hi"
+    assert valid.show_dual_units is False
+    assert valid.bilingual_drawing_labels is True
     with pytest.raises(ValidationError):
         AssistantUserPreferences(units="metric", extra_bad="x")  # type: ignore[call-arg]
     with pytest.raises(ValidationError):
         AssistantUserPreferences(contingency_pct=12)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        AssistantUserPreferences(language="es")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        AssistantUserPreferences(show_dual_units="yes")  # type: ignore[arg-type]

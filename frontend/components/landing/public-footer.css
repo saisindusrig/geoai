@@ -37,8 +37,8 @@ body:not(:has(.landing-page)) .sc-footer ::selection,
   color: #0f172a;
 }
 
-.sc-footer .struvo-logo,
-.dark .sc-footer .struvo-logo {
+.sc-footer:not(.privacy-page .sc-footer) .struvo-logo,
+.dark .sc-footer:not(.privacy-page .sc-footer) .struvo-logo {
   --logo-ink: #0f172a;
   --logo-accent: #0f766e;
   --logo-soft: #99c9c3;
@@ -46,6 +46,15 @@ body:not(:has(.landing-page)) .sc-footer ::selection,
   --logo-dot: #0f766e;
   --logo-stem: #0f172a;
   --logo-tagline: #0f172a;
+}
+
+.dark .privacy-page .sc-footer {
+  --scf-bg: #1E2024;
+  --scf-ink: #F1F2F4;
+  --scf-ink-2: #B8C0CC;
+  --scf-muted: #B8C0CC;
+  --scf-line: #383C44;
+  --scf-teal: #75D4C5;
 }
 
 .sc-footer :is(a, button):focus-visible {

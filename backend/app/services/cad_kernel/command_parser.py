@@ -31,6 +31,7 @@ from app.services.cad_kernel.models import (
     PolyVertex2D,
     RotateEntitiesOp,
     SetLayerOp,
+    StretchEntitiesOp,
     TrimEntityOp,
 )
 
@@ -82,6 +83,8 @@ COMMAND_ALIASES: dict[str, str] = {
     "CHAMFER": "CHAMFER",
     "M": "MOVE",
     "MOVE": "MOVE",
+    "S": "STRETCH",
+    "STRETCH": "STRETCH",
     "CO": "COPY",
     "CP": "COPY",
     "COPY": "COPY",
@@ -366,6 +369,31 @@ def parse_command_line(
         else:
             raise CommandParseError("MOVE requires entity_ids dx,dy OR entity_ids base_pt dest_pt")
         ops.append(MoveEntitiesOp(entity_ids=eids, dx=dx, dy=dy))
+    elif canonical == "STRETCH":
+        if len(args) == 2:
+            eids = _parse_ids(args[0])
+            dx, dy = parse_coord_token(args[1], (0.0, 0.0))
+            ops.append(StretchEntitiesOp(entity_ids=eids, dx=dx, dy=dy))
+        elif len(args) == 3:
+            eids = _parse_ids(args[0])
+            third_up = args[2].strip().lower()
+            if third_up in ("all", "start", "end", "inside_window"):
+                dx, dy = parse_coord_token(args[1], (0.0, 0.0))
+                ops.append(StretchEntitiesOp(entity_ids=eids, dx=dx, dy=dy, endpoint_mode=third_up))  # type: ignore[arg-type]
+            else:
+                p1 = parse_coord_token(args[1], cur_pt)
+                p2 = parse_coord_token(args[2], p1)
+                dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+                cur_pt = p2
+                ops.append(StretchEntitiesOp(entity_ids=eids, dx=dx, dy=dy))
+        elif len(args) == 4:
+            eids = _parse_ids(args[0])
+            dx, dy = parse_coord_token(args[1], (0.0, 0.0))
+            wmin = parse_coord_token(args[2], (0.0, 0.0))
+            wmax = parse_coord_token(args[3], (0.0, 0.0))
+            ops.append(StretchEntitiesOp(entity_ids=eids, dx=dx, dy=dy, window_min=wmin, window_max=wmax, endpoint_mode="inside_window"))
+        else:
+            raise CommandParseError("STRETCH requires 'ids dx,dy', 'ids dx,dy mode', 'ids p1 p2', or 'ids dx,dy wx0,wy0 wx1,wy1'")
     elif canonical == "COPY":
         if len(args) == 2:
             eids = _parse_ids(args[0])

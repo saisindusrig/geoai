@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StudioShell from "./StudioShell";
 import { api } from "@/lib/api";
+import { subscribeProjectEvents } from "@/lib/project-events";
+import { resetProjectSseManagerForTests } from "@/lib/projectSseManager";
 import { studioCollabApi, type StudioOverviewResponse, type StudioWorkingStateResponse } from "@/lib/studio-collab-api";
 import { runStudioEngine, type StudioId } from "@/lib/site-assistant";
 import { STUDIO_IDS } from "@/lib/studio-registry";
@@ -9,6 +11,9 @@ import { useProjectStore } from "@/stores/projectStore";
 
 const pushMock = vi.fn();
 const replaceMock = vi.fn();
+const mockEditorDocOverride = vi.hoisted(() => ({
+  current: null as Record<string, unknown> | null,
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: replaceMock }),
@@ -23,10 +28,16 @@ vi.mock("@/components/viewport/UnifiedStudioViewport", () => ({
   default: ({
     activeStudio,
     activeWorkflowStage,
+    editableModel,
     onTransformSyncTo2D,
   }: {
     activeStudio?: string;
     activeWorkflowStage?: string;
+    editableModel?: {
+      type_definitions?: Record<string, unknown>;
+      occurrence_patterns?: unknown[];
+      overrides?: Record<string, unknown>;
+    } | null;
     onTransformSyncTo2D?: (
       changes: Array<{
         id: string;
@@ -42,6 +53,9 @@ vi.mock("@/components/viewport/UnifiedStudioViewport", () => ({
       data-testid="mock-unified-viewport"
       data-studio={activeStudio}
       data-stage={activeWorkflowStage}
+      data-type-def-count={Object.keys(editableModel?.type_definitions ?? {}).length}
+      data-pattern-count={(editableModel?.occurrence_patterns ?? []).length}
+      data-override-count={Object.keys(editableModel?.overrides ?? {}).length}
     >
       <button
         type="button"
@@ -161,7 +175,7 @@ vi.mock("@/hooks/useActiveJobPolling", () => ({
 
 vi.mock("@/hooks/useEditableModelEditor", () => ({
   useEditableModelEditor: () => ({
-    document: {
+    document: mockEditorDocOverride.current ?? {
       schema_version: "1.0",
       project_id: 101,
       scenario_id: 12,
@@ -195,7 +209,7 @@ vi.mock("@/lib/project-events", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/project-events")>();
   return {
     ...actual,
-    subscribeProjectEvents: () => () => {},
+    subscribeProjectEvents: vi.fn(() => () => {}),
   };
 });
 
@@ -292,8 +306,11 @@ function makeWorkingState(
 
 afterEach(() => {
   cleanup();
+  resetProjectSseManagerForTests();
   useProjectStore.getState().resetStudioState();
   useProjectStore.getState().resetStudioCollaboration();
+  useProjectStore.getState().resetDraftWorkspace();
+  useProjectStore.getState().resetConflictAndStatus();
 });
 
 describe("StudioShell 5-Zone Unified Workspace", () => {
@@ -559,6 +576,326 @@ describe("StudioShell 5-Zone Unified Workspace", () => {
       );
     } finally {
       window.removeEventListener("geoai:cad2d-history", listener);
+    }
+  });
+
+  it("maintains a single multiplexed SSE stream across studio switches, single <main> landmark, roving studio tabs, and <1600px assistant collapse", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes("max-width"),
+      media: q,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      vi.mocked(subscribeProjectEvents).mockClear();
+      render(
+        <StudioShell projectId={101} initialStudio="architecture" navigateOnStudioSwitch={false} />,
+      );
+
+      // Single <main> landmark invariant
+      expect(document.querySelectorAll("main")).toHaveLength(1);
+
+      // Exactly 1 SSE connection opened for projectId=101
+      await waitFor(() => expect(subscribeProjectEvents).toHaveBeenCalledTimes(1));
+
+      // Roving tabIndex manual activation on studio tabs
+      const archTab = screen.getByTestId("studio-switch-architecture");
+      const structTab = screen.getByTestId("studio-switch-structural");
+      expect(archTab).toHaveAttribute("tabindex", "0");
+      expect(structTab).toHaveAttribute("tabindex", "-1");
+
+      archTab.focus();
+      fireEvent.keyDown(archTab, { key: "ArrowRight" });
+      expect(structTab).toHaveFocus();
+      // ArrowRight alone moves focus without switching studio
+      expect(screen.getByTestId("studio-shell")).toHaveAttribute("data-active-studio", "architecture");
+      // Enter activates the focused tab
+      fireEvent.keyDown(structTab, { key: "Enter" });
+      await waitFor(() =>
+        expect(screen.getByTestId("studio-shell")).toHaveAttribute("data-active-studio", "structural"),
+      );
+
+      // Switch across all studios -> SSE subscription stays at 1 (no reconnect!)
+      fireEvent.click(screen.getByTestId("studio-switch-mepf"));
+      fireEvent.click(screen.getByTestId("studio-switch-civil"));
+      expect(subscribeProjectEvents).toHaveBeenCalledTimes(1);
+
+      // Studio updating pill + Pending Review badge in TopBar
+      useProjectStore.getState().setStudioUpdating("civil", true);
+      expect(await screen.findByTestId("studio-updating-civil")).toHaveTextContent("Updating…");
+
+      useProjectStore.getState().setActiveDraft({
+        draftId: "draft-topbar-1",
+        versionNumber: 1,
+        projectId: 101,
+        targetScope: "project_head",
+        status: "ACTIVE",
+        sourceSnapshot: { projectId: 101, capturedAt: "2026-12-23T00:00:00Z" },
+        packageHash: "pkg-topbar-1",
+        summary: "Pending draft",
+        createdAt: "2026-12-23T00:00:00Z",
+      });
+      const pendingBadge = await screen.findByTestId("topbar-pending-review-badge");
+      expect(pendingBadge).toHaveTextContent("Pending Review");
+      fireEvent.click(pendingBadge);
+      expect(await screen.findByRole("region", { name: "Review Draft Changes" })).toBeInTheDocument();
+
+      // Below 1600px, opening assistant collapses StudioStagePanel to slim Inspector handle
+      expect(screen.getByTestId("studio-stage-panel")).toBeInTheDocument();
+      fireEvent(window, new CustomEvent("geoai:assistant-open-state", { detail: true }));
+      expect(await screen.findByTestId("studio-inspector-handle")).toBeInTheDocument();
+      expect(screen.queryByTestId("studio-stage-panel")).toBeNull();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it("routes Wave 5 SSE events (standards.update_detected, revalidation.*, engineering_clarification) and tradeoff matrix into StudioShell", async () => {
+    vi.mocked(subscribeProjectEvents).mockClear();
+    const postSpy = vi.spyOn(api, "post").mockResolvedValue({
+      projectId: 101,
+      revisionId: 5,
+      jurisdiction: "IN",
+      currentSolverVersion: "struvocivil-solver/2.0.0",
+      savedSolverVersion: "struvocivil-solver/1.0.0",
+      items: [
+        {
+          sourceKey: "IS_800",
+          standardName: "IS 800 Steel Code",
+          pinnedEdition: "2007",
+          latestEdition: "2024",
+          amendment: "Amd 2",
+          jurisdiction: "IN",
+          impactStatus: "APPLICABLE_SUPPORTED",
+          localAdoptionStatus: "ADOPTED",
+          accessRights: "PUBLIC_OPEN",
+          offlineFallback: false,
+          signoffTransferred: false,
+          affectedElementIds: ["beam-1"],
+          unresolvedQuestion: null,
+          sourceSha256: "abc123",
+        },
+      ],
+      signoffTransferred: false,
+      signoffWarning: "Existing PE/SE sign-off does not transfer",
+      priorSignoffPresent: false,
+      priorSignoffInvalidated: false,
+      complianceClaimBlocked: false,
+      blockedClauses: [],
+      advisoryNotices: [],
+      unresolvedQuestions: [],
+      stagedDraftId: "draft-std-1",
+      stagedDraft: {
+        draftId: "draft-std-1",
+        versionNumber: 1,
+        projectId: 101,
+        targetScope: "working_branch",
+        studioId: "architecture",
+        status: "ACTIVE",
+        sourceSnapshot: { projectId: 101, capturedAt: "2026-12-24T00:00:00Z" },
+        packageHash: "pkg-std-1",
+        summary: "Standards update draft",
+        createdAt: "2026-12-24T00:00:00Z",
+      },
+      evidenceIds: [],
+    } as never);
+
+    render(
+      <StudioShell projectId={101} initialStudio="architecture" navigateOnStudioSwitch={false} />,
+    );
+
+    await waitFor(() => expect(subscribeProjectEvents).toHaveBeenCalledTimes(1));
+    const sseOpts = vi.mocked(subscribeProjectEvents).mock.calls[0][0];
+
+    // 1. standards.update_detected -> StandardsUpdateBanner + non-transfer warning + Stage Update Draft
+    act(() => {
+      sseOpts.onEvent({
+        id: 1,
+        project_id: 101,
+        sequence: 1,
+        event_type: "standards.update_detected",
+        revision_id: 5,
+        etag: "rev-5",
+        actor_id: 1,
+        payload: {
+          items: [
+            {
+              sourceKey: "IS_800",
+              standardName: "IS 800 Steel Code",
+              pinnedEdition: "2007",
+              latestEdition: "2024",
+              amendment: "Amd 2",
+              jurisdiction: "IN",
+              impactStatus: "APPLICABLE_SUPPORTED",
+              localAdoptionStatus: "ADOPTED",
+              accessRights: "PUBLIC_OPEN",
+              offlineFallback: false,
+              signoffTransferred: false,
+              affectedElementIds: ["beam-1"],
+              unresolvedQuestion: null,
+              sourceSha256: "abc123",
+            },
+          ],
+        },
+      });
+    });
+
+    expect(
+      await screen.findByRole("region", { name: "Standards and code updates" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Existing PE/SE sign-off does not transfer")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stage Update Draft" }));
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        "/api/projects/101/standards/assess-impact",
+        expect.objectContaining({
+          code_ids: ["IS_800"],
+          stage_draft: true,
+        }),
+      ),
+    );
+
+    // 2. revalidation.started -> Updating… pill for connected studio (mepf) even while on architecture
+    act(() => {
+      sseOpts.onEvent({
+        id: 2,
+        project_id: 101,
+        sequence: 2,
+        event_type: "revalidation.started",
+        revision_id: 5,
+        etag: "rev-5",
+        actor_id: 1,
+        studio_id: "mepf",
+        payload: {
+          updatingByStudio: { mepf: true, structural: false },
+        },
+      });
+    });
+    const updatingPill = await screen.findByTestId("shell-revalidation-updating-pill");
+    expect(updatingPill).toHaveTextContent("Updating…");
+    expect(updatingPill).toHaveTextContent("MEPF");
+
+    // 3. engineering_clarification -> clear-height pause indicator
+    act(() => {
+      sseOpts.onEvent({
+        id: 3,
+        project_id: 101,
+        sequence: 3,
+        event_type: "engineering_clarification",
+        revision_id: 5,
+        etag: "rev-5",
+        actor_id: 1,
+        studio_id: "mepf",
+        payload: {
+          clarificationId: "clar-h-1",
+          pending_clarification_id: "clar-h-1",
+          title: "Clear-height check paused",
+          contextSummary: "Deeper structural beam reduces ceiling headroom below 3.20 m.",
+          clear_headroom_m: 2.95,
+          required_clear_height_m: 3.2,
+          updatingByStudio: { mepf: false },
+        },
+      });
+    });
+    expect(screen.queryByTestId("shell-revalidation-updating-pill")).toBeNull();
+    const clarBanner = await screen.findByTestId("clarification-pause-indicator");
+    expect(clarBanner).toHaveTextContent("Clear-height check paused");
+    expect(clarBanner).toHaveTextContent("2.95 m vs required 3.20 m");
+
+    // 4. Trade-off matrix broadcast -> AlternativesComparisonMatrix rendered with nullable cost & rejected options
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("struvo:tradeoff-studio", {
+          detail: {
+            kind: "tradeoff_studio",
+            noOptionImprovesBaseline: true,
+            options: [
+              {
+                id: "opt-low",
+                title: "Steel Portal Frame",
+                archetype: "steel_portal",
+                foundationType: "pad",
+                siteFitScore: 88,
+                keySpec: "Clear span 24m",
+                tradeoffNote: "Unpriced truss item",
+                recommended: false,
+                costCrInr: null,
+                costMUsd: null,
+                costStatus: "UNKNOWN",
+                unpricedItemCodes: ["STEEL-TRUSS-99"],
+                concreteM3: 120,
+                steelTonnes: 45,
+                embodiedCarbonTco2e: 110,
+                durationMonths: 6,
+                generatePrompt: "Generate portal frame",
+              },
+            ],
+            rejectedOptions: [
+              {
+                id: "opt-bad",
+                title: "Tight Braced Bay",
+                violatedConstraints: ["min_aisle_width_m"],
+                rejectedReason: "Blocks required 4.5 m loading aisle.",
+              },
+            ],
+          },
+        }),
+      );
+    });
+    const matrix = await screen.findByTestId("studio-tradeoff-matrix-overlay");
+    expect(matrix).toHaveTextContent("No option improves on current baseline");
+    expect(matrix).toHaveTextContent("Cost unknown (unpriced rates)");
+    expect(matrix).toHaveTextContent("STEEL-TRUSS-99");
+    expect(matrix).toHaveTextContent("Blocks required 4.5 m loading aisle.");
+  });
+
+  it("forwards occurrence_patterns, type_definitions, and overrides into UnifiedStudioViewport", async () => {
+    mockEditorDocOverride.current = {
+      schema_version: 1,
+      project_id: 101,
+      scenario_id: 12,
+      project_type: "building",
+      units: "metric",
+      origin: { lng: 77.59, lat: 12.97, elevation_m: 0, heading_deg: 0 },
+      generator_parameters: {},
+      components: [],
+      type_definitions: {
+        bolt_m20: {
+          type_id: "bolt_m20",
+          name: "Bolt M20",
+          category: "fastener",
+          geometry: { kind: "cylinder", radius: 0.01, height: 0.08 },
+          material: { name: "Steel", color: "#94A3B8" },
+        },
+      },
+      occurrence_patterns: [
+        {
+          pattern_id: "bolts_grid_1",
+          type_id: "bolt_m20",
+          kind: "grid",
+          count: 50000,
+          origin: [0, 0, 0],
+        },
+      ],
+      overrides: {
+        "bolts_grid_1#0": { visible: true },
+      },
+      metadata: { source: "studio_working_model", frame: "local_enu_meters" },
+    };
+    try {
+      render(<StudioShell projectId={101} />);
+      const viewport = await screen.findByTestId("mock-unified-viewport");
+      expect(viewport).toHaveAttribute("data-type-def-count", "1");
+      expect(viewport).toHaveAttribute("data-pattern-count", "1");
+      expect(viewport).toHaveAttribute("data-override-count", "1");
+    } finally {
+      mockEditorDocOverride.current = null;
     }
   });
 });

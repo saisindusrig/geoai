@@ -8,7 +8,13 @@ import ifcopenshell
 import ifcopenshell.validate
 
 from app.services.exports.ifc_semantics import (
+    build_struvo_civil_alignment_pset_dict,
+    build_struvo_is800_pset_dict,
+    build_struvo_mepf_pset_dict,
+    build_struvo_rcc_pset_dict,
+    build_struvo_timber_pset_dict,
     build_universal_pset_dict,
+    build_universal_pset_v2_fields,
     resolve_crs_metadata,
 )
 
@@ -34,6 +40,14 @@ def schema_classes(schema_name="IFC4"):
 
 def resolve_entity(c, schema, classes):
     requested = str(c.get("entity") or "IFCMEMBER").upper()
+    legacy_alias = {
+        "IFCWALLSTANDARDCASE": "IFCWALL",
+        "IFCSLABSTANDARDCASE": "IFCSLAB",
+        "IFCBEAMSTANDARDCASE": "IFCBEAM",
+        "IFCCOLUMNSTANDARDCASE": "IFCCOLUMN",
+        "IFCOPENINGSTANDARDCASE": "IFCOPENINGELEMENT",
+    }
+    requested = legacy_alias.get(requested, requested)
     entity = classes.get(requested, "IfcBuildingElementProxy")
     declaration = schema.declaration_by_name(entity)
     while declaration is not None and declaration.name() != "IfcElement":
@@ -267,7 +281,7 @@ def write_ifc(data, path):
             # Weld common face boundaries before setting the closed-shell flag.
             vertices, indices, faces, edges = [], {}, [], defaultdict(int)
             for point in mesh["positions"]:
-                pt = tuple(round(v, 9) for v in point)
+                pt = tuple(round(float(v), 6) for v in point)
                 indices.setdefault(pt, len(indices) + 1)
                 vertices.append(indices[pt])
             for tri in mesh["triangles"]:
@@ -280,7 +294,7 @@ def write_ifc(data, path):
             body = new(
                 "IfcTriangulatedFaceSet",
                 Coordinates=new("IfcCartesianPointList3D", list(indices)),
-                Closed=all(count == 2 for count in edges.values()),
+                Closed=bool(faces) and all(count == 2 for count in edges.values()),
                 CoordIndex=faces,
             )
             kind = "Tessellation"
@@ -384,7 +398,53 @@ def write_ifc(data, path):
         qto = new(
             "IfcElementQuantity", GlobalId=guid("quantities", cid), Name="Qto_StruvoCivil", Quantities=values
         )
-        for definition in (pset, qto):
+        defs_to_attach = [pset, qto]
+
+        v2_fields = build_universal_pset_v2_fields(c, data)
+        disc_v2 = v2_fields["Discipline"]
+        disc_map: dict[str, Any] | None = None
+        disc_pset_name: str | None = None
+        if disc_v2 == "structural_steel":
+            disc_pset_name = "Pset_StruvoIS800"
+            disc_map = build_struvo_is800_pset_dict(c, data, ifc_entity=entity.upper())
+        elif disc_v2 == "structural_rcc":
+            disc_pset_name = "Pset_StruvoRCC"
+            disc_map = build_struvo_rcc_pset_dict(c, data)
+        elif disc_v2 == "mepf":
+            disc_pset_name = "Pset_StruvoMEPF"
+            disc_map = build_struvo_mepf_pset_dict(c, data)
+        elif disc_v2 == "civil_alignment":
+            disc_pset_name = "Pset_StruvoCivilAlignment"
+            disc_map = build_struvo_civil_alignment_pset_dict(c, data)
+        elif disc_v2 == "timber":
+            disc_pset_name = "Pset_StruvoTimber"
+            disc_map = build_struvo_timber_pset_dict(c, data)
+        if disc_pset_name and disc_map:
+            d_props = []
+            for dk, dv in disc_map.items():
+                if dv is None:
+                    continue
+                dtyp = {bool: "IfcBoolean", float: "IfcReal", int: "IfcInteger"}.get(type(dv), "IfcText")
+                d_props.append(
+                    new(
+                        "IfcPropertySingleValue",
+                        dk,
+                        None,
+                        new(dtyp, str(dv) if dtyp == "IfcText" else dv),
+                        None,
+                    )
+                )
+            if d_props:
+                defs_to_attach.append(
+                    new(
+                        "IfcPropertySet",
+                        GlobalId=guid("disc_props", cid, disc_pset_name),
+                        Name=disc_pset_name,
+                        HasProperties=d_props,
+                    )
+                )
+
+        for definition in defs_to_attach:
             new(
                 "IfcRelDefinesByProperties",
                 GlobalId=guid("definition", definition.GlobalId),

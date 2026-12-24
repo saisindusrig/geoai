@@ -327,6 +327,21 @@ def _build_surface_component(
             assembly_role=surface.kind,
         )
         comp["universal"]["geometry"]["shell_grid"] = grid
+        if (surface.variant_id and "FREEFORM-SHELL" in surface.variant_id.upper()) or (
+            comp.get("universal", {}).get("geometry", {}).get("profile") == "freeform_shell"
+        ):
+            local_grid = [
+                [
+                    [round(pt[0] - cx, 4), round(pt[1] - cy, 4), round(pt[2] - cz, 4)]
+                    for pt in row
+                ]
+                for row in grid
+            ]
+            comp["universal"]["geometry"]["freeform_recipe"] = {
+                "operation": "freeform_shell",
+                "shell_grid_m": local_grid,
+                "shell_thickness_mm": round(thk_mm, 1),
+            }
         comp["geometry"] = {"kind": "box", "size": [round(sx, 4), round(sy, 4), round(max(sz, thk_mm / 1000.0), 4)]}
         comp["universal"]["quantities"]["area_m2"] = area_m2
         comp["universal"]["quantities"]["volume_m3"] = round(area_m2 * thk_mm / 1000.0, 4)
@@ -365,6 +380,20 @@ def _build_surface_component(
             assembly_id=assembly_id,
             assembly_role=surface.kind,
         )
+        if use_vid and "FREEFORM-SHELL" in str(use_vid).upper():
+            local_grid = [
+                [
+                    [round(pt[0] - cx, 4), round(pt[1] - cy, 4), round(pt[2] - cz, 4)]
+                    for pt in row
+                ]
+                for row in grid
+            ]
+            comp["universal"]["geometry"]["profile"] = "freeform_shell"
+            comp["universal"]["geometry"]["freeform_recipe"] = {
+                "operation": "freeform_shell",
+                "shell_grid_m": local_grid,
+                "shell_thickness_mm": round(thk_mm, 1),
+            }
         comp["geometry"] = {"kind": "box", "size": [round(sx, 4), round(sy, 4), round(max(sz, thk_mm / 1000.0), 4)]}
         comp["universal"]["quantities"]["area_m2"] = area_m2
         comp["universal"]["quantities"]["volume_m3"] = round(area_m2 * thk_mm / 1000.0, 4)

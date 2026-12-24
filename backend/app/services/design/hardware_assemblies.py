@@ -461,29 +461,91 @@ def recalculate_component_universal_quantities(component: dict[str, Any]) -> dic
     return comp
 
 
+def _component_zone_id(comp: dict[str, Any]) -> str:
+    meta = comp.get("metadata") or {}
+    u_ident = (comp.get("universal") or {}).get("identity") or {}
+    return str(meta.get("mega_zone_id") or meta.get("zone_id") or u_ident.get("zone_id") or "default")
+
+
+def _apply_local_overrides(item: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(overrides, dict) or not overrides:
+        return item
+    out = deepcopy(item)
+    if overrides.get("variant_id"):
+        out = replace_component_variant(
+            out,
+            new_variant_id=str(overrides["variant_id"]),
+            custom_dimensions=overrides.get("custom_dimensions") if isinstance(overrides.get("custom_dimensions"), dict) else None,
+            custom_material=overrides.get("custom_material") if isinstance(overrides.get("custom_material"), dict) else None,
+            custom_note=str(overrides["custom_note"]) if overrides.get("custom_note") is not None else None,
+        )
+    if isinstance(overrides.get("transform"), dict):
+        tr = out.setdefault("transform", {})
+        for k in ("position", "rotation_deg", "scale"):
+            if k in overrides["transform"]:
+                tr[k] = deepcopy(overrides["transform"][k])
+        pl = (out.get("universal") or {}).get("placement")
+        if isinstance(pl, dict):
+            if "position" in overrides["transform"]:
+                pl["position_m"] = tuple(float(v) for v in overrides["transform"]["position"][:3])
+            if "rotation_deg" in overrides["transform"]:
+                pl["rotation_deg"] = tuple(float(v) for v in overrides["transform"]["rotation_deg"][:3])
+            if "scale" in overrides["transform"]:
+                pl["scale"] = tuple(float(v) for v in overrides["transform"]["scale"][:3])
+    if isinstance(overrides.get("material"), dict):
+        mat = out.setdefault("material", {})
+        mat.update(deepcopy(overrides["material"]))
+        u_mat = (out.get("universal") or {}).get("material")
+        if isinstance(u_mat, dict):
+            for k in ("grade", "standard", "finish", "density_kg_m3"):
+                if k in overrides["material"]:
+                    u_mat[k] = overrides["material"][k]
+        if "color" in overrides["material"]:
+            u_vis = (out.get("universal") or {}).setdefault("visualization", {})
+            if isinstance(u_vis, dict):
+                u_vis.setdefault("appearance", {})["color"] = overrides["material"]["color"]
+    for scalar_k in ("locked", "visible", "name"):
+        if scalar_k in overrides:
+            out[scalar_k] = overrides[scalar_k]
+    if overrides.get("custom_note") is not None:
+        u_geom = (out.get("universal") or {}).get("geometry")
+        if isinstance(u_geom, dict):
+            u_geom["custom_note"] = str(overrides["custom_note"])
+    out.setdefault("metadata", {})["local_overrides"] = deepcopy(overrides)
+    return out
+
+
 def regenerate_hardware_assemblies(document: dict[str, Any]) -> dict[str, Any]:
     """Regenerate all bolted plate assemblies inside an editable document.
 
-    Preserves stable component IDs (`<assembly_id>:plate`, `<assembly_id>:bolt-rXcY`, etc.)
-    and syncs plate origin/rotation/custom dimensions before rebuilding child fasteners.
-    Non-assembly components are preserved untouched in place.
+    Keys assembly groups by `(zone_id, assembly_id, plate_id)` so identically named
+    assemblies in different zones never collide, and preserves `local_overrides`
+    on plates and child fasteners across regeneration.
     """
     doc = deepcopy(document)
     components = list(doc.get("components") or [])
-    assembly_plates: dict[str, dict[str, Any]] = {}
+    assembly_plates: dict[tuple[str, str, str], dict[str, Any]] = {}
+    existing_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
     for comp in components:
         meta = comp.get("metadata") or {}
         univ_const = (comp.get("universal") or {}).get("construction") or {}
         asm_id = meta.get("assembly_id") or univ_const.get("assembly_id")
+        if not asm_id:
+            continue
+        zone_id = _component_zone_id(comp)
+        comp_id = str(comp.get("id") or "")
+        existing_by_key[(zone_id, str(asm_id), comp_id)] = comp
         role = meta.get("assembly_role") or univ_const.get("assembly_role")
-        if asm_id and role == "plate" and isinstance(meta.get("assembly_spec"), dict):
-            assembly_plates[str(asm_id)] = comp
+        if role == "plate" and isinstance(meta.get("assembly_spec"), dict):
+            assembly_plates[(zone_id, str(asm_id), comp_id)] = comp
 
     if not assembly_plates:
         return doc
 
-    regenerated_by_asm: dict[str, list[dict[str, Any]]] = {}
-    for asm_id, plate_comp in assembly_plates.items():
+    regenerated_by_key: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    plate_key_by_member: dict[tuple[str, str, str], tuple[str, str, str]] = {}
+    for asm_key, plate_comp in assembly_plates.items():
+        zone_id, asm_id, plate_id = asm_key
         spec_dict = deepcopy(plate_comp["metadata"]["assembly_spec"])
         # Adopt any manual transform/geometry edits made directly on the plate
         transform = plate_comp.get("transform") or {}
@@ -507,24 +569,104 @@ def regenerate_hardware_assemblies(document: dict[str, Any]) -> dict[str, Any]:
         spec = BoltedPlateAssemblySpec.model_validate(spec_dict)
         result = generate_bolted_plate_assembly(spec)
 
-        # Bump revision while preserving exact component IDs
+        raw_plate_id = f"{spec.assembly_id}:plate"
+        id_remap: dict[str, str] = {}
+        if plate_id and plate_id != raw_plate_id:
+            if plate_id.endswith(raw_plate_id):
+                zone_prefix = plate_id[: -len(raw_plate_id)]
+                for gen_item in result["components"]:
+                    old_id = str(gen_item.get("id") or "")
+                    if old_id:
+                        id_remap[old_id] = f"{zone_prefix}{old_id}"
+            elif ":" in plate_id:
+                plate_prefix = plate_id.rsplit(":", 1)[0]
+                for gen_item in result["components"]:
+                    old_id = str(gen_item.get("id") or "")
+                    if ":" in old_id:
+                        suffix = old_id.split(":", 1)[1]
+                        id_remap[old_id] = f"{plate_prefix}:{suffix}"
+
+        existing_suffix_map: dict[str, dict[str, Any]] = {}
+        for (ex_zone, ex_asm, ex_id), ex_comp in existing_by_key.items():
+            if ex_zone == zone_id and ex_asm == asm_id and ":" in ex_id:
+                existing_suffix_map[ex_id.rsplit(":", 1)[1]] = ex_comp
+
+        # Bump revision while preserving exact zone-prefixed component IDs, zone_id, and local_overrides
         prev_rev = int((plate_univ.get("identity") or {}).get("revision") or 1)
+        plate_meta = plate_comp.get("metadata") or {}
+        rebuilt_items: list[dict[str, Any]] = []
         for item in result["components"]:
+            raw_item_id = str(item.get("id") or "")
+            item_id = id_remap.get(raw_item_id, raw_item_id)
+            if item_id != raw_item_id:
+                item["id"] = item_id
+                item["universal"]["identity"]["component_id"] = item_id
+                item["universal"]["identity"]["occurrence_id"] = item_id
+                if isinstance(item.get("parent_id"), str) and item["parent_id"] in id_remap:
+                    item["parent_id"] = id_remap[item["parent_id"]]
+                u_conns = item["universal"].get("connections") or {}
+                if isinstance(u_conns.get("host_component_id"), str) and u_conns["host_component_id"] in id_remap:
+                    u_conns["host_component_id"] = id_remap[u_conns["host_component_id"]]
+                for c_spec in u_conns.get("constraints") or []:
+                    if isinstance(c_spec, dict) and isinstance(c_spec.get("target_component_id"), str):
+                        tid = c_spec["target_component_id"]
+                        if tid in id_remap:
+                            c_spec["target_component_id"] = id_remap[tid]
+                u_constr = item["universal"].get("construction") or {}
+                if isinstance(u_constr.get("parent_id"), str) and u_constr["parent_id"] in id_remap:
+                    u_constr["parent_id"] = id_remap[u_constr["parent_id"]]
+
             item["universal"]["identity"]["revision"] = prev_rev + 1
-        regenerated_by_asm[asm_id] = result["components"]
+            item["universal"]["identity"]["zone_id"] = zone_id
+            if zone_id != "default" or "zone_id" in plate_meta or "mega_zone_id" in plate_meta:
+                item.setdefault("metadata", {})
+                if "mega_zone_id" in plate_meta:
+                    item["metadata"]["mega_zone_id"] = plate_meta["mega_zone_id"]
+                if "mega_zone_title" in plate_meta:
+                    item["metadata"]["mega_zone_title"] = plate_meta["mega_zone_title"]
+                if "zone_id" in plate_meta:
+                    item["metadata"]["zone_id"] = plate_meta["zone_id"]
+            existing_item = existing_by_key.get((zone_id, asm_id, item_id))
+            if existing_item is None and ":" in item_id:
+                existing_item = existing_suffix_map.get(item_id.rsplit(":", 1)[1])
+            if existing_item is not None:
+                ex_meta = existing_item.get("metadata") or {}
+                overrides = ex_meta.get("local_overrides") or existing_item.get("local_overrides")
+                if isinstance(overrides, dict) and overrides:
+                    item = _apply_local_overrides(item, overrides)
+            plate_key_by_member[(zone_id, asm_id, item_id)] = asm_key
+            rebuilt_items.append(item)
+        regenerated_by_key[asm_key] = rebuilt_items
+
+    # Map any pre-existing member whose parent_id/host_component_id matches a plate_id
+    for (zone_id, asm_id, comp_id), comp in existing_by_key.items():
+        if (zone_id, asm_id, comp_id) in plate_key_by_member:
+            continue
+        conns = (comp.get("universal") or {}).get("connections") or {}
+        host_id = str(comp.get("parent_id") or conns.get("host_component_id") or "")
+        cand = (zone_id, asm_id, host_id)
+        if cand in regenerated_by_key:
+            plate_key_by_member[(zone_id, asm_id, comp_id)] = cand
+        else:
+            matching = [k for k in regenerated_by_key if k[0] == zone_id and k[1] == asm_id]
+            if len(matching) == 1:
+                plate_key_by_member[(zone_id, asm_id, comp_id)] = matching[0]
 
     new_components: list[dict[str, Any]] = []
-    inserted_asms: set[str] = set()
+    inserted_keys: set[tuple[str, str, str]] = set()
     for comp in components:
         meta = comp.get("metadata") or {}
         univ_const = (comp.get("universal") or {}).get("construction") or {}
         asm_id = meta.get("assembly_id") or univ_const.get("assembly_id")
-        if asm_id and str(asm_id) in regenerated_by_asm:
-            key = str(asm_id)
-            if key not in inserted_asms:
-                new_components.extend(regenerated_by_asm[key])
-                inserted_asms.add(key)
-            continue
+        if asm_id:
+            zone_id = _component_zone_id(comp)
+            comp_id = str(comp.get("id") or "")
+            asm_key = plate_key_by_member.get((zone_id, str(asm_id), comp_id))
+            if asm_key is not None and asm_key in regenerated_by_key:
+                if asm_key not in inserted_keys:
+                    new_components.extend(regenerated_by_key[asm_key])
+                    inserted_keys.add(asm_key)
+                continue
         new_components.append(comp)
 
     doc["components"] = new_components

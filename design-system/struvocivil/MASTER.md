@@ -41,15 +41,17 @@
 
 ### Typography
 
-- **Heading Font:** Inter
-- **Body Font:** Inter
-- **Monospace / CAD Metrics:** JetBrains Mono
+- **Heading Font:** Inter (offline local `.woff2`) + Noto Sans / Indic fallbacks
+- **Body Font:** Inter (offline local `.woff2`) + Noto Sans + 8 Indic scripts (Devanagari, Telugu, Tamil, Kannada, Malayalam, Gujarati, Bengali, Gurmukhi)
+- **Monospace / CAD Metrics:** JetBrains Mono (offline local `.woff2`)
 - **Mood:** technical, precise, engineering-grade, clean, high-contrast, professional
-- **Google Fonts:** [Plus Jakarta Sans + Plus Jakarta Sans](https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap)
+- **Font Delivery:** Zero runtime Google Fonts fetches; all 26 SIL OFL `.woff2` files served locally via `next/font/local` (`frontend/public/fonts/manifest.json`).
 
-**CSS Import:**
+**CSS Import / Variables:**
 ```css
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap');
+/* Loaded via next/font/local in frontend/lib/fonts.ts */
+--font-sans: var(--font-inter), "Inter", var(--font-noto-sans), var(--font-noto-devanagari), var(--font-noto-telugu), var(--font-noto-tamil), var(--font-noto-kannada), var(--font-noto-malayalam), var(--font-noto-gujarati), var(--font-noto-bengali), var(--font-noto-gurmukhi), ui-sans-serif, system-ui, sans-serif;
+--font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
 ```
 
 ### Spacing Variables

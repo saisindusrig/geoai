@@ -15,7 +15,7 @@ from uuid import uuid4
 from .bim_cad_3d_ingestor import ingest_ifc, ingest_step
 from .cad_2d_ingestor import ingest_dxf, ingest_dwg
 from .mesh_3d_ingestor import ingest_mesh_3d
-from .raster_pdf_preflight import ingest_pdf, ingest_raster
+from .raster_pdf_preflight import ingest_pdf, ingest_raster_with_sidecar
 from .store import (
     MAX_ATTACHMENT_BYTES,
     AttachmentRejectedError,
@@ -96,6 +96,14 @@ def _assert_text_safe(ext: str, raw_bytes: bytes) -> str:
     for prefix in _BINARY_SPOOF_PREFIXES:
         if raw_bytes.lstrip().startswith(prefix):
             raise _reject_magic(ext, "binary header does not match text extension")
+    if ext == ".dxf":
+        try:
+            return raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            try:
+                return raw_bytes.decode("cp1252")
+            except UnicodeDecodeError as exc:
+                raise _reject_magic(ext, "DXF file is not valid UTF-8 or cp1252 text") from exc
     try:
         return raw_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -329,31 +337,44 @@ def ingest_attachment(
 
     sha256 = hashlib.sha256(raw_bytes).hexdigest()
     attachment_id = str(uuid4())
+    sidecars: dict[str, bytes] | None = None
 
     if ext == ".png":
-        summary = ingest_raster(
+        summary, sidecar_bytes = ingest_raster_with_sidecar(
             raw_bytes,
             attachment_id=attachment_id,
             filename=safe_name,
             sha256=sha256,
             detected_format="png",
         )
+        if sidecar_bytes and not summary.quarantined:
+            norm_rel = summary.preflight_quality.get("normalized_relpath")
+            if isinstance(norm_rel, str) and norm_rel:
+                sidecars = {norm_rel: sidecar_bytes}
     elif ext in (".jpg", ".jpeg"):
-        summary = ingest_raster(
+        summary, sidecar_bytes = ingest_raster_with_sidecar(
             raw_bytes,
             attachment_id=attachment_id,
             filename=safe_name,
             sha256=sha256,
             detected_format="jpeg",
         )
+        if sidecar_bytes and not summary.quarantined:
+            norm_rel = summary.preflight_quality.get("normalized_relpath")
+            if isinstance(norm_rel, str) and norm_rel:
+                sidecars = {norm_rel: sidecar_bytes}
     elif ext == ".webp":
-        summary = ingest_raster(
+        summary, sidecar_bytes = ingest_raster_with_sidecar(
             raw_bytes,
             attachment_id=attachment_id,
             filename=safe_name,
             sha256=sha256,
             detected_format="webp",
         )
+        if sidecar_bytes and not summary.quarantined:
+            norm_rel = summary.preflight_quality.get("normalized_relpath")
+            if isinstance(norm_rel, str) and norm_rel:
+                sidecars = {norm_rel: sidecar_bytes}
     elif ext == ".pdf":
         summary = ingest_pdf(
             raw_bytes,
@@ -411,4 +432,5 @@ def ingest_attachment(
         project_id=project_id,
         summary=summary,
         raw_bytes=raw_bytes,
+        sidecars=sidecars,
     )

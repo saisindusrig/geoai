@@ -11,7 +11,7 @@ from typing import Any
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas as rl_canvas
 
-from app.services.cad_2d.cadcraft_adapter import validate_dxf_with_cadcraft
+from app.services.cad_2d.cadcraft_adapter import discover_cadcraft_binary, validate_dxf_with_cadcraft
 from app.services.cad_2d.freecad_adapter import export_dxf_to_fcstd
 from app.services.cad_2d.librecad_adapter import convert_dxf_with_librecad
 from app.services.cad_2d.qcad_adapter import run_qcad_ce_autostart
@@ -84,9 +84,15 @@ def _check_builtin_svg(golden_doc: CadDocumentV1) -> dict[str, Any]:
 def _check_external_engine(engine_meta: dict[str, Any], golden_dxf: bytes) -> dict[str, Any]:
     eid = engine_meta["engine_id"]
     if not engine_meta.get("available"):
+        no_binary = (
+            discover_cadcraft_binary() is None
+            if eid == "cadcraft"
+            else (engine_meta.get("binary_path") is None)
+        )
         return {
             "engine_id": eid,
             "status": "skipped_unavailable",
+            "skip_code": "SKIPPED_NO_BINARY" if no_binary else "SKIPPED_UNAVAILABLE",
             "reason": engine_meta.get("reason") or "External BYO binary not installed.",
         }
 

@@ -161,15 +161,27 @@ def _connect():
                     summary_json TEXT NOT NULL,
                     created_at REAL NOT NULL,
                     last_accessed_at REAL NOT NULL,
-                    expires_at REAL NOT NULL
+                    expires_at REAL NOT NULL,
+                    pinned INTEGER NOT NULL DEFAULT 0
                 )
                 """
             )
+            cols = {
+                str(r["name"])
+                for r in db.execute("PRAGMA table_info(ingested_attachments)").fetchall()
+            }
+            if "pinned" not in cols:
+                db.execute(
+                    "ALTER TABLE ingested_attachments ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"
+                )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_ingested_attachments_lru ON ingested_attachments(last_accessed_at)"
             )
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_ingested_attachments_exp ON ingested_attachments(expires_at)"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_ingested_attachments_pinned ON ingested_attachments(pinned)"
             )
             db.execute("BEGIN IMMEDIATE")
             yield db, root
@@ -193,6 +205,21 @@ def _unlink_relpath(root: Path, relpath: str) -> None:
         pass
 
 
+def _unlink_attachment_files(root: Path, attachment_id: str, storage_relpath: str, summary_json: str | None = None) -> None:
+    _unlink_relpath(root, storage_relpath)
+    _unlink_relpath(root, f"{attachment_id}.normalized.png")
+    if summary_json:
+        try:
+            payload = json.loads(summary_json)
+            pq = payload.get("preflight_quality") if isinstance(payload, dict) else None
+            if isinstance(pq, dict):
+                norm_rel = pq.get("normalized_relpath")
+                if isinstance(norm_rel, str) and norm_rel:
+                    _unlink_relpath(root, norm_rel)
+        except Exception:
+            pass
+
+
 def _evict_expired_and_overflow(
     db: sqlite3.Connection,
     root: Path,
@@ -203,11 +230,16 @@ def _evict_expired_and_overflow(
 ) -> int:
     evicted = 0
     expired_rows = db.execute(
-        "SELECT attachment_id, storage_relpath FROM ingested_attachments WHERE expires_at <= ?",
+        "SELECT attachment_id, storage_relpath, summary_json FROM ingested_attachments WHERE pinned = 0 AND expires_at <= ?",
         (now,),
     ).fetchall()
     for row in expired_rows:
-        _unlink_relpath(root, str(row["storage_relpath"]))
+        _unlink_attachment_files(
+            root,
+            str(row["attachment_id"]),
+            str(row["storage_relpath"]),
+            str(row["summary_json"] or ""),
+        )
         db.execute("DELETE FROM ingested_attachments WHERE attachment_id = ?", (row["attachment_id"],))
         evicted += 1
 
@@ -217,12 +249,18 @@ def _evict_expired_and_overflow(
         return evicted
 
     lru_rows = db.execute(
-        "SELECT attachment_id, byte_size, storage_relpath FROM ingested_attachments ORDER BY last_accessed_at ASC, created_at ASC"
+        "SELECT attachment_id, byte_size, storage_relpath, summary_json FROM ingested_attachments "
+        "WHERE pinned = 0 ORDER BY last_accessed_at ASC, created_at ASC"
     ).fetchall()
     for row in lru_rows:
         if total_bytes + incoming_bytes <= max_total_bytes:
             break
-        _unlink_relpath(root, str(row["storage_relpath"]))
+        _unlink_attachment_files(
+            root,
+            str(row["attachment_id"]),
+            str(row["storage_relpath"]),
+            str(row["summary_json"] or ""),
+        )
         db.execute("DELETE FROM ingested_attachments WHERE attachment_id = ?", (row["attachment_id"],))
         total_bytes -= int(row["byte_size"] or 0)
         evicted += 1
@@ -237,6 +275,7 @@ def save_attachment(
     raw_bytes: bytes,
     ttl_seconds: float = DEFAULT_TTL_SECONDS,
     max_total_bytes: int = MAX_TOTAL_CACHE_BYTES,
+    sidecars: dict[str, bytes] | None = None,
 ) -> IngestedAttachmentSummary:
     """Persist metadata in SQLite and bytes on bounded disk with TTL/LRU eviction."""
     if len(raw_bytes) > MAX_ATTACHMENT_BYTES:
@@ -268,13 +307,25 @@ def save_attachment(
                 status_code=422,
             )
         blob_path.write_bytes(raw_bytes)
+        if sidecars:
+            for sidecar_rel, sidecar_bytes in sidecars.items():
+                if not sidecar_rel or not sidecar_bytes:
+                    continue
+                sidecar_path = (root / sidecar_rel).resolve()
+                if sidecar_path.parent != root.resolve():
+                    raise AttachmentRejectedError(
+                        "Invalid attachment sidecar storage path.",
+                        code="INVALID_ATTACHMENT_ID",
+                        status_code=422,
+                    )
+                sidecar_path.write_bytes(sidecar_bytes)
         db.execute(
             """
             INSERT OR REPLACE INTO ingested_attachments (
                 attachment_id, user_id, project_id, sha256, filename,
                 detected_format, byte_size, storage_relpath, summary_json,
-                created_at, last_accessed_at, expires_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                created_at, last_accessed_at, expires_at, pinned
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT pinned FROM ingested_attachments WHERE attachment_id = ?), 0))
             """,
             (
                 summary.attachment_id,
@@ -289,6 +340,7 @@ def save_attachment(
                 now,
                 now,
                 now + float(ttl_seconds),
+                summary.attachment_id,
             ),
         )
     return summary
@@ -309,8 +361,13 @@ def get_attachment_summary(
         ).fetchone()
         if row is None:
             raise AttachmentNotFoundError(f"Attachment '{attachment_id}' was not found.")
-        if float(row["expires_at"]) <= now:
-            _unlink_relpath(root, str(row["storage_relpath"]))
+        if int(row["pinned"] or 0) == 0 and float(row["expires_at"]) <= now:
+            _unlink_attachment_files(
+                root,
+                attachment_id,
+                str(row["storage_relpath"]),
+                str(row["summary_json"] or ""),
+            )
             db.execute("DELETE FROM ingested_attachments WHERE attachment_id = ?", (attachment_id,))
             raise AttachmentNotFoundError(f"Attachment '{attachment_id}' has expired.")
         if int(row["user_id"]) != int(user_id):
@@ -362,8 +419,13 @@ def read_attachment_bytes(
         ).fetchone()
         if row is None:
             raise AttachmentNotFoundError(f"Attachment '{attachment_id}' was not found.")
-        if float(row["expires_at"]) <= now:
-            _unlink_relpath(root, str(row["storage_relpath"]))
+        if int(row["pinned"] or 0) == 0 and float(row["expires_at"]) <= now:
+            _unlink_attachment_files(
+                root,
+                attachment_id,
+                str(row["storage_relpath"]),
+                str(row["summary_json"] or ""),
+            )
             db.execute("DELETE FROM ingested_attachments WHERE attachment_id = ?", (attachment_id,))
             raise AttachmentNotFoundError(f"Attachment '{attachment_id}' has expired.")
         if int(row["user_id"]) != int(user_id):
@@ -406,3 +468,87 @@ def cache_stats() -> dict[str, int]:
             "count": int(row["cnt"] if row else 0),
             "total_bytes": int(row["total"] if row else 0),
         }
+
+
+def repin_attachments_to_project(
+    attachment_ids: list[str],
+    *,
+    user_id: int,
+    project_id: int | None,
+) -> int:
+    """Atomically re-pin pre-project attachments owned by `user_id` onto `project_id`."""
+    if not attachment_ids:
+        return 0
+    clean_ids = list(dict.fromkeys(str(aid).strip() for aid in attachment_ids if str(aid).strip()))
+    if not clean_ids:
+        return 0
+    updated = 0
+    with _connect() as (db, _root):
+        for aid in clean_ids:
+            row = db.execute(
+                "SELECT user_id, project_id FROM ingested_attachments WHERE attachment_id = ?",
+                (aid,),
+            ).fetchone()
+            if row is None:
+                continue
+            if int(row["user_id"]) != int(user_id):
+                raise AttachmentAccessError("You do not have access to this attachment.")
+            if row["project_id"] is not None and project_id is not None and int(row["project_id"]) != int(project_id):
+                raise AttachmentAccessError("Attachment belongs to a different project.")
+            db.execute(
+                "UPDATE ingested_attachments SET project_id = ? WHERE attachment_id = ? AND user_id = ?",
+                (int(project_id) if project_id is not None else None, aid, int(user_id)),
+            )
+            updated += 1
+    return updated
+
+
+def pin_attachments(
+    attachment_ids: list[str],
+    *,
+    user_id: int,
+    project_id: int | None = None,
+) -> int:
+    """Pin owned attachments so TTL and LRU cache eviction never removes them."""
+    if not attachment_ids:
+        return 0
+    clean_ids = list(dict.fromkeys(str(aid).strip() for aid in attachment_ids if str(aid).strip()))
+    if not clean_ids:
+        return 0
+    pinned_count = 0
+    with _connect() as (db, _root):
+        for aid in clean_ids:
+            row = db.execute(
+                "SELECT user_id, project_id FROM ingested_attachments WHERE attachment_id = ?",
+                (aid,),
+            ).fetchone()
+            if row is None:
+                continue
+            if int(row["user_id"]) != int(user_id):
+                raise AttachmentAccessError("You do not have access to this attachment.")
+            if row["project_id"] is not None and project_id is not None and int(row["project_id"]) != int(project_id):
+                raise AttachmentAccessError("Attachment belongs to a different project.")
+            db.execute(
+                "UPDATE ingested_attachments SET pinned = 1 WHERE attachment_id = ? AND user_id = ?",
+                (aid, int(user_id)),
+            )
+            pinned_count += 1
+    return pinned_count
+
+
+def read_normalized_sidecar_bytes(
+    attachment_id: str,
+    *,
+    user_id: int,
+    project_id: int | None = None,
+) -> bytes | None:
+    """Read persisted normalized raster sidecar bytes for an owned attachment, if present."""
+    summary = get_attachment_summary(attachment_id, user_id=user_id, project_id=project_id)
+    norm_rel = summary.preflight_quality.get("normalized_relpath") or f"{attachment_id}.normalized.png"
+    if not isinstance(norm_rel, str) or not norm_rel:
+        return None
+    with _connect() as (_db, root):
+        sidecar_path = (root / norm_rel).resolve()
+        if sidecar_path.parent != root.resolve() or not sidecar_path.is_file():
+            return None
+        return sidecar_path.read_bytes()

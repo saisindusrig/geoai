@@ -36,6 +36,14 @@ from app.services.governance import (
     evaluate_compliance_claim,
     extract_governance_metadata,
 )
+from app.services.governance.assembly_completeness import evaluate_assembly_completeness
+from app.services.governance.code_registry import (
+    _SPECIALIST_FACILITY_CODE_MAP,
+    get_specialist_code_records,
+)
+from app.services.governance.models import GovernanceReport, IndependentVerificationResult
+from app.services.governance.multidiscipline_verifiers import get_verifier
+from app.services.governance.readiness import readiness_label
 
 
 def compute_regional_boq(
@@ -74,6 +82,15 @@ def build_synchronized_deliverables_package(
     arch_sched = generate_architectural_schedules(comps) if any(str(c.get("category") or "") in ("door", "window", "wall") for c in comps) else None
 
     doc_meta = document.get("metadata") if isinstance(document.get("metadata"), dict) else {}
+    raw_completeness = document.get("completeness_report") or doc_meta.get("completeness_report")
+    if isinstance(raw_completeness, dict):
+        completeness_report = raw_completeness
+    else:
+        completeness_report = evaluate_assembly_completeness(
+            comps,
+            doc_meta.get("expected_assembly_spec") if isinstance(doc_meta.get("expected_assembly_spec"), dict) else None,
+        ).model_dump(mode="json")
+
     steel_present = has_structural_steel(comps) or bool(doc_meta.get("steel_governance"))
     steel_fab = (
         document.get("fabrication_schedule")
@@ -99,13 +116,34 @@ def build_synchronized_deliverables_package(
         dstv_lock_reason = "No structural steel fabrication piece marks detected."
 
     gov_report = extract_governance_metadata(document)
+    if gov_report is None and isinstance(document.get("governance"), dict):
+        try:
+            gov_report = GovernanceReport.model_validate(document["governance"])
+        except Exception:
+            gov_report = None
+
+    raw_iv = document.get("independent_verification") or doc_meta.get("independent_verification")
+    iv_obj: IndependentVerificationResult | None = None
+    if isinstance(raw_iv, dict):
+        try:
+            iv_obj = IndependentVerificationResult.model_validate(raw_iv)
+        except Exception:
+            iv_obj = None
+    elif gov_report is not None and gov_report.independent_verification is not None:
+        iv_obj = gov_report.independent_verification
+
     if gov_report is None:
+        from app.services.governance.readiness import evaluate_lod_status as _eval_gov_lod
+
         builder = AuditTrailBuilder(solver_version="struvocivil-deliverables-v2.0")
         miss_fields = [m.get("field") for m in (engineering_review.get("missing_inputs") or []) if isinstance(m, dict) and m.get("field")]
         for calc in engineering_review.get("calculations") or []:
             if not isinstance(calc, dict):
                 continue
-            util = float(calc.get("utilization") or 0.5)
+            raw_u = calc.get("utilization")
+            if raw_u is None:
+                continue
+            util = float(raw_u)
             status = str(calc.get("status") or "PASS").upper()
             if status not in ("PASS", "WARNING", "FAIL", "BLOCKED", "UNSUPPORTED"):
                 status = "PASS" if util <= 1.0 else "FAIL"
@@ -115,7 +153,7 @@ def build_synchronized_deliverables_package(
                 title=str(calc.get("method") or "Engineering check"),
                 inputs=[
                     AuditInputItem(
-                        name=f"soil_bearing_kpa",
+                        name="soil_bearing_kpa",
                         value=float(eff_brief.soil_bearing_kpa or 180.0),
                         unit="kPa",
                         source="ASSUMED" if "soil_bearing_kpa" in miss_fields else "USER",
@@ -133,20 +171,85 @@ def build_synchronized_deliverables_package(
                 status=status,  # type: ignore[arg-type]
                 assumptions=[f"Unverified site input: {mf}" for mf in miss_fields],
             )
-        codes = build_code_coverage_records(["IS_800_2007", "IS_456_2000"] if steel_present else ["IS_456_2000"])
+
+        reg_id = str(
+            document.get("master_structure_id")
+            or document.get("master_registry_id")
+            or doc_meta.get("registry_id")
+            or doc_meta.get("master_structure_id")
+            or ""
+        ).strip().upper()
+        if reg_id in _SPECIALIST_FACILITY_CODE_MAP:
+            codes = get_specialist_code_records(reg_id, eff_brief.jurisdiction)
+        else:
+            sys_str = str(document.get("system") or document.get("project_type") or "").lower()
+            code_ids = ["IS_800_2007", "IS_456_2000"] if steel_present else ["IS_456_2000"]
+            if "bridge" in sys_str:
+                code_ids.append("IRC_6_2017")
+            elif "road" in sys_str:
+                code_ids.append("IRC_73_2023")
+            elif "dam" in sys_str or "hydraulic" in sys_str:
+                code_ids.append("IS_6512_1984")
+            elif "water" in sys_str:
+                code_ids.append("IS_3370_2021")
+            elif "marine" in sys_str:
+                code_ids.append("IS_4651_2014")
+            elif "geotech" in sys_str:
+                code_ids.append("IS_6403_1981")
+            elif "building" in sys_str or "arch" in sys_str:
+                code_ids.append("NBC_INDIA_2016")
+            codes = build_code_coverage_records(list(dict.fromkeys(code_ids)))
+
         comp_ok, _ = evaluate_compliance_claim(codes, builder.entries())
+        gov_lod = _eval_gov_lod(comps)
+        bim_qa_meta = doc_meta.get("bim_qa") if isinstance(doc_meta.get("bim_qa"), dict) else {}
+        bim_qa_passed = (
+            bool(bim_qa_meta.get("passed"))
+            if "passed" in bim_qa_meta
+            else bool(coordination_report.get("passed", False))
+        )
+        solved_phys = document.get("solved_physics") if isinstance(document.get("solved_physics"), dict) else {}
+        so2 = solved_phys.get("second_order_solver") if isinstance(solved_phys.get("second_order_solver"), dict) else {}
+        solver_meta = doc_meta.get("solver_meta") if isinstance(doc_meta.get("solver_meta"), dict) else {}
+        if solver_meta:
+            solver_converged = bool(solver_meta.get("converged")) and int(solver_meta.get("convergence_code", 0)) == 0
+        elif so2:
+            solver_converged = (so2.get("converged") is True) and (so2.get("equilibrium_verified") is True)
+        else:
+            solver_converged = False
+        if iv_obj is None and solved_phys:
+            try:
+                v_domain = (
+                    "timber" if "timber" in str(document.get("system") or "").lower()
+                    else "mepf" if "mep" in str(document.get("system") or "").lower()
+                    else "civil" if str(document.get("system") or "").lower() in ("road", "railway", "tunnel", "aviation", "geotechnical", "bridge")
+                    else "architecture" if str(document.get("system") or "").lower() in ("institutional_civic", "residential_building", "commercial_office")
+                    else "special_infra" if str(document.get("system") or "").lower() in ("dams_hydraulic", "water", "marine", "energy_telecom", "industrial")
+                    else ("structural_steel" if steel_present else "structural_rcc")
+                )
+                verifier = get_verifier(v_domain)
+                cand_iv = verifier.verify(document, {"soil_bearing_kpa": float(eff_brief.soil_bearing_kpa or 220.0)}, solved_phys)
+                if cand_iv.deltas:
+                    iv_obj = cand_iv
+            except Exception:
+                iv_obj = None
+        entry_urs = [e.utilization_ratio for e in builder.entries() if e.utilization_ratio is not None]
+        max_util = max(entry_urs) if entry_urs else None
+        ids_meta = doc_meta.get("ids_validation") if isinstance(doc_meta.get("ids_validation"), dict) else {}
+        ids_passed = bool(ids_meta.get("passed", False))
+
         r_state, r_blockers = DesignReadinessStateMachine.evaluate(
             has_geometry=bool(comps),
-            lod_detailed=bool(lod_report.get("achieved_lod", 300) >= 350),
+            lod_detailed=bool(gov_lod.get("lod_detailed")) or bool(lod_report.get("achieved_lod", 0) >= 350),
             has_assumed_inputs=bool(miss_fields),
-            bim_qa_passed=bool(coordination_report.get("passed", True)),
+            bim_qa_passed=bim_qa_passed,
             critical_clashes=len(coordination_report.get("clashes") or []),
             floating_parts=len(coordination_report.get("disconnected_components") or []),
-            ids_passed=False,
-            solver_converged=True,
-            max_utilization=max([e.utilization_ratio for e in builder.entries()], default=0.5),
-            independent_verification=None,
-            compliance_claim_allowed=comp_ok,
+            ids_passed=ids_passed,
+            solver_converged=solver_converged,
+            max_utilization=max_util,
+            independent_verification=iv_obj,
+            compliance_claim_allowed=bool(comp_ok and ids_passed and solver_converged),
         )
         gov_report = builder.build_report(
             readiness_state=r_state,
@@ -154,9 +257,106 @@ def build_synchronized_deliverables_package(
             compliance_claim_allowed=comp_ok,
             compliance_disclaimer=str(engineering_review.get("disclaimer") or "Preliminary automated engineering calculation requiring licensed engineer sign-off."),
             code_coverage=codes,
+            independent_verification=iv_obj,
             extra_assumed_inputs=[f"Missing site input: {mf}" for mf in miss_fields],
         )
     gov_dict = gov_report.model_dump(mode="json")
+
+    dual_audience_raw = document.get("dual_audience_report") or doc_meta.get("dual_audience_report")
+    if isinstance(dual_audience_raw, dict):
+        dual_audience_dict = dual_audience_raw
+    else:
+        from app.services.assistant.discipline_intelligence import (
+            DualAudienceReport,
+            EngineerDeliverables,
+            EngineerDossierRow,
+            OwnerSummary,
+        )
+
+        r_state_str = gov_report.readiness_state
+        audit_list = list(getattr(gov_report, "audit_entries", []) or [])
+        cov_summary = [c.model_dump(mode="json") for c in gov_report.code_coverage]
+        unsup_notes = [
+            f"{c.standard}: {chk}"
+            for c in gov_report.code_coverage
+            for chk, status in c.check_coverage.items()
+            if status in ("UNSUPPORTED", "PARTIAL")
+        ]
+        owner_sum = OwnerSummary(
+            title=str(document.get("structure_label") or eff_brief.project_name),
+            plain_english_overview=(
+                f"Prepared deterministic 3D engineering package for {document.get('structure_label') or eff_brief.project_name} "
+                f"({len(comps)} components, {boq['total_mass_tons']:.1f} t total mass). "
+                + (f"Specialist/partial checks flagged: {'; '.join(unsup_notes)}." if unsup_notes else "")
+            )[:1195],
+            dimensions_summary=f"{len(comps)} components · {boq['total_volume_m3']:.1f} m3"[:275],
+            foundation_summary="Coordinated substructure and bearing checks included."[:395],
+            key_metrics={
+                "component_count": len(comps),
+                "total_volume_m3": boq["total_volume_m3"],
+                "total_mass_tons": boq["total_mass_tons"],
+                "completeness_passed": bool(completeness_report.get("passed", True)),
+            },
+            readiness_state=r_state_str,
+            readiness_label=readiness_label(r_state_str),
+            safety_status_plain=(
+                "Primary calculations completed; licensed PE/SE review required before construction release."
+            )[:395],
+            assumed_inputs=list(gov_report.assumed_inputs),
+            signoff_notice=(
+                "Licensed PE/SE sign-off required before construction release."
+                + (f" Specialist items ({', '.join(unsup_notes[:4])}) require specialist review." if unsup_notes else "")
+            )[:495],
+            next_steps_plain=[
+                "Confirm site soil bearing capacity and survey datum.",
+                "Review BIM QA and specialist code coverage items.",
+                "Obtain licensed PE/SE sign-off before construction.",
+            ],
+        )
+        dossier_rows = [
+            EngineerDossierRow(
+                check_id=e.check_id,
+                discipline=e.discipline,
+                title=e.title,
+                code_clause=f"{e.code_standard} {e.code_clause}",
+                demand=e.demand_value,
+                capacity=e.capacity_value,
+                utilization_ratio=e.utilization_ratio,
+                status=e.status,
+                si_units=e.si_units,
+            )
+            for e in audit_list
+        ]
+        eng_deliv = EngineerDeliverables(
+            design_code=eff_brief.jurisdiction,
+            catalog_edition="SP6_1964",
+            ifc_schema=str(doc_meta.get("ifc_schema") or "IFC4X3"),
+            ifc_pset_name="Pset_StruvoCivil_UniversalComponent",
+            solver_version=gov_report.solver_version,
+            independent_verifier_passed=bool(iv_obj.passed) if iv_obj is not None else False,
+            global_equilibrium_residual_kn=float(iv_obj.global_equilibrium_residual_kn) if iv_obj is not None else 0.0,
+            max_utilization_ratio=max((e.utilization_ratio for e in audit_list), default=0.0),
+            audit_entries_count=len(audit_list),
+            audit_entries=dossier_rows,
+            glb_available=True,
+            ifc_available=True,
+            ifc4x3_pset="Pset_StruvoCivil_UniversalComponent",
+            dstv_nc1_ready=dstv_ready,
+            dstv_lock_reason=dstv_lock_reason,
+            gate1_locked=gate1_locked,
+            key_metrics=owner_sum.key_metrics,
+            code_coverage_summary=cov_summary,
+        )
+        dual_audience_dict = DualAudienceReport(
+            discipline=str(document.get("system") or document.get("project_type") or "structural"),
+            owner_summary=owner_sum,
+            engineer_deliverables=eng_deliv,
+            governance_summary={
+                "readiness_state": r_state_str,
+                "compliance_claim_allowed": gov_report.compliance_claim_allowed,
+                "unsupported_checks": unsup_notes,
+            },
+        ).model_dump(mode="json")
 
     doc_meta = document.get("metadata") if isinstance(document.get("metadata"), dict) else {}
     studios_meta = doc_meta.get("studios") if isinstance(doc_meta.get("studios"), dict) else {}
@@ -327,6 +527,11 @@ def build_synchronized_deliverables_package(
         "structure_label": document.get("structure_label") or document.get("project_type"),
         "engineering_review": engineering_review,
         "governance": gov_dict,
+        "readiness_state": gov_report.readiness_state,
+        "code_coverage": gov_dict.get("code_coverage") or [],
+        "independent_verification": gov_dict.get("independent_verification"),
+        "completeness_report": completeness_report,
+        "dual_audience_report": dual_audience_dict,
         "dstv_nc1_status": {
             "ready": dstv_ready,
             "gate1_locked": gate1_locked,

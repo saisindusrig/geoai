@@ -222,7 +222,27 @@ def solve_3d_frame(
     shear_area_ratio: float = 0.45,
 ) -> dict[str, Any]:
     """Assemble and solve 3D frame ([KE] + [KG(N)]){u} = {F_ext} + {F_notional} with global equilibrium proof."""
+    if not nodes or not members:
+        raise ValueError("solve_3d_frame requires non-empty nodes and members.")
     node_idx = {n.id: i for i, n in enumerate(nodes)}
+    for n in nodes:
+        if not (math.isfinite(n.x) and math.isfinite(n.y) and math.isfinite(n.z)):
+            raise ValueError(f"FrameNode {n.id} has non-finite coordinates.")
+    for m in members:
+        if m.node_i not in node_idx or m.node_j not in node_idx:
+            raise ValueError(f"FrameMember '{m.id}' references missing node ({m.node_i}, {m.node_j}).")
+        for val, nm in (
+            (m.E_kpa, "E_kpa"),
+            (m.G_kpa, "G_kpa"),
+            (m.A_m2, "A_m2"),
+            (m.Iy_m4, "Iy_m4"),
+            (m.Iz_m4, "Iz_m4"),
+            (m.J_m4, "J_m4"),
+        ):
+            if not math.isfinite(float(val)) or float(val) <= 0.0:
+                raise ValueError(f"FrameMember '{m.id}' property '{nm}' must be finite and > 0 (got {val!r}).")
+        if not math.isfinite(float(m.udl_z_kn_m)):
+            raise ValueError(f"FrameMember '{m.id}' udl_z_kn_m must be finite.")
     ndof = len(nodes) * 6
     K_E = np.zeros((ndof, ndof), dtype=np.float64)
     F = np.zeros(ndof, dtype=np.float64)

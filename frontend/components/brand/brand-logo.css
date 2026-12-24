@@ -12,13 +12,13 @@
 }
 
 .dark .struvo-logo {
-  --logo-ink: #FFFFFF;
-  --logo-accent: #CBD5E1;
-  --logo-soft: #8B95A5;
-  --logo-ring: #9CA3AF;
-  --logo-dot: #FFFFFF;
+  --logo-ink: #F1F2F4;
+  --logo-accent: #75D4C5;
+  --logo-soft: #2A5C5A;
+  --logo-ring: #75D4C5;
+  --logo-dot: #75D4C5;
   --logo-stem: #F1F2F4;
-  --logo-tagline: #9CA3AF;
+  --logo-tagline: #B8C0CC;
 }
 
 /* Smooth transforms anchored to the inner 200×200 emblem viewBox */

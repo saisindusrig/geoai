@@ -5,7 +5,7 @@ import ThemeProvider from "@/components/ThemeProvider";
 import DashboardShell from "@/components/layout/DashboardShell";
 import Toaster from "@/components/ui/toaster";
 import SiteUtilities from "@/components/layout/SiteUtilities";
-import { dmSans, geistMono, ibmPlexSans } from "@/lib/fonts";
+import { dmSans, geistMono, ibmPlexSans, indicFontVariables } from "@/lib/fonts";
 import SessionBoundary from "@/components/auth/SessionBoundary";
 
 export const viewport: Viewport = {
@@ -42,7 +42,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`h-full antialiased ${dmSans.variable} ${ibmPlexSans.variable} ${geistMono.variable}`}
+      className={`h-full antialiased ${dmSans.variable} ${ibmPlexSans.variable} ${geistMono.variable} ${indicFontVariables}`}
     >
       <body className="flex h-full flex-col overflow-hidden bg-ambient font-sans">
         <a

@@ -4,15 +4,22 @@ import math
 import re
 
 import numpy as np
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRep import BRep_Tool
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakePolygon,
     BRepBuilderAPI_MakeSolid,
+    BRepBuilderAPI_MakeVertex,
+    BRepBuilderAPI_MakeWire,
     BRepBuilderAPI_Sewing,
 )
-from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeTorus
-from OCP.gp import gp_Pnt, gp_Vec
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell, BRepOffsetAPI_ThruSections
+from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol, BRepPrimAPI_MakeTorus
+from OCP.GeomAPI import GeomAPI_PointsToBSpline
+from OCP.collections import Array1_gp_Pnt
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Vec
 from OCP.ShapeFix import ShapeFix_Solid
 from OCP.TopAbs import TopAbs_SHELL
 from OCP.TopExp import TopExp_Explorer
@@ -1497,4 +1504,298 @@ class CatalogSolid:
             "elevator_system",
         ):
             return self.architecture(w, h, t, length)
+        if p in (
+            "freeform_loft",
+            "freeform_revolve",
+            "freeform_sweep",
+            "freeform_shell",
+            "freeform_boolean",
+        ):
+            return self.freeform(w, h, t, length)
         return self.infrastructure(w, h, t, length, d)
+
+    def freeform(self, w, h, t, length):
+        g, p = self.g, self.profile
+        fr = g.get("freeform_recipe") or {}
+
+        def _dedupe_2d(pts: np.ndarray) -> np.ndarray:
+            if len(pts) >= 2 and float(np.linalg.norm(pts[0] - pts[-1])) < 1e-8:
+                pts = pts[:-1]
+            if len(pts) < 3:
+                raise ValueError("Freeform closed profile requires at least 3 distinct vertices.")
+            return pts
+
+        def _signed_area_xy(pts: np.ndarray) -> float:
+            x, y = pts[:, 0], pts[:, 1]
+            return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+
+        def _resample_loop(pts: np.ndarray, n_out: int) -> np.ndarray:
+            pts = _dedupe_2d(pts)
+            if len(pts) == n_out:
+                return pts
+            closed = np.vstack([pts, pts[0]])
+            seg_lens = np.linalg.norm(np.diff(closed, axis=0), axis=1)
+            cum = np.concatenate([[0.0], np.cumsum(seg_lens)])
+            total = float(cum[-1])
+            if total <= 1e-9:
+                raise ValueError("Degenerate zero-perimeter freeform profile.")
+            targets = np.linspace(0.0, total, n_out, endpoint=False)
+            out = np.empty((n_out, pts.shape[1]), dtype=float)
+            for d_idx in range(pts.shape[1]):
+                out[:, d_idx] = np.interp(targets, cum, closed[:, d_idx])
+            return out
+
+        if p == "freeform_loft":
+            profiles = fr.get("profiles_xy_or_xyz_m")
+            heights_m = fr.get("heights_m")
+            ruled = bool(fr.get("ruled", True))
+            if not profiles or len(profiles) < 2:
+                return loft([rectangle(w, h, -t / 2), rectangle(w, h, t / 2)], ruled=ruled)
+            has_z = len(profiles[0][0]) >= 3
+            if not has_z:
+                if heights_m is None:
+                    heights_m = [float(i) * 3.5 for i in range(len(profiles))]
+                if len(heights_m) != len(profiles):
+                    raise ValueError("heights_m length must match profiles length.")
+            raw_loops = [_dedupe_2d(np.asarray(pr, dtype=float)) for pr in profiles]
+            n_target = max(len(pr) for pr in raw_loops)
+            same_count = len({len(pr) for pr in raw_loops}) == 1
+            builder = BRepOffsetAPI_ThruSections(True, ruled, 1e-4)
+            for idx, loop in enumerate(raw_loops):
+                loop_n = loop if same_count else _resample_loop(loop, n_target)
+                if _signed_area_xy(loop_n[:, :2]) < 0.0:
+                    loop_n = loop_n[::-1].copy()
+                z_mm = 0.0 if has_z else float(heights_m[idx]) * 1000.0
+                poly = BRepBuilderAPI_MakePolygon()
+                for pt in loop_n:
+                    poly.Add(
+                        gp_Pnt(
+                            float(pt[0]) * 1000.0,
+                            float(pt[1]) * 1000.0,
+                            float(pt[2]) * 1000.0 if has_z else z_mm,
+                        )
+                    )
+                poly.Close()
+                builder.AddWire(poly.Wire())
+            builder.Build()
+            if not builder.IsDone():
+                raise ValueError("OCP ThruSections loft failed.")
+            return builder.Shape()
+
+        if p == "freeform_revolve":
+            prof_rz = fr.get("profile_rz_m")
+            if not prof_rz or len(prof_rz) < 3:
+                prof_rz = [[max(0.5, w * 0.00025), -h * 0.0005], [max(0.8, w * 0.0005), -h * 0.0005], [max(0.8, w * 0.0005), h * 0.0005], [max(0.5, w * 0.00025), h * 0.0005]]
+            pts_rz = _dedupe_2d(np.asarray(prof_rz, dtype=float))
+            if np.any(pts_rz[:, 0] < -1e-9):
+                raise ValueError("profile_rz_m radial coordinates must be >= 0.")
+            pts_rz = np.column_stack([np.maximum(0.0, pts_rz[:, 0]), pts_rz[:, 1]])
+            if _signed_area_xy(pts_rz) < 0.0:
+                pts_rz = pts_rz[::-1].copy()
+            angle_deg = float(fr.get("angle_deg", 360.0))
+            axis_name = str(fr.get("axis", "z")).lower()
+            poly = BRepBuilderAPI_MakePolygon()
+            for r_m, z_m in pts_rz:
+                r_mm, z_mm = float(r_m) * 1000.0, float(z_m) * 1000.0
+                if axis_name == "z":
+                    poly.Add(gp_Pnt(r_mm, 0.0, z_mm))
+                elif axis_name == "y":
+                    poly.Add(gp_Pnt(r_mm, z_mm, 0.0))
+                else:
+                    poly.Add(gp_Pnt(z_mm, r_mm, 0.0))
+            poly.Close()
+            face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+            dir_map = {"x": gp_Dir(1, 0, 0), "y": gp_Dir(0, 1, 0), "z": gp_Dir(0, 0, 1)}
+            ax = gp_Ax1(gp_Pnt(0.0, 0.0, 0.0), dir_map.get(axis_name, gp_Dir(0, 0, 1)))
+            return BRepPrimAPI_MakeRevol(face, ax, math.radians(angle_deg), True).Shape()
+
+        if p == "freeform_sweep":
+            sec_raw = fr.get("section_xy_m") or [[-w / 2000.0, -h / 2000.0], [w / 2000.0, -h / 2000.0], [w / 2000.0, h / 2000.0], [-w / 2000.0, h / 2000.0]]
+            spine_raw = fr.get("spine_points_m") or [[-max(1.0, length / 2000.0), 0.0, 0.0], [max(1.0, length / 2000.0), 0.0, 0.0]]
+            twist_deg = float(fr.get("twist_deg") or 0.0)
+            sec = _dedupe_2d(np.asarray(sec_raw, dtype=float))[:, :2] * 1000.0
+            if _signed_area_xy(sec) < 0.0:
+                sec = sec[::-1].copy()
+            pts_spine = np.asarray(spine_raw, dtype=float) * 1000.0
+            if len(pts_spine) < 2:
+                raise ValueError("freeform_sweep requires at least 2 spine points.")
+            clean_spine = [pts_spine[0]]
+            for pt in pts_spine[1:]:
+                if float(np.linalg.norm(pt - clean_spine[-1])) > 1e-4:
+                    clean_spine.append(pt)
+            if len(clean_spine) < 2:
+                raise ValueError("freeform_sweep spine_points has zero length.")
+
+            if len(clean_spine) == 2:
+                edge = BRepBuilderAPI_MakeEdge(
+                    gp_Pnt(float(clean_spine[0][0]), float(clean_spine[0][1]), float(clean_spine[0][2])),
+                    gp_Pnt(float(clean_spine[1][0]), float(clean_spine[1][1]), float(clean_spine[1][2])),
+                ).Edge()
+                curve, u_min, u_max = BRep_Tool.Curve_s(edge)
+            else:
+                spine_arr = np.asarray(clean_spine, dtype=float)
+                if len(spine_arr) >= 4:
+                    from scipy.interpolate import CubicSpline
+
+                    seg_d = np.linalg.norm(np.diff(spine_arr, axis=0), axis=1)
+                    s_raw = np.concatenate([[0.0], np.cumsum(seg_d)])
+                    u_raw = s_raw / max(1e-6, float(s_raw[-1]))
+                    cs = CubicSpline(u_raw, spine_arr, axis=0, bc_type="natural")
+                    sampled = cs(np.linspace(0.0, 1.0, 33))
+                else:
+                    sampled = spine_arr
+                arr = Array1_gp_Pnt(1, len(sampled))
+                for i, pt in enumerate(sampled, 1):
+                    arr.SetValue(i, gp_Pnt(float(pt[0]), float(pt[1]), float(pt[2])))
+                curve = GeomAPI_PointsToBSpline(arr).Curve()
+                edge = BRepBuilderAPI_MakeEdge(curve).Edge()
+                u_min, u_max = curve.FirstParameter(), curve.LastParameter()
+
+            path = BRepBuilderAPI_MakeWire(edge).Wire()
+            builder = BRepOffsetAPI_MakePipeShell(path)
+            builder.SetMode(False)
+            n_sec = 1 if (len(clean_spine) == 2 and abs(twist_deg) <= 1e-6) else max(9, min(25, len(clean_spine) * 4))
+            n_cur = b_cur = t_cur = None
+            for k in range(n_sec):
+                frac = k / max(1, n_sec - 1) if n_sec > 1 else 0.0
+                u = u_min + (u_max - u_min) * frac
+                pt_c = gp_Pnt()
+                vec_t = gp_Vec()
+                curve.D1(u, pt_c, vec_t)
+                if vec_t.Magnitude() <= 1e-9:
+                    raise ValueError("Degenerate sweep spine tangent.")
+                vec_t.Normalize()
+                t_next = np.array([vec_t.X(), vec_t.Y(), vec_t.Z()], dtype=float)
+                if k == 0 or n_cur is None or t_cur is None:
+                    ref = np.array([1.0, 0.0, 0.0]) if abs(t_next[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+                    n_cur = np.cross(t_next, ref)
+                    n_cur /= np.linalg.norm(n_cur)
+                    b_cur = np.cross(t_next, n_cur)
+                else:
+                    cr = np.cross(t_cur, t_next)
+                    s_v = float(np.linalg.norm(cr))
+                    c_v = float(np.dot(t_cur, t_next))
+                    if s_v > 1e-9:
+                        k_mat = np.array(
+                            [
+                                [0.0, -cr[2], cr[1]],
+                                [cr[2], 0.0, -cr[0]],
+                                [-cr[1], cr[0], 0.0],
+                            ],
+                            dtype=float,
+                        )
+                        rot = np.eye(3) + k_mat + (k_mat @ k_mat) * ((1.0 - c_v) / (s_v * s_v))
+                        n_cur = rot @ n_cur
+                        n_cur -= np.dot(n_cur, t_next) * t_next
+                        n_cur /= np.linalg.norm(n_cur)
+                        b_cur = np.cross(t_next, n_cur)
+                t_cur = t_next
+                tw = math.radians(twist_deg * frac)
+                n_rot = math.cos(tw) * n_cur + math.sin(tw) * b_cur
+                b_rot = -math.sin(tw) * n_cur + math.cos(tw) * b_cur
+                c_arr = np.array([pt_c.X(), pt_c.Y(), pt_c.Z()], dtype=float)
+                poly = BRepBuilderAPI_MakePolygon()
+                for sx_mm, sy_mm in sec:
+                    p3 = c_arr + float(sx_mm) * n_rot + float(sy_mm) * b_rot
+                    poly.Add(gp_Pnt(float(p3[0]), float(p3[1]), float(p3[2])))
+                poly.Close()
+                if n_sec == 1:
+                    builder.Add(poly.Wire())
+                else:
+                    builder.Add(poly.Wire(), BRepBuilderAPI_MakeVertex(pt_c).Vertex(), False, False)
+            builder.Build()
+            if not builder.IsDone() or not builder.MakeSolid():
+                raise ValueError("OCP MakePipeShell sweep failed.")
+            return builder.Shape()
+
+        if p == "freeform_shell":
+            grid_m = fr.get("shell_grid_m") or g.get("shell_grid")
+            thk_mm = max(20.0, float(fr.get("shell_thickness_mm") or t or 120.0))
+            if grid_m and len(grid_m) >= 2:
+                return grid_solid(np.asarray(grid_m, dtype=float) * 1000.0, thk_mm)
+            return grid_solid(
+                [
+                    [(x, y, 0.4 * x * y / max(1.0, w)) for x in np.linspace(-w / 2, w / 2, 7)]
+                    for y in np.linspace(-h / 2, h / 2, 7)
+                ],
+                thk_mm,
+            )
+
+        if p == "freeform_boolean":
+            bop = str(fr.get("boolean_op") or "difference").lower()
+            spec_a = fr.get("shape_a") or {"kind": "box", "size_m": [w / 1000.0, h / 1000.0, t / 1000.0]}
+            spec_b = fr.get("shape_b") or {"kind": "box", "size_m": [w / 2000.0, h / 2000.0, (t + 100.0) / 1000.0]}
+
+            def _build_bool_part(spec: dict):
+                kind = str(spec.get("kind") or "box").lower()
+                c = [float(v) * 1000.0 for v in (spec.get("center_m") or spec.get("center") or (0.0, 0.0, 0.0))]
+                if kind == "box":
+                    sz = [float(v) * 1000.0 for v in (spec.get("size_m") or spec.get("size") or (1.0, 1.0, 1.0))]
+                    return box(sz[0], sz[1], sz[2], tuple(c))
+                if kind == "cylinder":
+                    rad_mm = float(spec.get("radius_m") or 1.0) * 1000.0
+                    h_mm = float(spec.get("height_m") or 1.0) * 1000.0
+                    return cylinder(rad_mm, h_mm, tuple(c), Z)
+                if kind == "twisted_tower":
+                    tw_w = float(spec.get("width_m") or 12.0) * 1000.0
+                    tw_d = float(spec.get("depth_m") or 12.0) * 1000.0
+                    tw_h = float(spec.get("height_m") or 30.0) * 1000.0
+                    twist_d = float(spec.get("total_twist_deg") or 60.0)
+                    taper_r = float(spec.get("taper_ratio") or 1.0)
+                    n_rings = max(2, int(spec.get("storeys") or 10))
+                    hw, hd = 0.5 * tw_w, 0.5 * tw_d
+                    rect = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+                    secs = []
+                    for k in range(n_rings + 1):
+                        frac = k / n_rings
+                        ang = math.radians(twist_d * frac)
+                        sc = 1.0 + (taper_r - 1.0) * frac
+                        ca, sa = math.cos(ang), math.sin(ang)
+                        secs.append([
+                            (c[0] + (rx * sc) * ca - (ry * sc) * sa, c[1] + (rx * sc) * sa + (ry * sc) * ca, c[2] - 0.5 * tw_h + tw_h * frac)
+                            for rx, ry in rect
+                        ])
+                    return loft(secs, ruled=True)
+                verts_raw = spec.get("vertices_m") or spec.get("vertices")
+                if kind == "mesh" and verts_raw is not None and spec.get("faces"):
+                    verts_mm = np.asarray(verts_raw, dtype=float) * 1000.0 + np.asarray(c, dtype=float)
+                    sew = BRepBuilderAPI_Sewing(1e-2)
+                    for tri in spec["faces"]:
+                        a_p, b_p, c_p = verts_mm[int(tri[0])], verts_mm[int(tri[1])], verts_mm[int(tri[2])]
+                        if float(np.linalg.norm(np.cross(b_p - a_p, c_p - a_p))) <= 1e-3:
+                            continue
+                        poly = BRepBuilderAPI_MakePolygon(
+                            gp_Pnt(float(a_p[0]), float(a_p[1]), float(a_p[2])),
+                            gp_Pnt(float(b_p[0]), float(b_p[1]), float(b_p[2])),
+                            gp_Pnt(float(c_p[0]), float(c_p[1]), float(c_p[2])),
+                            True,
+                        )
+                        if poly.IsDone():
+                            fc = BRepBuilderAPI_MakeFace(poly.Wire(), True)
+                            if fc.IsDone():
+                                sew.Add(fc.Face())
+                    sew.Perform()
+                    exp = TopExp_Explorer(sew.SewedShape(), TopAbs_SHELL)
+                    if exp.More():
+                        ms = BRepBuilderAPI_MakeSolid(TopoDS.Shell(exp.Current()))
+                        if ms.IsDone():
+                            fixer = ShapeFix_Solid(ms.Solid())
+                            fixer.Perform()
+                            return fixer.Solid()
+                raise ValueError(f"Unsupported freeform_boolean primitive kind '{kind}'")
+
+            sa = _build_bool_part(spec_a)
+            sb = _build_bool_part(spec_b)
+            if bop == "union":
+                algo = BRepAlgoAPI_Fuse(sa, sb)
+            elif bop == "intersection":
+                algo = BRepAlgoAPI_Common(sa, sb)
+            else:
+                algo = BRepAlgoAPI_Cut(sa, sb)
+            algo.SetRunParallel(False)
+            algo.Build()
+            if not algo.IsDone():
+                raise ValueError(f"OCP freeform_boolean '{bop}' failed.")
+            return algo.Shape()
+
+        raise ValueError(f"Unsupported freeform profile {p}")

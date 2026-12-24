@@ -18,7 +18,7 @@ export default function SiteUtilities() {
     window.addEventListener("resize", update);
     return () => { window.removeEventListener("scroll", update); window.removeEventListener("resize", update); };
   }, []);
-  if (pathname === "/projects/new" || pathname?.includes("/workspace")) return null;
+  if (pathname === "/projects/new" || pathname?.includes("/workspace") || pathname?.includes("/studios/")) return null;
   return <><div className="site-scroll-progress" style={{ transform: `scaleX(${progress / 100})` }} aria-hidden="true" />
     {progress > 8 && (
       <div className="site-utilities" aria-label="Page utilities">

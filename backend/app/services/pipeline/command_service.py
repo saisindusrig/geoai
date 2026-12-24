@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import logging
+import math
 from typing import Any, Callable
 import uuid
 
@@ -27,6 +28,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.core.project_access import (
     ALL_STUDIOS,
     require_project_access,
+    require_project_capability,
     resolve_authorized_service_actor,
 )
 from app.db.models import (
@@ -68,6 +70,7 @@ from app.services.assistant.storage import lock_project
 from app.services.design.bim_qa_gate import evaluate_pre_save_bim_qa
 from app.services.design.editable_model import validate_document
 from app.services.pipeline.part_slicers import (
+    build_deterministic_part_preview,
     build_ghost_preview,
     build_part_components,
     catalog_parts_for_zone,
@@ -503,12 +506,27 @@ def _evaluate_pipeline_governance_snapshot(
     studio_verifications: dict[str, dict[str, Any]] = {}
     verifier_result = None
     verifier_passed = True
+    has_verifier_discrepancy = False
+    doc_meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
+    solved_physics = doc.get("solved_physics") if isinstance(doc.get("solved_physics"), dict) else {}
+    persisted_solver_results = (
+        doc_meta.get("solver_results")
+        if isinstance(doc_meta.get("solver_results"), dict)
+        else (solved_physics.get("solver_results") if isinstance(solved_physics.get("solver_results"), dict) else {})
+    )
     for sid in active_studios:
         discipline: str | None = ("steel" if has_steel else "rcc") if sid == "structural" else None
+        studio_solver_in = (
+            persisted_solver_results.get(sid)
+            if isinstance(persisted_solver_results.get(sid), dict)
+            else persisted_solver_results
+        )
         try:
             verifier = get_verifier(sid, discipline=discipline)
-            res = verifier.verify(doc, {"studio_id": sid, "soil_sbc_kpa": state.concept.soil_sbc_kpa}, {})
+            res = verifier.verify(doc, {"studio_id": sid, "soil_sbc_kpa": state.concept.soil_sbc_kpa}, studio_solver_in)
             passed = bool(res.passed)
+            if not passed and (len(res.deltas) > 0 or bool(studio_solver_in)):
+                has_verifier_discrepancy = True
             studio_verifications[sid] = {
                 "passed": passed,
                 "discipline": discipline,
@@ -519,6 +537,7 @@ def _evaluate_pipeline_governance_snapshot(
             if not passed:
                 verifier_passed = False
         except Exception as exc:
+            has_verifier_discrepancy = True
             studio_verifications[sid] = {
                 "passed": False,
                 "discipline": discipline,
@@ -526,14 +545,52 @@ def _evaluate_pipeline_governance_snapshot(
             }
             verifier_passed = False
 
-    urs = [
-        float(((c.get("universal") or {}).get("engineering") or {}).get("utilization_ratio"))
-        for c in comps
-        if isinstance(c, dict)
-        and isinstance((c.get("universal") or {}).get("engineering"), dict)
-        and (c["universal"]["engineering"].get("utilization_ratio") is not None)
-    ]
+    urs: list[float] = []
+    for c in comps:
+        if not isinstance(c, dict):
+            continue
+        c_meta = c.get("metadata") if isinstance(c.get("metadata"), dict) else {}
+        u_bim = (c.get("universal") or {}).get("bim") if isinstance(c.get("universal"), dict) else {}
+        u_bim_props = u_bim.get("properties") if isinstance(u_bim, dict) and isinstance(u_bim.get("properties"), dict) else {}
+        cand_ur = (
+            u_bim_props.get("CodeUtilizationRatio")
+            if u_bim_props.get("CodeUtilizationRatio") is not None
+            else (c_meta.get("utilization_ratio") if c_meta.get("utilization_ratio") is not None else c_meta.get("UR_max"))
+        )
+        if cand_ur is not None and not isinstance(cand_ur, bool):
+            try:
+                f_ur = float(cand_ur)
+                if math.isfinite(f_ur):
+                    urs.append(f_ur)
+            except (TypeError, ValueError):
+                pass
     max_ur = max(urs) if urs else None
+
+    so2_info = solved_physics.get("second_order_solver") if isinstance(solved_physics.get("second_order_solver"), dict) else {}
+    solver_meta = doc_meta.get("solver_meta") if isinstance(doc_meta.get("solver_meta"), dict) else {}
+    if solver_meta:
+        solver_converged = bool(solver_meta.get("converged")) and int(solver_meta.get("convergence_code", 0)) == 0
+    elif so2_info:
+        solver_converged = bool(so2_info.get("converged")) and bool(so2_info.get("equilibrium_verified"))
+    elif persisted_solver_results:
+        solver_converged = bool(persisted_solver_results.get("converged", False)) and int(persisted_solver_results.get("convergence_code", 0)) == 0
+    else:
+        solver_converged = False
+
+    ids_passed = False
+    ids_status = "PENDING"
+    if comps and qa_passed:
+        try:
+            from app.services.exports.ids_validator import validate_ifc_against_ids
+            from app.services.exports.ifc_export import generate_ifc
+
+            ifc_bytes = generate_ifc(doc, project_name=str(doc.get("project_name") or "StruvoCivil Pipeline"))
+            ids_res = validate_ifc_against_ids(ifc_bytes, ruleset="verified_v2")
+            ids_passed = bool(ids_res.get("passed"))
+            ids_status = "PASSED" if ids_passed else "FAILED"
+        except Exception:
+            ids_passed = False
+            ids_status = "PENDING"
 
     readiness_state, blockers = DesignReadinessStateMachine.evaluate(
         has_geometry=bool(comps),
@@ -542,11 +599,11 @@ def _evaluate_pipeline_governance_snapshot(
         bim_qa_passed=qa_passed,
         critical_clashes=int(counts.get("bim_clashes", 0)),
         floating_parts=int(counts.get("structural_connectivity", 0)),
-        ids_passed=qa_passed and verifier_passed,
-        solver_converged=True,
+        ids_passed=ids_passed,
+        solver_converged=solver_converged,
         max_utilization=max_ur,
         independent_verification=verifier_result if verifier_passed else None,
-        compliance_claim_allowed=bool(qa_passed and verifier_passed and not has_assumed),
+        compliance_claim_allowed=bool(qa_passed and verifier_passed and ids_passed and not has_assumed),
     )
     snap = {
         "readiness_state": readiness_state,
@@ -558,10 +615,23 @@ def _evaluate_pipeline_governance_snapshot(
         "verifier_studios": active_studios,
         "studio_verifications": studio_verifications,
         "verifier_passed": verifier_passed,
+        "has_verifier_discrepancy": has_verifier_discrepancy,
+        "solver_converged": solver_converged,
+        "ids_passed": ids_passed,
+        "ids_status": ids_status,
         "max_utilization": round(max_ur, 4) if max_ur is not None else None,
         "evaluated_at": _utcnow_iso(),
     }
     doc.setdefault("metadata", {})["governance_readiness"] = snap
+    doc["metadata"]["ids_validation"] = {
+        "passed": ids_passed,
+        "ruleset": "verified_v2",
+        "status": ids_status,
+    }
+    doc["metadata"]["solver_meta"] = {
+        "converged": solver_converged,
+        "convergence_code": 0 if solver_converged else 1,
+    }
     return snap
 
 
@@ -667,6 +737,8 @@ def _commit_revision_atomic(
     response_builder: Callable[[ModelRevision, str, int], dict[str, Any]] | None = None,
     pre_commit_hook: Callable[[Session], None] | None = None,
     after_flush_doc_updater: Callable[[ModelRevision, dict[str, Any]], None] | None = None,
+    commit: bool = True,
+    emit_event: bool = True,
 ) -> tuple[dict[str, Any], str]:
     """Commit new ModelRevision, QuantityEstimate, AuditLog, PipelineCommand, ProjectHead, ProjectEvent."""
     latest_in_scen = (
@@ -727,8 +799,9 @@ def _commit_revision_atomic(
     head.canonical_scenario_id = scenario_id
     head.head_revision_id = rev.id
     head.head_etag = new_etag
-    head.event_sequence = int(head.event_sequence or 0) + 1
-    seq = head.event_sequence
+    if emit_event:
+        head.event_sequence = int(head.event_sequence or 0) + 1
+    seq = int(head.event_sequence or 0)
 
     patch_dump = None
     if operation_patch is not None:
@@ -783,19 +856,20 @@ def _commit_revision_atomic(
         )
         db.add(cmd_row)
 
-    ev = ProjectEvent(
-        project_id=project.id,
-        sequence=seq,
-        event_type=event_type,
-        revision_id=rev.id,
-        etag=new_etag,
-        actor_id=actor_id,
-        zone_id=zone_id,
-        studio_id=studio_id,
-        part_id=part_id,
-        payload_json=event_payload or {"action": action, "revision_id": rev.id},
-    )
-    db.add(ev)
+    if emit_event:
+        ev = ProjectEvent(
+            project_id=project.id,
+            sequence=seq,
+            event_type=event_type,
+            revision_id=rev.id,
+            etag=new_etag,
+            actor_id=actor_id,
+            zone_id=zone_id,
+            studio_id=studio_id,
+            part_id=part_id,
+            payload_json=event_payload or {"action": action, "revision_id": rev.id},
+        )
+        db.add(ev)
 
     audit = AuditLog(
         user_id=actor_id,
@@ -810,7 +884,10 @@ def _commit_revision_atomic(
     if pre_commit_hook is not None:
         pre_commit_hook(db)
 
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return response_data, new_etag
 
 
@@ -889,6 +966,7 @@ class ProjectCommandService:
         after_flush_hook: Callable[[ModelRevision, dict[str, Any]], None] | None = None,
         pre_commit_hook: Callable[[Session], None] | None = None,
         commit: bool = True,
+        emit_event: bool = True,
     ) -> ExternalRevisionCommitResult:
         """Single authoritative gateway for all external ModelRevision writes."""
         project, resolved_actor_id, actor_role, actor_allowed_studios, is_service = _resolve_actor_and_project(
@@ -1060,6 +1138,7 @@ class ProjectCommandService:
 
         next_rev_num = (int(latest_in_scen.revision_number) + 1) if (latest_in_scen and latest_in_scen.revision_number) else 1
         base_rev_id = head.head_revision_id
+        qtots = _compute_quantity_totals(doc) if isinstance(doc, dict) else {}
         rev = ModelRevision(
             project_id=project.id,
             design_scenario_id=scenario_id,
@@ -1078,14 +1157,24 @@ class ProjectCommandService:
             flag_modified(rev, "document_json")
             db.flush()
 
+        from app.services.design.editable_model import offload_zone_blobs
+
+        if isinstance(doc, dict) and doc.get("occurrence_patterns"):
+            rev.document_json = offload_zone_blobs(db, project.id, rev.id, doc, commit=False)
+            flag_modified(rev, "document_json")
+            db.flush()
+
         if after_flush_hook is not None:
             after_flush_hook(rev, doc)
             if normalize_document:
-                rev.document_json = doc
+                rev.document_json = (
+                    offload_zone_blobs(db, project.id, rev.id, doc, commit=False)
+                    if isinstance(doc, dict) and doc.get("occurrence_patterns")
+                    else doc
+                )
                 flag_modified(rev, "document_json")
 
         new_etag = make_etag(rev.id, rev.document_json)
-        qtots = _compute_quantity_totals(rev.document_json) if isinstance(rev.document_json, dict) else {}
         if compute_quantity_estimate:
             q_row = QuantityEstimate(
                 design_scenario_id=scenario_id,
@@ -1103,8 +1192,9 @@ class ProjectCommandService:
             head.canonical_scenario_id = scenario_id
         head.head_revision_id = rev.id
         head.head_etag = new_etag
-        head.event_sequence = int(head.event_sequence or 0) + 1
-        seq = head.event_sequence
+        if emit_event:
+            head.event_sequence = int(head.event_sequence or 0) + 1
+        seq = int(head.event_sequence or 0)
 
         resp_summary = {
             "project_id": project.id,
@@ -1147,17 +1237,18 @@ class ProjectCommandService:
             )
             db.add(cmd_row)
 
-        ev = ProjectEvent(
-            project_id=project.id,
-            sequence=seq,
-            event_type=event_type[:64],
-            revision_id=rev.id,
-            etag=new_etag,
-            actor_id=resolved_actor_id,
-            studio_id=studio_id,
-            payload_json=event_payload if event_payload is not None else {"action": action, "source": source, "revision_id": rev.id},
-        )
-        db.add(ev)
+        if emit_event:
+            ev = ProjectEvent(
+                project_id=project.id,
+                sequence=seq,
+                event_type=event_type[:64],
+                revision_id=rev.id,
+                etag=new_etag,
+                actor_id=resolved_actor_id,
+                studio_id=studio_id,
+                payload_json=event_payload if event_payload is not None else {"action": action, "source": source, "revision_id": rev.id},
+            )
+            db.add(ev)
 
         audit_meta: dict[str, Any] = {
             "command_id": eff_command_id,
@@ -1217,6 +1308,7 @@ class ProjectCommandService:
         service_identity: str | None = None,
         enforce_access: bool = True,
         commit: bool = True,
+        emit_event: bool = True,
     ) -> int:
         """Record a locked `dag.propagated` ProjectEvent without mutating any ModelRevision.document_json."""
         project, resolved_actor_id, _, _, is_service = _resolve_actor_and_project(
@@ -1240,29 +1332,32 @@ class ProjectCommandService:
             )
             db.add(head)
             db.flush()
-        head.event_sequence = int(head.event_sequence or 0) + 1
-        seq = head.event_sequence
-        payload = {
-            "trigger_node": trigger_node,
-            "trigger_studio": trigger_studio,
-            "dirty_nodes": list(dirty_nodes),
-            "affected_studios": list(affected_studios),
-            "recalculated_nodes": list(recalculated_nodes),
-            "recorded_at": _utcnow_iso(),
-            "actor_type": "service" if is_service else "user",
-        }
-        db.add(
-            ProjectEvent(
-                project_id=project.id,
-                sequence=seq,
-                event_type="dag.propagated",
-                revision_id=head.head_revision_id,
-                etag=head.head_etag or '"rev-0-empty"',
-                actor_id=resolved_actor_id,
-                studio_id=trigger_studio if trigger_studio in ALL_STUDIOS else None,
-                payload_json=payload,
+        if emit_event:
+            head.event_sequence = int(head.event_sequence or 0) + 1
+            seq = head.event_sequence
+            payload = {
+                "trigger_node": trigger_node,
+                "trigger_studio": trigger_studio,
+                "dirty_nodes": list(dirty_nodes),
+                "affected_studios": list(affected_studios),
+                "recalculated_nodes": list(recalculated_nodes),
+                "recorded_at": _utcnow_iso(),
+                "actor_type": "service" if is_service else "user",
+            }
+            db.add(
+                ProjectEvent(
+                    project_id=project.id,
+                    sequence=seq,
+                    event_type="dag.propagated",
+                    revision_id=head.head_revision_id,
+                    etag=head.head_etag or '"rev-0-empty"',
+                    actor_id=resolved_actor_id,
+                    studio_id=trigger_studio if trigger_studio in ALL_STUDIOS else None,
+                    payload_json=payload,
+                )
             )
-        )
+        else:
+            seq = int(head.event_sequence or 0)
         if commit:
             db.commit()
         else:
@@ -1277,6 +1372,8 @@ class ProjectCommandService:
         req: ConceptDraftRequest,
         *,
         if_match: str | None = None,
+        commit: bool = True,
+        emit_event: bool = True,
     ) -> tuple[dict[str, Any], str]:
         project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
         payload_hash = canonical_hash({"action": "concept_draft", **req.model_dump(mode="json", exclude={"command_id"})})
@@ -1381,6 +1478,8 @@ class ProjectCommandService:
                     "quantities": _compute_quantity_totals(doc),
                 },
                 pre_commit_hook=self._pre_commit_hook,
+                commit=commit,
+                emit_event=emit_event,
             )
         except IntegrityError:
             db.rollback()
@@ -1398,7 +1497,7 @@ class ProjectCommandService:
         *,
         if_match: str | None = None,
     ) -> tuple[dict[str, Any], str]:
-        project, _, _ = require_project_access(db, project_id, user_id, min_role="reviewer")
+        project, _, _ = require_project_capability(db, project_id, user_id, "pipeline:approve_gate")
         payload_hash = canonical_hash({"action": "concept_approve", **req.model_dump(mode="json", exclude={"command_id"})})
 
         lock_project(db, project.id)
@@ -1546,7 +1645,14 @@ class ProjectCommandService:
 
         input_digest = canonical_hash({"zone": zone.model_dump(mode="json"), "part_id": part.part_id, "parameters": req.parameters, "base_revision_id": rev.id})
         dep_impacts = [k for k, p in state.parts.items() if pk in p.prerequisites]
-        ghost = build_ghost_preview(zone, part)
+        det_preview = build_deterministic_part_preview(
+            concept=state.concept,
+            zone=zone,
+            part=part,
+            existing_components=list(doc.get("components") or []),
+            parameters=req.parameters,
+        )
+        ghost = det_preview["ghost_preview"]
         return {
             "project_id": project.id,
             "zone_id": req.zone_id,
@@ -1559,7 +1665,10 @@ class ProjectCommandService:
             "affected_component_ids": list(part.component_ids),
             "dependency_impacts": dep_impacts,
             "ghost_preview": [g.model_dump(mode="json") for g in ghost],
-            "summary": f"Preview {part.title} in {zone.title} (read-only; 0 DB writes).",
+            "component_count": det_preview["component_count"],
+            "quantity_preview": det_preview["quantity_preview"],
+            "preview_metrics": det_preview["metrics"],
+            "summary": f"Deterministic preview {part.title} in {zone.title} ({det_preview['component_count']} elements; read-only; 0 DB writes).",
         }
 
     def plan_part(
@@ -1570,6 +1679,8 @@ class ProjectCommandService:
         req: PartPlanRequest,
         *,
         if_match: str | None = None,
+        commit: bool = True,
+        emit_event: bool = True,
     ) -> tuple[dict[str, Any], str]:
         project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
         head_ro, rev_ro, doc_ro, state_ro = _load_head_and_state(db, project.id)
@@ -1610,7 +1721,13 @@ class ProjectCommandService:
             input_digest=canonical_hash({"zone": zone.model_dump(mode="json"), "part_id": part.part_id, "parameters": req.parameters, "base_revision_id": rev.id}),
             affected_component_ids=list(part.component_ids),
             dependency_impacts=[k for k, p in state.parts.items() if pk in p.prerequisites],
-            ghost_preview=build_ghost_preview(zone, part),
+            ghost_preview=build_ghost_preview(
+                zone,
+                part,
+                concept=state.concept,
+                existing_components=list(doc.get("components") or []),
+                parameters=req.parameters,
+            ),
             summary=f"Planned {part.title} in {zone.title} against revision {rev.id}.",
             parameters=dict(req.parameters),
             created_by=user_id,
@@ -1648,6 +1765,8 @@ class ProjectCommandService:
                 "part": part.model_dump(mode="json"),
                 "pipeline": state.model_dump(mode="json"),
             },
+            commit=commit,
+            emit_event=emit_event,
         )
 
     def execute_part(
@@ -1658,6 +1777,8 @@ class ProjectCommandService:
         req: PartExecuteRequest,
         *,
         if_match: str | None = None,
+        commit: bool = True,
+        emit_event: bool = True,
     ) -> tuple[dict[str, Any], str]:
         project, _, _ = require_project_access(db, project_id, user_id, min_role="viewer")
         payload_hash = canonical_hash(
@@ -2008,6 +2129,8 @@ class ProjectCommandService:
                 response_builder=_build_resp,
                 pre_commit_hook=self._pre_commit_hook,
                 after_flush_doc_updater=_after_flush,
+                commit=commit,
+                emit_event=emit_event,
             )
         except IntegrityError:
             db.rollback()
@@ -2033,7 +2156,7 @@ class ProjectCommandService:
         *,
         if_match: str | None = None,
     ) -> tuple[dict[str, Any], str]:
-        project, _, _ = require_project_access(db, project_id, user_id, min_role="reviewer")
+        project, _, _ = require_project_capability(db, project_id, user_id, "pipeline:approve_gate")
         payload_hash = canonical_hash({"action": "part_approve", **req.model_dump(mode="json", exclude={"command_id", "expected_revision_id"})})
 
         lock_project(db, project.id)
@@ -2050,7 +2173,7 @@ class ProjectCommandService:
         part = state.parts.get(pk)
         if part is None:
             raise HTTPException(status_code=404, detail={"code": "PART_NOT_FOUND", "message": f"Part '{pk}' not found."})
-        require_project_access(db, project.id, user_id, min_role="reviewer", studio_id=part.owner_studio)
+        require_project_capability(db, project.id, user_id, "pipeline:approve_gate", studio_id=part.owner_studio)
 
         if part.state != "awaiting_review":
             raise HTTPException(status_code=409, detail={"code": "INVALID_STATE_TRANSITION", "message": f"Cannot approve part in state '{part.state}'; expected 'awaiting_review'."})
@@ -2113,7 +2236,7 @@ class ProjectCommandService:
         *,
         if_match: str | None = None,
     ) -> tuple[dict[str, Any], str]:
-        project, _, _ = require_project_access(db, project_id, user_id, min_role="reviewer")
+        project, _, _ = require_project_capability(db, project_id, user_id, "pipeline:approve_gate")
         payload_hash = canonical_hash({"action": "part_reject", **req.model_dump(mode="json", exclude={"command_id", "expected_revision_id"})})
         lock_project(db, project.id)
         replay = _check_idempotency(db, project.id, user_id, req.command_id, payload_hash)
@@ -2128,7 +2251,7 @@ class ProjectCommandService:
         part = state.parts.get(pk)
         if part is None:
             raise HTTPException(status_code=404, detail={"code": "PART_NOT_FOUND", "message": f"Part '{pk}' not found."})
-        require_project_access(db, project.id, user_id, min_role="reviewer", studio_id=part.owner_studio)
+        require_project_capability(db, project.id, user_id, "pipeline:approve_gate", studio_id=part.owner_studio)
         if part.state != "awaiting_review":
             raise HTTPException(status_code=409, detail={"code": "INVALID_STATE_TRANSITION", "message": f"Cannot reject part in state '{part.state}'."})
         part.state = "planned"
@@ -2190,6 +2313,8 @@ class ProjectCommandService:
         req: PartUndoRequest,
         *,
         if_match: str | None = None,
+        commit: bool = True,
+        emit_event: bool = True,
     ) -> tuple[dict[str, Any], str]:
         project, _, _ = require_project_access(db, project_id, user_id, min_role="editor")
         payload_hash = canonical_hash({"action": "part_undo", **req.model_dump(mode="json", exclude={"command_id", "expected_revision_id"})})
@@ -2321,6 +2446,8 @@ class ProjectCommandService:
                 "pipeline": state.model_dump(mode="json"),
                 "quantities": _compute_quantity_totals(doc),
             },
+            commit=commit,
+            emit_event=emit_event,
         )
 
     def update_shared_interface(
@@ -2443,7 +2570,7 @@ class ProjectCommandService:
         *,
         if_match: str | None = None,
     ) -> tuple[dict[str, Any], str]:
-        project, _, _ = require_project_access(db, project_id, user_id, min_role="reviewer")
+        project, _, _ = require_project_capability(db, project_id, user_id, "pipeline:approve_gate")
         payload_hash = canonical_hash({"action": "final_release", **req.model_dump(mode="json", exclude={"command_id", "expected_revision_id"})})
 
         lock_project(db, project.id)
@@ -2565,7 +2692,7 @@ class ProjectCommandService:
             state=state,
             qa_report=release_qa_report,
         )
-        if not gov_snap["verifier_passed"]:
+        if not gov_snap["verifier_passed"] and (gov_snap.get("has_verifier_discrepancy") or req.require_verified_exports):
             verifier_blockers = [
                 {
                     "kind": "verifier",

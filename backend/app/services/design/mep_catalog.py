@@ -540,8 +540,11 @@ def build_mep_component(
     entry = _mep_by_id().get(catalog_id)
     if entry is None:
         raise ValueError(f"Unknown mep catalog_id: {catalog_id}")
-    variant = next((v for v in entry["variants"] if v["variant_id"] == variant_id), None) if variant_id else entry["variants"][0]
-    if variant is None:
+    if variant_id:
+        variant = next((v for v in entry["variants"] if v["variant_id"] == variant_id), None)
+        if variant is None:
+            raise ValueError(f"Unknown variant_id '{variant_id}' for catalog_id '{catalog_id}'")
+    else:
         variant = entry["variants"][0]
 
     ov = dimension_overrides_mm or {}

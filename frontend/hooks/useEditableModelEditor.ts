@@ -10,7 +10,12 @@ import {verifyAuthoringReview,type AuthoringReview,type AuthoringRequest,type Au
 import { useUnsavedChanges } from "./useUnsavedChanges";
 import {boxComponent,primitiveDocument} from '@/lib/supervised-primitive';
 import type {WorkspaceCommand} from '@/lib/workspace-assistant';
-import { documentFromGeometrySpec, estimateDocument } from "@/lib/editable-model";
+import {
+  documentFromGeometrySpec,
+  estimateDocument,
+  expandOccurrencePatterns,
+  findExpandedComponentById,
+} from "@/lib/editable-model";
 import { evaluatedComponent, resolveNativeQuantities, syncHostedOpenings } from "@/lib/native-catalog";
 import { syncUniversalComponentEdits } from "@/lib/hardware-catalog";
 import { regenerateBoltedPlateAssembliesInDoc } from "@/lib/hardware-assemblies";
@@ -32,7 +37,19 @@ import type {
 } from "@/lib/types";
 
 type Tool = "select" | "translate" | "rotate" | "scale";
-type HistoryEntry = { order: number; document: EditableModelDocument };
+export interface JsonPatchOp {
+  op: "add" | "replace" | "remove";
+  path: string;
+  value?: unknown;
+}
+type HistoryEntry = {
+  order: number;
+  forwardPatch: JsonPatchOp[];
+  inversePatch: JsonPatchOp[];
+  byteLength: number;
+};
+const MAX_UNDO_STEPS = 60;
+const MAX_UNDO_BYTES = 50 * 1024 * 1024;
 type RevisionList = { revisions: ModelRevision[] };
 type SaveResult = ModelRevision & { document: EditableModelDocument; impact: ModelImpact; model_url: string };
 type AiPreview = {
@@ -45,6 +62,135 @@ type AiPreview = {
 };
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+function escapePointerToken(token: string): string {
+  return token.replace(/~/g, "~0").replace(/\//g, "~1");
+}
+
+function unescapePointerToken(token: string): string {
+  return token.replace(/~1/g, "/").replace(/~0/g, "~");
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function diffJsonPatch(
+  prev: unknown,
+  next: unknown,
+  basePath = "",
+  forward: JsonPatchOp[] = [],
+  inverse: JsonPatchOp[] = [],
+): { forward: JsonPatchOp[]; inverse: JsonPatchOp[] } {
+  if (Object.is(prev, next)) return { forward, inverse };
+
+  if (Array.isArray(prev) && Array.isArray(next)) {
+    const minLen = Math.min(prev.length, next.length);
+    for (let i = 0; i < minLen; i += 1) {
+      diffJsonPatch(prev[i], next[i], `${basePath}/${i}`, forward, inverse);
+    }
+    if (next.length > prev.length) {
+      for (let i = prev.length; i < next.length; i += 1) {
+        forward.push({ op: "add", path: `${basePath}/${i}`, value: clone(next[i]) });
+      }
+      for (let i = next.length - 1; i >= prev.length; i -= 1) {
+        inverse.push({ op: "remove", path: `${basePath}/${i}` });
+      }
+    } else if (prev.length > next.length) {
+      for (let i = prev.length - 1; i >= next.length; i -= 1) {
+        forward.push({ op: "remove", path: `${basePath}/${i}` });
+      }
+      for (let i = next.length; i < prev.length; i += 1) {
+        inverse.push({ op: "add", path: `${basePath}/${i}`, value: clone(prev[i]) });
+      }
+    }
+    return { forward, inverse };
+  }
+
+  if (isPlainObject(prev) && isPlainObject(next)) {
+    const prevKeys = Object.keys(prev);
+    const nextKeys = Object.keys(next);
+    const prevSet = new Set(prevKeys);
+    const nextSet = new Set(nextKeys);
+
+    for (const k of prevKeys) {
+      const p = `${basePath}/${escapePointerToken(k)}`;
+      if (!nextSet.has(k)) {
+        forward.push({ op: "remove", path: p });
+        inverse.push({ op: "add", path: p, value: clone(prev[k]) });
+      } else {
+        diffJsonPatch(prev[k], next[k], p, forward, inverse);
+      }
+    }
+    for (const k of nextKeys) {
+      if (!prevSet.has(k)) {
+        const p = `${basePath}/${escapePointerToken(k)}`;
+        forward.push({ op: "add", path: p, value: clone(next[k]) });
+        inverse.push({ op: "remove", path: p });
+      }
+    }
+    return { forward, inverse };
+  }
+
+  forward.push({ op: "replace", path: basePath || "/", value: clone(next) });
+  inverse.push({ op: "replace", path: basePath || "/", value: clone(prev) });
+  return { forward, inverse };
+}
+
+function applyJsonPatch<T>(doc: T, ops: JsonPatchOp[]): T {
+  let root: unknown = clone(doc);
+  for (const op of ops) {
+    if (op.path === "" || op.path === "/") {
+      if (op.op === "replace" || op.op === "add") {
+        root = clone(op.value);
+      }
+      continue;
+    }
+    const parts = op.path.split("/").slice(1).map(unescapePointerToken);
+    let cursor: unknown = root;
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      const key = parts[i];
+      if (Array.isArray(cursor)) {
+        cursor = cursor[Number(key)];
+      } else if (isPlainObject(cursor)) {
+        cursor = cursor[key];
+      } else {
+        cursor = undefined;
+      }
+      if (cursor === undefined) break;
+    }
+    const leaf = parts[parts.length - 1];
+    if (Array.isArray(cursor)) {
+      const idx = leaf === "-" ? cursor.length : Number(leaf);
+      if (op.op === "add") {
+        cursor.splice(idx, 0, clone(op.value));
+      } else if (op.op === "replace") {
+        cursor[idx] = clone(op.value);
+      } else if (op.op === "remove") {
+        cursor.splice(idx, 1);
+      }
+    } else if (isPlainObject(cursor)) {
+      if (op.op === "remove") {
+        delete cursor[leaf];
+      } else {
+        cursor[leaf] = clone(op.value);
+      }
+    }
+  }
+  return root as T;
+}
+
+function trimHistoryStack(stack: HistoryEntry[]): { stack: HistoryEntry[]; totalBytes: number } {
+  while (stack.length > MAX_UNDO_STEPS) {
+    stack.shift();
+  }
+  let totalBytes = stack.reduce((acc, entry) => acc + entry.byteLength, 0);
+  while (stack.length > 0 && totalBytes > MAX_UNDO_BYTES) {
+    const dropped = stack.shift();
+    totalBytes -= dropped?.byteLength ?? 0;
+  }
+  return { stack, totalBytes };
+}
 
 export function useEditableModelEditor({
   project,
@@ -94,17 +240,21 @@ export function useEditableModelEditor({
   const aiApproval = useRef<{sequence:number; source:EditableModelDocument; preview:AiPreview} | null>(null);
   const consumedPrimitiveActions = useRef(new Set<string>());
   const [historyState, setHistoryState] = useState<{
-    canUndo: boolean; canRedo: boolean; undoOrder?: number; redoOrder?: number; redoSiteOrder?: number;
-  }>({ canUndo: false, canRedo: false });
+    canUndo: boolean; canRedo: boolean; undoOrder?: number; redoOrder?: number; redoSiteOrder?: number; undoBufferBytes: number;
+  }>({ canUndo: false, canRedo: false, undoBufferBytes: 0 });
   const undoRef = useRef<HistoryEntry[]>([]);
   const redoRef = useRef<HistoryEntry[]>([]);
   const siteEditOrder = useProjectStore(state => state.siteEditOrder);
   const redoSiteEditOrder = useRef(siteEditOrder);
   const refreshHistory = useCallback(() => {
+    const undoBufferBytes =
+      undoRef.current.reduce((acc, item) => acc + item.byteLength, 0) +
+      redoRef.current.reduce((acc, item) => acc + item.byteLength, 0);
     setHistoryState({
       canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0,
       undoOrder: undoRef.current.at(-1)?.order, redoOrder: redoRef.current.at(-1)?.order,
       redoSiteOrder: redoSiteEditOrder.current,
+      undoBufferBytes,
     });
   }, []);
   const localInitialized = useRef(false);
@@ -173,7 +323,7 @@ export function useEditableModelEditor({
       setAlternatives([]);
       setAnalysisResults([]);
       setLastImpact(null);
-      setHistoryState({ canUndo: false, canRedo: false });
+      setHistoryState({ canUndo: false, canRedo: false, undoBufferBytes: 0 });
     });
     if (!project || !scenarioId || localSandbox) {
       queueMicrotask(() => {
@@ -279,11 +429,13 @@ export function useEditableModelEditor({
                 : existing?.independent_verification ?? {
                     verifier_id: `${studioId}_verifier`,
                     verifier_version: "1.0",
-                    passed: Boolean(snapEng.independent_verifier_passed ?? true),
+                    passed: Boolean(snapEng.independent_verifier_passed),
                     global_equilibrium_residual_kn: Number(snapEng.global_equilibrium_residual_kn ?? 0),
                     mass_reconciliation_rel_diff: 0,
                     deltas: [],
-                    blockers: [],
+                    blockers: snapEng.independent_verifier_passed
+                      ? []
+                      : ["Verification pending: independent verifier result missing."],
                   };
             store.setStudioResult(studioId, {
               studio_id: studioId,
@@ -307,7 +459,7 @@ export function useEditableModelEditor({
               bim_qa:
                 snap.bim_qa && typeof snap.bim_qa === "object"
                   ? (snap.bim_qa as { passed: boolean })
-                  : existing?.bim_qa ?? { passed: true },
+                  : existing?.bim_qa ?? { passed: false },
               governance: existing?.governance ?? {
                 readiness_state: readinessState,
                 readiness_blockers: blockers,
@@ -449,13 +601,21 @@ export function useEditableModelEditor({
       delete next.structural_layout!.approval;
     }
     if (document) {
-      undoRef.current.push({ order: nextWorkspaceEditOrder(), document: clone(document) });
+      const { forward, inverse } = diffJsonPatch(document, next);
+      const byteLength = JSON.stringify(forward).length + JSON.stringify(inverse).length;
+      undoRef.current.push({
+        order: nextWorkspaceEditOrder(),
+        forwardPatch: forward,
+        inversePatch: inverse,
+        byteLength,
+      });
+      trimHistoryStack(undoRef.current);
       if (useProjectStore.getState().siteHistoryRedo.length) useProjectStore.setState({ siteHistoryRedo: [] });
     }
-    if (undoRef.current.length > 60) undoRef.current.shift();
     setDocument(next);
     const storeState = useProjectStore.getState();
-    setSelectedIds(ids => ids.filter(id => next.components.some(component => component.id === id && isComponentDisplayVisible(component, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))));
+    const expandedNext = expandOccurrencePatterns(next);
+    setSelectedIds(ids => ids.filter(id => expandedNext.some(component => component.id === id && isComponentDisplayVisible(component, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))));
     redoRef.current = [];
     setDirty(true);
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
@@ -564,8 +724,9 @@ export function useEditableModelEditor({
   const undo = useCallback(() => {
     setAiStatus(null);
     aiSequence.current += 1;
-    const previous = undoRef.current.pop();
-    if (!previous) return;
+    const entry = undoRef.current.pop();
+    if (!entry || !document) return;
+    const previousDoc = applyJsonPatch(document, entry.inversePatch);
     draftVersion.current++; setSavedRevisionId(null); setPlatformPreview(null);
     validationSequence.current += 1;
     setLayoutValidation(null);
@@ -576,34 +737,53 @@ export function useEditableModelEditor({
       redoRef.current = [];
       redoSiteEditOrder.current = currentSiteOrder;
     }
-    if (document) redoRef.current.push({ order: previous.order, document: clone(document) });
-    setDocument(previous.document);
+    redoRef.current.push(entry);
+    trimHistoryStack(redoRef.current);
+    setDocument(previousDoc);
     const storeState = useProjectStore.getState();
-    setSelectedIds((ids) => ids.filter((id) => previous.document.components.some((c) => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))));
-    setDirty(!baseRevision?.document || JSON.stringify(previous.document) !== JSON.stringify(baseRevision.document));
+    const expandedPrev = expandOccurrencePatterns(previousDoc);
+    setSelectedIds((ids) => ids.filter((id) => expandedPrev.some((c) => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))));
+    setDirty(!baseRevision?.document || JSON.stringify(previousDoc) !== JSON.stringify(baseRevision.document));
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
     refreshHistory();
-  }, [refreshHistory, document, localSandbox, baseRevision,setPlatformPreview]);
+  }, [refreshHistory, document, localSandbox, baseRevision, setPlatformPreview]);
 
   const redo = useCallback(() => {
     if (redoSiteEditOrder.current !== useProjectStore.getState().siteEditOrder) return;
     setAiStatus(null);
     aiSequence.current += 1;
-    const next = redoRef.current.pop();
-    if (!next) return;
+    const entry = redoRef.current.pop();
+    if (!entry || !document) return;
+    const nextDoc = applyJsonPatch(document, entry.forwardPatch);
     draftVersion.current++; setSavedRevisionId(null); setPlatformPreview(null);
     validationSequence.current += 1;
     setLayoutValidation(null);
     setLastImpact(null);
     setAiPreview(null);
-    if (document) undoRef.current.push({ order: next.order, document: clone(document) });
-    setDocument(next.document);
+    undoRef.current.push(entry);
+    trimHistoryStack(undoRef.current);
+    setDocument(nextDoc);
     const storeState = useProjectStore.getState();
-    setSelectedIds((ids) => ids.filter((id) => next.document.components.some((c) => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))));
-    setDirty(!baseRevision?.document || JSON.stringify(next.document) !== JSON.stringify(baseRevision.document));
+    const expandedNext = expandOccurrencePatterns(nextDoc);
+    setSelectedIds((ids) => ids.filter((id) => expandedNext.some((c) => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))));
+    setDirty(!baseRevision?.document || JSON.stringify(nextDoc) !== JSON.stringify(baseRevision.document));
     if (localSandbox && !saveBlocked.current) setLocalSaveStatus("saving");
     refreshHistory();
-  }, [refreshHistory, document, localSandbox, baseRevision,setPlatformPreview]);
+  }, [refreshHistory, document, localSandbox, baseRevision, setPlatformPreview]);
+
+  const undoServerPartEdit = useCallback(
+    async (draftId: string) => {
+      if (!projectId || localSandbox) {
+        throw new Error("Server part-edit undo requires a persisted project.");
+      }
+      return api.post<{
+        undone_occurrence_ids?: string[];
+        remaining_undo_steps?: number;
+        undo_stack_bytes?: number;
+      }>(`/api/projects/${projectId}/part-edits/undo`, { draft_id: draftId });
+    },
+    [projectId, localSandbox],
+  );
 
   const duplicateSelected = useCallback(() => {
     if (!document || !selectedIds.length) return;
@@ -694,7 +874,7 @@ export function useEditableModelEditor({
       if (unchanged) setSavedRevisionId(result.id);
       if(unchanged&&draftSource.current==="ai_edit")setAiStatus(`AI changes saved in revision ${result.id} · no engineering approval granted`);
       setAiPreview(null);
-      if (unchanged) { undoRef.current = []; redoRef.current = []; setHistoryState({ canUndo: false, canRedo: false }); }
+      if (unchanged) { undoRef.current = []; redoRef.current = []; setHistoryState({ canUndo: false, canRedo: false, undoBufferBytes: 0 }); }
       aiSequence.current++; validationSequence.current++;
       try { await onSaved(); } catch { if (current()) setRefreshWarning("Revision saved, but project details could not refresh. Your saved revision is confirmed."); }
       return result;
@@ -819,7 +999,8 @@ export function useEditableModelEditor({
     if ((id !== selectedIds[0] || additive && id === selectedIds[0]) && inspectorPendingRef.current && !window.confirm("Discard pending component fields and change selection?")) return;
     if (!id) return setSelectedIds([]);
     const storeState = useProjectStore.getState();
-    if (!document?.components.some(c => c.id === id && isComponentDisplayVisible(c, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds))) return;
+    const targetComp = findExpandedComponentById(document, id);
+    if (!targetComp || !isComponentDisplayVisible(targetComp, storeState.componentVisibilityOverrides, storeState.hiddenComponentIds)) return;
     setSelectedIds((current) => additive
       ? current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
       : [id]);
@@ -1082,7 +1263,10 @@ export function useEditableModelEditor({
     if (document?.components.length && document.components.every(component => component.quantity?.included === false)) return null;
     return lastImpact ?? estimateDocument(document);
   }, [document, lastImpact]);
-  const selected = document?.components.find((item) => item.id === selectedIds[0]) ?? null;
+  const selected = useMemo(() => {
+    if (!document || !selectedIds[0]) return null;
+    return findExpandedComponentById(document, selectedIds[0]);
+  }, [document, selectedIds]);
   const revisionDocument = useCallback(async (id: number) => {
     if (!project || !scenarioId) throw new Error("Open a saved project revision first.");
     const epoch = scopeEpoch.current;
@@ -1111,7 +1295,7 @@ export function useEditableModelEditor({
     validationSequence.current += 1;
     undoRef.current = [];
     redoRef.current = [];
-    setHistoryState({ canUndo: false, canRedo: false });
+    setHistoryState({ canUndo: false, canRedo: false, undoBufferBytes: 0 });
     const restored = clone(baseRevision.document);
     setDocument(restored);
     setSelectedIds((ids) => ids.filter((id) => restored.components.some((c) => c.id === id)));
@@ -1155,16 +1339,17 @@ export function useEditableModelEditor({
   }, [projectId, localSandbox, dirty, setInspectorPending]);
 
   return {
-    document, baseRevision, revisions, selected, selectedIds, select, selectMany: (ids: string[]) => { if(ids[0]!==selectedIds[0]&&inspectorPendingRef.current&&!window.confirm("Discard pending component fields and change selection?"))return; setSelectedIds([...new Set(ids)].filter(id => document?.components.some(component => component.id === id))); }, tool, setTool,
+    document, baseRevision, revisions, selected, selectedIds, select, selectMany: (ids: string[]) => { if(ids[0]!==selectedIds[0]&&inspectorPendingRef.current&&!window.confirm("Discard pending component fields and change selection?"))return; setSelectedIds([...new Set(ids)].filter(id => Boolean(findExpandedComponentById(document, id)))); }, tool, setTool,
     comparison, setComparison, revisionDocument, platformPreview, setPlatformPreview,
     coordinateMode, setCoordinateMode, pivotMode, setPivotMode, rotationSnap, setRotationSnap, scaleSnap, setScaleSnap, editError, setEditError, saveError,
     snapMeters, setSnapMeters, dirty, saving, loading, loadError, saveConflict, saveUnconfirmed, savedRevisionId, refreshWarning, inspectorPending, setInspectorPending,
     retryModelLoad:()=>{if(saving)return; if((dirty||inspectorPending||platformPreview||aiPreview)&&!window.confirm("Discard the current draft and previews and load the latest saved revision?"))return; setModelReadVersion(v=>v+1);}, aiPreview, aiStatus, impact,
     updateComponent, nudgeSelected, transformSelected, duplicateSelected, deleteSelected,
     commitTransforms, replaceDocument, commit, sandboxView, setSandboxView, localSaveStatus, localSaveError, restoreError, localDraft,
-    undo, redo, canUndo: historyState.canUndo, canRedo: historyState.canRedo && historyState.redoSiteOrder === siteEditOrder,
+    undo, redo, undoServerPartEdit, canUndo: historyState.canUndo, canRedo: historyState.canRedo && historyState.redoSiteOrder === siteEditOrder,
     undoOrder: historyState.undoOrder,
     redoOrder: historyState.redoSiteOrder === siteEditOrder ? historyState.redoOrder : undefined,
+    undoBufferBytes: historyState.undoBufferBytes,
     save, previewAiEdit, acceptAiPreview, rejectAiPreview: () => { aiSequence.current++; aiApproval.current=null; setAiPreview(null);setAiStatus("Proposal canceled · existing draft unchanged"); },
     layoutValidation, alternatives, loadLayoutIntelligence, approveLayout,
     addStructuralComponent,

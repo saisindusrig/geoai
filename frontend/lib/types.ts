@@ -459,6 +459,99 @@ export type EditableGeometry =
   | { kind: "asset_instance"; asset_url: string }
   | { kind: "cad_mesh"; catalog_id: number; mesh_hash: string; brep_hash: string; definition_hash: string; bounds_m: number[] };
 
+export type EditScopeMode = "single_occurrence" | "whole_assembly" | "matching_copies";
+
+export interface OccurrenceTypeDefinition {
+  type_id: string;
+  catalog_id?: string;
+  variant_id?: string;
+  name?: string;
+  category?: string;
+  structural_tier?: string;
+  layer_group?: string;
+  material_family?: string;
+  profile?: string;
+  geometry: EditableGeometry | Record<string, unknown>;
+  material?: {
+    name?: string;
+    family?: string;
+    grade?: string;
+    color?: string;
+    roughness?: number;
+    metalness?: number;
+  };
+  unit_quantities?: {
+    length_m?: number;
+    volume_m3?: number;
+    mass_kg?: number;
+    surface_area_m2?: number;
+    [key: string]: unknown;
+  };
+  metadata?: Record<string, unknown>;
+  universal?: import("@/lib/universal-component").UniversalComponentData;
+}
+
+export interface OccurrencePattern {
+  pattern_id: string;
+  zone_id?: string;
+  assembly_id?: string | null;
+  host_component_id?: string | null;
+  type_id: string;
+  catalog_id?: string;
+  variant_id?: string;
+  category?: string;
+  structural_tier?: string;
+  layer_group?: string;
+  kind: "grid" | "explicit_transforms" | "linear";
+  base_transform?: {
+    position: [number, number, number];
+    rotation_deg: [number, number, number];
+    scale: [number, number, number];
+  };
+  grid?: {
+    rows?: number;
+    cols?: number;
+    pitch_x_m?: number;
+    pitch_y_m?: number;
+    pitch_z_m?: number;
+    pitch_m?: number;
+    offset_z_m?: number;
+    centered?: boolean;
+    step_m?: [number, number, number];
+  };
+  transforms_flat?: number[];
+  count: number;
+  visible?: boolean;
+  locked?: boolean;
+  quantity_included?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export interface OccurrenceOverride {
+  variant_id?: string;
+  name?: string;
+  transform?: {
+    position?: [number, number, number];
+    rotation_deg?: [number, number, number];
+    scale?: [number, number, number];
+  };
+  geometry?: EditableGeometry | Record<string, unknown>;
+  material?: {
+    name?: string;
+    family?: string;
+    color?: string;
+    roughness?: number;
+    metalness?: number;
+  };
+  unit_quantities?: Record<string, unknown>;
+  locked?: boolean;
+  visible?: boolean;
+  quantity_included?: boolean;
+  custom_note?: string;
+  metadata?: Record<string, unknown>;
+  universal?: Partial<import("@/lib/universal-component").UniversalComponentData>;
+}
+
 export interface EditableModelComponent {
   id: string;
   parent_id: string | null;
@@ -476,9 +569,16 @@ export interface EditableModelComponent {
     scale: [number, number, number];
   };
   material: { name: string; color: string; roughness: number; metalness: number };
-  quantity?: { included?: boolean };
+  quantity?: { included?: boolean; length_m?: number; volume_m3?: number; mass_kg?: number; [key: string]: unknown };
   metadata?: Record<string, unknown>;
   universal?: import("@/lib/universal-component").UniversalComponentData;
+  occurrence_id?: string;
+  pattern_id?: string;
+  type_id?: string;
+  zone_id?: string;
+  assembly_id?: string;
+  host_component_id?: string;
+  catalog_id?: string;
 }
 
 export interface EditableModelDocument {
@@ -490,6 +590,10 @@ export interface EditableModelDocument {
   origin: { lng: number; lat: number; elevation_m: number; heading_deg: number };
   generator_parameters: Record<string, unknown>;
   components: EditableModelComponent[];
+  type_definitions?: Record<string, OccurrenceTypeDefinition>;
+  occurrence_patterns?: OccurrencePattern[];
+  overrides?: Record<string, OccurrenceOverride>;
+  zone_blobs?: Record<string, { zone_id: string; blob_sha256: string; occurrence_count: number; offloaded?: boolean }>;
   metadata: { source: string; frame: "local_enu_meters"; [key: string]: unknown };
   structural_layout?: StructuralLayoutMetadata;
 }
@@ -548,6 +652,9 @@ export interface CostSummary {
   total_medium: number;
   total_high: number;
   currency: string;
+  unpriced_item_count?: number;
+  unpriced_item_codes?: string[];
+  total_status?: "COMPLETE" | "PARTIAL_EXCLUSIONS";
 }
 
 export interface LineItem {
@@ -556,8 +663,9 @@ export interface LineItem {
   category: string;
   quantity: number;
   unit: string;
-  rate: number;
-  amount: number;
+  rate: number | null;
+  amount: number | null;
+  pricing_status?: "priced" | "unknown";
   assumption: string;
   currency?: string;
   rate_source?: string;

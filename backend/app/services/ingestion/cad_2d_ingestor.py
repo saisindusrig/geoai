@@ -51,6 +51,167 @@ def _is_column_layer(layer_name: str) -> bool:
     return any(tok in upper for tok in ("COL", "PIER", "PILAR", "STANCHION"))
 
 
+def _decode_dxf_text(raw_bytes: bytes) -> str:
+    try:
+        text = raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            text = raw_bytes.decode("cp1252")
+        except UnicodeDecodeError:
+            text = raw_bytes.decode("utf-8", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+_IDENTITY_AFFINE = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+
+
+def _compose_affine(
+    parent: tuple[float, float, float, float, float, float],
+    child: tuple[float, float, float, float, float, float],
+) -> tuple[float, float, float, float, float, float]:
+    pa, pb, ptx, pc, pd, pty = parent
+    ca, cb, ctx, cc, cd, cty = child
+    return (
+        pa * ca + pb * cc,
+        pa * cb + pb * cd,
+        pa * ctx + pb * cty + ptx,
+        pc * ca + pd * cc,
+        pc * cb + pd * cd,
+        pc * ctx + pd * cty + pty,
+    )
+
+
+def _apply_affine(
+    mat: tuple[float, float, float, float, float, float],
+    pt: tuple[float, float],
+) -> tuple[float, float] | None:
+    a, b, tx, c, d, ty = mat
+    wx = a * pt[0] + b * pt[1] + tx
+    wy = c * pt[0] + d * pt[1] + ty
+    if math.isfinite(wx) and math.isfinite(wy):
+        return wx, wy
+    return None
+
+
+def _insert_affine(ent: Any) -> tuple[float, float, float, float, float, float] | None:
+    ixy = _finite_xy(getattr(ent.dxf, "insert", None))
+    if not ixy:
+        return None
+    try:
+        sx = float(getattr(ent.dxf, "xscale", 1.0) or 1.0)
+        sy = float(getattr(ent.dxf, "yscale", 1.0) or 1.0)
+        rot_deg = float(getattr(ent.dxf, "rotation", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(sx) and math.isfinite(sy) and math.isfinite(rot_deg)):
+        return None
+    rad = math.radians(rot_deg)
+    cos_a = math.cos(rad)
+    sin_a = math.sin(rad)
+    return (
+        sx * cos_a,
+        -sy * sin_a,
+        ixy[0],
+        sx * sin_a,
+        sy * cos_a,
+        ixy[1],
+    )
+
+
+def _extract_ellipse_points(ent: Any) -> list[tuple[float, float]]:
+    pts: list[tuple[float, float]] = []
+    try:
+        for v in ent.flattening(distance=0.05, segments=16):
+            xy = _finite_xy(v)
+            if xy:
+                pts.append(xy)
+            if len(pts) >= 512:
+                break
+    except Exception:
+        pass
+    if pts:
+        return pts
+    cxy = _finite_xy(getattr(ent.dxf, "center", None))
+    maj = _finite_xy(getattr(ent.dxf, "major_axis", None))
+    if cxy and maj:
+        r = math.hypot(maj[0], maj[1])
+        if math.isfinite(r) and r >= 0:
+            pts.extend([(cxy[0] - r, cxy[1] - r), (cxy[0] + r, cxy[1] + r)])
+    return pts
+
+
+def _extract_spline_points(ent: Any) -> list[tuple[float, float]]:
+    pts: list[tuple[float, float]] = []
+    try:
+        for v in ent.flattening(distance=0.05, segments=8):
+            xy = _finite_xy(v)
+            if xy:
+                pts.append(xy)
+            if len(pts) >= 1024:
+                break
+    except Exception:
+        pass
+    if pts:
+        return pts
+    for attr in ("control_points", "fit_points"):
+        try:
+            for v in getattr(ent, attr, ()) or ():
+                xy = _finite_xy(v)
+                if xy:
+                    pts.append(xy)
+        except Exception:
+            pass
+    return pts
+
+
+def _extract_hatch_points(ent: Any) -> list[tuple[float, float]]:
+    pts: list[tuple[float, float]] = []
+    try:
+        paths = getattr(ent, "paths", None)
+        if not paths:
+            return pts
+        for path in paths:
+            vertices = getattr(path, "vertices", None)
+            if vertices is not None:
+                for v in vertices:
+                    xy = _finite_xy(v)
+                    if xy:
+                        pts.append(xy)
+                continue
+            edges = getattr(path, "edges", None) or ()
+            for edge in edges:
+                for attr in ("start", "end", "center"):
+                    xy = _finite_xy(getattr(edge, attr, None))
+                    if xy:
+                        pts.append(xy)
+                for attr in ("control_points", "fit_points"):
+                    for v in getattr(edge, attr, ()) or ():
+                        xy = _finite_xy(v)
+                        if xy:
+                            pts.append(xy)
+    except Exception:
+        pass
+    return pts
+
+
+def _extract_solid_face_points(ent: Any) -> list[tuple[float, float]]:
+    pts: list[tuple[float, float]] = []
+    try:
+        for v in ent.wcs_vertices():
+            xy = _finite_xy(v)
+            if xy:
+                pts.append(xy)
+        if pts:
+            return pts
+    except Exception:
+        pass
+    for attr in ("vtx0", "vtx1", "vtx2", "vtx3"):
+        xy = _finite_xy(getattr(ent.dxf, attr, None))
+        if xy:
+            pts.append(xy)
+    return pts
+
+
 def ingest_dxf(
     raw_bytes: bytes,
     *,
@@ -67,7 +228,7 @@ def ingest_dxf(
                 tmp_path.write_bytes(raw_bytes)
                 doc = ezdxf.readfile(str(tmp_path))
         else:
-            text = raw_bytes.decode("utf-8", errors="replace")
+            text = _decode_dxf_text(raw_bytes)
             doc = ezdxf.read(io.StringIO(text))
     except Exception as exc:
         return IngestedAttachmentSummary(
@@ -98,6 +259,10 @@ def ingest_dxf(
     msp = doc.modelspace()
 
     entity_counts: dict[str, int] = {}
+    nested_block_entity_counts: dict[str, int] = {}
+    nested_block_names: set[str] = set()
+    block_attributes: list[dict[str, Any]] = []
+    hatch_patterns: set[str] = set()
     xs: list[float] = []
     ys: list[float] = []
     grid_x: set[float] = set()
@@ -107,72 +272,135 @@ def ingest_dxf(
     dimensions: list[dict[str, Any]] = []
     text_labels: list[str] = []
 
-    for ent in msp:
+    def _add_pt(pt: tuple[float, float] | None, mat: tuple[float, float, float, float, float, float]) -> None:
+        if pt is None:
+            return
+        wpt = _apply_affine(mat, pt)
+        if wpt:
+            xs.append(wpt[0])
+            ys.append(wpt[1])
+
+    def _process_entity(
+        ent: Any,
+        *,
+        mat: tuple[float, float, float, float, float, float],
+        depth: int,
+        visited_blocks: frozenset[str],
+    ) -> None:
+        nonlocal grid_lines_count
         dxftype = ent.dxftype()
-        entity_counts[dxftype] = entity_counts.get(dxftype, 0) + 1
+        if depth == 0:
+            entity_counts[dxftype] = entity_counts.get(dxftype, 0) + 1
+        else:
+            nested_block_entity_counts[dxftype] = nested_block_entity_counts.get(dxftype, 0) + 1
         layer_name = str(getattr(ent.dxf, "layer", "0") or "0")
 
         if dxftype == "LINE":
             p0 = _finite_xy(ent.dxf.start)
             p1 = _finite_xy(ent.dxf.end)
             if p0 and p1:
-                xs.extend([p0[0], p1[0]])
-                ys.extend([p0[1], p1[1]])
-                dx = abs(p1[0] - p0[0])
-                dy = abs(p1[1] - p0[1])
-                if _is_grid_layer(layer_name) or (dx < 1e-4 and dy > 0) or (dy < 1e-4 and dx > 0):
+                w0 = _apply_affine(mat, p0)
+                w1 = _apply_affine(mat, p1)
+                if w0 and w1:
+                    xs.extend([w0[0], w1[0]])
+                    ys.extend([w0[1], w1[1]])
+                    dx = abs(w1[0] - w0[0])
+                    dy = abs(w1[1] - w0[1])
                     if _is_grid_layer(layer_name):
                         grid_lines_count += 1
                         if dx <= 1e-3:
-                            grid_x.add(round(0.5 * (p0[0] + p1[0]), 4))
+                            grid_x.add(round(0.5 * (w0[0] + w1[0]), 4))
                         if dy <= 1e-3:
-                            grid_y.add(round(0.5 * (p0[1] + p1[1]), 4))
+                            grid_y.add(round(0.5 * (w0[1] + w1[1]), 4))
         elif dxftype == "LWPOLYLINE":
             try:
                 pts = list(ent.get_points("xy"))
             except Exception:
                 pts = []
             for pt in pts:
-                xy = _finite_xy(pt)
-                if xy:
-                    xs.append(xy[0])
-                    ys.append(xy[1])
+                _add_pt(_finite_xy(pt), mat)
         elif dxftype == "POLYLINE":
             try:
                 for pt in ent.points():
-                    xy = _finite_xy(pt)
-                    if xy:
-                        xs.append(xy[0])
-                        ys.append(xy[1])
+                    _add_pt(_finite_xy(pt), mat)
             except Exception:
                 pass
         elif dxftype in ("CIRCLE", "ARC"):
             cxy = _finite_xy(getattr(ent.dxf, "center", None))
             r = float(getattr(ent.dxf, "radius", 0.0) or 0.0)
             if cxy and math.isfinite(r) and r >= 0:
-                xs.extend([cxy[0] - r, cxy[0] + r])
-                ys.extend([cxy[1] - r, cxy[1] + r])
+                _add_pt((cxy[0] - r, cxy[1] - r), mat)
+                _add_pt((cxy[0] + r, cxy[1] + r), mat)
+        elif dxftype == "ELLIPSE":
+            for pt in _extract_ellipse_points(ent):
+                _add_pt(pt, mat)
+        elif dxftype == "SPLINE":
+            for pt in _extract_spline_points(ent):
+                _add_pt(pt, mat)
+        elif dxftype == "HATCH":
+            pat_name = str(getattr(ent.dxf, "pattern_name", "") or "").strip()
+            if pat_name and len(hatch_patterns) < 50:
+                hatch_patterns.add(pat_name)
+            for pt in _extract_hatch_points(ent):
+                _add_pt(pt, mat)
+        elif dxftype in ("SOLID", "3DFACE"):
+            for pt in _extract_solid_face_points(ent):
+                _add_pt(pt, mat)
         elif dxftype == "INSERT":
             ixy = _finite_xy(getattr(ent.dxf, "insert", None))
             bname = str(getattr(ent.dxf, "name", "") or "")
             if ixy:
-                xs.append(ixy[0])
-                ys.append(ixy[1])
-                if (_is_column_layer(layer_name) or _is_column_layer(bname)) and len(column_blocks) < 200:
-                    column_blocks.append(
+                wixy = _apply_affine(mat, ixy)
+                if wixy:
+                    xs.append(wixy[0])
+                    ys.append(wixy[1])
+                    if (_is_column_layer(layer_name) or _is_column_layer(bname)) and len(column_blocks) < 200:
+                        column_blocks.append(
+                            {
+                                "block_name": bname,
+                                "layer": layer_name,
+                                "x": round(wixy[0], 4),
+                                "y": round(wixy[1], 4),
+                            }
+                        )
+            for attrib in getattr(ent, "attribs", ()) or ():
+                tag = str(getattr(attrib.dxf, "tag", "") or "").strip()
+                val = str(getattr(attrib.dxf, "text", "") or "").strip()
+                axy = _finite_xy(getattr(attrib.dxf, "insert", None))
+                if axy:
+                    _add_pt(axy, mat)
+                if (tag or val) and len(block_attributes) < 200:
+                    block_attributes.append(
                         {
                             "block_name": bname,
                             "layer": layer_name,
-                            "x": round(ixy[0], 4),
-                            "y": round(ixy[1], 4),
+                            "tag": tag[:80],
+                            "text": val[:160],
                         }
                     )
+                if val and len(text_labels) < 100:
+                    text_labels.append(f"{tag}={val}"[:160] if tag else val[:160])
+
+            if bname and depth < 8 and bname not in visited_blocks and bname in doc.blocks:
+                ins_mat = _insert_affine(ent)
+                if ins_mat is not None:
+                    nested_block_names.add(bname)
+                    child_mat = _compose_affine(mat, ins_mat)
+                    next_visited = visited_blocks | {bname}
+                    block_def = doc.blocks.get(bname)
+                    if block_def is not None:
+                        for idx, sub_ent in enumerate(block_def):
+                            if idx >= 2000:
+                                break
+                            _process_entity(
+                                sub_ent,
+                                mat=child_mat,
+                                depth=depth + 1,
+                                visited_blocks=next_visited,
+                            )
         elif dxftype == "DIMENSION":
             for attr in ("defpoint", "defpoint2", "defpoint3", "text_midpoint"):
-                dxy = _finite_xy(getattr(ent.dxf, attr, None))
-                if dxy:
-                    xs.append(dxy[0])
-                    ys.append(dxy[1])
+                _add_pt(_finite_xy(getattr(ent.dxf, attr, None)), mat)
             if len(dimensions) < 80:
                 meas_val: float | None = None
                 try:
@@ -192,10 +420,7 @@ def ingest_dxf(
                     }
                 )
         elif dxftype in ("TEXT", "MTEXT"):
-            ixy = _finite_xy(getattr(ent.dxf, "insert", None))
-            if ixy:
-                xs.append(ixy[0])
-                ys.append(ixy[1])
+            _add_pt(_finite_xy(getattr(ent.dxf, "insert", None)), mat)
             if len(text_labels) < 100:
                 try:
                     txt = (ent.dxf.text if dxftype == "TEXT" else ent.plain_text()).strip()
@@ -203,6 +428,9 @@ def ingest_dxf(
                     txt = str(getattr(ent.dxf, "text", "") or "").strip()
                 if txt:
                     text_labels.append(txt[:160])
+
+    for ent in msp:
+        _process_entity(ent, mat=_IDENTITY_AFFINE, depth=0, visited_blocks=frozenset())
 
     total_entities = sum(entity_counts.values())
     if total_entities == 0 or not xs or not ys:
@@ -326,6 +554,10 @@ def ingest_dxf(
         "unit_to_m": unit_to_m,
         "layers": layers,
         "entity_counts": entity_counts,
+        "nested_block_entity_counts": nested_block_entity_counts,
+        "nested_block_names": sorted(nested_block_names)[:100],
+        "block_attributes": block_attributes,
+        "hatch_patterns": sorted(hatch_patterns)[:50],
         "bounds_raw": bounds_raw,
         "bounds_m": bounds_m,
         "grid_lines_count": grid_lines_count,

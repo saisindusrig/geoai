@@ -412,7 +412,7 @@ export default function NewProjectDialog({
           <button
             type="submit"
             disabled={busy || !name.trim()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0f766e] px-3 text-xs font-semibold text-white transition hover:bg-[#115e59] disabled:opacity-45 dark:bg-white dark:text-[#18191C] dark:hover:bg-[#E5E7EB]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-45 dark:border-[#75D4C5]"
           >
             {busy && <InlineSpinner />} {busy ? "Creating…" : "Create project"}
           </button>
