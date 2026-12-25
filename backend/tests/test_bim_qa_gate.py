@@ -430,3 +430,53 @@ def test_model_revisions_post_allows_supervised_primitive_on_legacy_base_while_b
     assert ok_man.status_code in (200, 201), ok_man.text
     assert ok_man.json()["revision_number"] == 3
     assert any(c["name"] == "Preview column 2" for c in ok_man.json()["document"]["components"])
+
+
+def test_enforce_pre_save_bim_qa_forwards_exempt_legacy_component_ids():
+    legacy_comp = {
+        "id": "legacy-1",
+        "name": "Legacy Column",
+        "category": "column",
+        "parent_id": None,
+        "visible": True,
+        "locked": False,
+        "geometry": {"kind": "box", "size": [0.4, 0.4, 3.0]},
+        "transform": {"position": [5.0, 0.0, 1.5], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "material": {"name": "Appearance", "color": "#60A5FA"},
+    }
+    unexempt_comp = {
+        "id": "uncataloged-2",
+        "name": "New Uncataloged Box",
+        "category": "beams",
+        "parent_id": None,
+        "visible": True,
+        "locked": False,
+        "geometry": {"kind": "box", "size": [1.5, 0.3, 0.4]},
+        "transform": {"position": [9.0, 0.0, 1.5], "rotation_deg": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "material": {"name": "Concrete", "color": "#94a3b8"},
+    }
+
+    with pytest.raises(BimQaGateError) as exc_omitted:
+        enforce_pre_save_bim_qa(
+            {"components": [_valid_footing(), legacy_comp]},
+            strict_catalog_identity=True,
+            check_connectivity=False,
+        )
+    assert any(v["code"] == "MISSING_IDENTITY" and v["component_id"] == "legacy-1" for v in exc_omitted.value.report["violations"])
+
+    ok_report = enforce_pre_save_bim_qa(
+        {"components": [_valid_footing(), legacy_comp]},
+        strict_catalog_identity=True,
+        check_connectivity=False,
+        exempt_legacy_component_ids={"legacy-1"},
+    )
+    assert ok_report["passed"] is True
+
+    with pytest.raises(BimQaGateError) as exc_extra:
+        enforce_pre_save_bim_qa(
+            {"components": [_valid_footing(), legacy_comp, unexempt_comp]},
+            strict_catalog_identity=True,
+            check_connectivity=False,
+            exempt_legacy_component_ids={"legacy-1"},
+        )
+    assert any(v["code"] == "MISSING_IDENTITY" and v["component_id"] == "uncataloged-2" for v in exc_extra.value.report["violations"])

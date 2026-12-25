@@ -51,3 +51,21 @@ it("scales auto quality and LOD using detected local hardware capabilities",()=>
  expect(terrainLodSettings("auto",highHw).globeTileCacheSize).toBe(1200);
  expect(terrainLodSettings("auto",lowHw).globeTileCacheSize).toBe(200);
 });
+it("clamps resolutionScale and disables shadows/FXAA when canvas.dataset.largeScene is true",()=>{
+ vi.stubGlobal("ResizeObserver",class {observe(){}disconnect(){}});
+ const canvas=document.createElement("canvas");
+ Object.defineProperty(canvas,"clientWidth",{value:1280,configurable:true});
+ Object.defineProperty(canvas,"clientHeight",{value:900,configurable:true});
+ const viewer={canvas,resolutionScale:1,useBrowserRecommendedResolution:false,shadows:false,useDefaultRenderLoop:true,resize:vi.fn(),isDestroyed:()=>false,scene:{requestRenderMode:false,maximumRenderTimeChange:0,requestRender:vi.fn(),postProcessStages:{fxaa:{enabled:false}}}};
+ const binding=bindWorkspaceGraphics(viewer,()=>"high",vi.fn(),vi.fn());
+ expect(viewer.resolutionScale).toBe(1.25);
+ expect(viewer.shadows).toBe(true);
+ expect(viewer.scene.postProcessStages.fxaa.enabled).toBe(true);
+ canvas.dataset.largeScene="true";
+ binding.update();
+ expect(viewer.resolutionScale).toBe(1);
+ expect(viewer.shadows).toBe(false);
+ expect(viewer.scene.postProcessStages.fxaa.enabled).toBe(false);
+ expect(canvas.dataset.graphicsScale).toBe("1.000");
+ binding.dispose();
+});

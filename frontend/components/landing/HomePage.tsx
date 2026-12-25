@@ -257,9 +257,16 @@ export default function HomePage() {
       const intelExit = intelStart - 64;
       const autoAdvance = !staticLayout.matches && !media.matches;
       const pastWalkthrough = scrollTop >= faqTop - 72;
+      const containerRect = container.getBoundingClientRect();
+      const footerEl = container.querySelector("footer");
+      const footerRect = footerEl?.getBoundingClientRect();
+      const faqElRect = faqRef.current?.getBoundingClientRect();
+      const footerOrFaqVisible =
+        Boolean(footerRect && footerRect.height > 0 && footerRect.top < containerRect.bottom) ||
+        Boolean(faqElRect && faqElRect.height > 0 && faqElRect.top < containerRect.bottom);
       setScrolled(scrollTop > 16);
       setStagePast(pastWalkthrough);
-      setFaqReached(scrollTop + vh >= faqTop);
+      setFaqReached(scrollTop + vh >= faqTop || footerOrFaqVisible);
 
       if (scrollTop < intelTop - vh * 0.48 || pastWalkthrough ||
           (scrollTop < intelExit && lastScrollTierRef.current !== null)) {
@@ -321,8 +328,19 @@ export default function HomePage() {
       onLayoutChange();
     };
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onLayoutChange);
-    for (const element of [container, intelligenceRef.current, stickyRef.current, stageEndRef.current, howStickyRef.current, container?.querySelector("#top")]) {
+    const footerEl = container?.querySelector("footer") ?? null;
+    for (const element of [container, intelligenceRef.current, stickyRef.current, stageEndRef.current, howStickyRef.current, faqRef.current, footerEl, container?.querySelector("#top")]) {
       if (element) observer?.observe(element);
+    }
+    const intersectionObserver =
+      typeof IntersectionObserver === "undefined" || !container
+        ? null
+        : new IntersectionObserver(() => {
+            sections = measureSections();
+            updateScroll();
+          }, { root: container, threshold: 0 });
+    for (const element of [stageEndRef.current, faqRef.current, footerEl]) {
+      if (element) intersectionObserver?.observe(element);
     }
     updateScroll();
     staticLayout.addEventListener("change", onMotionLayoutChange);
@@ -339,6 +357,7 @@ export default function HomePage() {
       container?.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onLayoutChange);
       observer?.disconnect();
+      intersectionObserver?.disconnect();
       if (scrollFrame !== null) window.cancelAnimationFrame(scrollFrame);
     };
   }, []);

@@ -71,16 +71,20 @@ export function bindWorkspaceGraphics(
     const mode = quality();
     const hw = hardware?.() ?? null;
     const settings = graphicsSettings(mode, canvas.clientWidth, canvas.clientHeight, hw);
+    const isLargeScene = canvas.dataset.largeScene === "true";
+    const scale = isLargeScene ? Math.min(settings.scale, 1.0) : settings.scale;
     // Bound actual drawing-buffer resolution independently of devicePixelRatio.
     viewer.useBrowserRecommendedResolution = true;
-    viewer.resolutionScale = settings.scale;
+    viewer.resolutionScale = scale;
     const sunShadows = canvas.dataset.sunShadows;
-    viewer.shadows = sunShadows ? sunShadows !== "OFF" : settings.shadows;
-    if (viewer.scene.postProcessStages?.fxaa) viewer.scene.postProcessStages.fxaa.enabled = settings.fxaa;
+    viewer.shadows = isLargeScene ? false : (sunShadows ? sunShadows !== "OFF" : settings.shadows);
+    if (viewer.scene.postProcessStages?.fxaa) {
+      viewer.scene.postProcessStages.fxaa.enabled = isLargeScene ? false : settings.fxaa;
+    }
     viewer.resize(); viewer.scene.requestRender();
     canvas.dataset.graphicsQuality = mode;
     canvas.dataset.graphicsEffectiveQuality = resolveEffectiveQuality(mode, hw);
-    canvas.dataset.graphicsScale = settings.scale.toFixed(3);
+    canvas.dataset.graphicsScale = scale.toFixed(3);
   };
   const onLost = (event: Event) => {
     event.preventDefault(); lost = true; viewer.useDefaultRenderLoop = false;

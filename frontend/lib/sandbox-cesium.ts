@@ -1084,7 +1084,8 @@ export function buildSandboxMapPrimitives(
         (startEndKey === null || bucket!.geomStartEndKey === startEndKey);
 
       if (!bucket || !canUseFastTransform) {
-        object = componentObject(component, { detail: isBulkHardware ? "simplified" : detailMode });
+        const useSimplifiedUnitMesh = isBulkHardware || (isBulkOccurrence && renderComponents.length > 2000);
+        object = componentObject(component, { detail: useSimplifiedUnitMesh ? "simplified" : detailMode });
         object.updateMatrixWorld(true);
         const mesh = object.children[0] as THREE.Mesh<THREE.BufferGeometry>;
         if (!mesh || !mesh.geometry || !mesh.geometry.getAttribute("position")) {

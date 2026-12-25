@@ -46,60 +46,77 @@ function parseRgb(cssColor: string): [number, number, number] {
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
+let cachedThemeProjectPromise: Promise<{
+  liveBackend: boolean;
+  token: string | null;
+  projectId: number | null;
+}> | null = null;
+
 async function ensureThemeTestProject(request: APIRequestContext): Promise<{
   liveBackend: boolean;
   token: string | null;
   projectId: number | null;
 }> {
-  const health = await request.get(`${API_URL}/health`).catch(() => null);
-  const liveBackend = Boolean(health && health.ok());
-  if (process.env.PLAYWRIGHT_REQUIRE_LIVE_BACKEND === "1") {
-    expect(liveBackend, `Expected live backend at ${API_URL}`).toBe(true);
-  }
-  if (!liveBackend) {
-    return { liveBackend: false, token: null, projectId: null };
+  if (cachedThemeProjectPromise) {
+    return cachedThemeProjectPromise;
   }
 
-  const email = "e2e-theme-review@example.com";
-  const password = "TestPassword!2026";
-  let token: string | null = null;
-  const loginRes = await request.post(`${API_URL}/api/auth/login`, {
-    data: { email, password },
-  });
-  if (loginRes.ok()) {
-    token = ((await loginRes.json()) as { access_token: string }).access_token;
-  } else {
+  cachedThemeProjectPromise = (async () => {
+    const health = await request.get(`${API_URL}/health`).catch(() => null);
+    const liveBackend = Boolean(health && health.ok());
+    if (process.env.PLAYWRIGHT_REQUIRE_LIVE_BACKEND === "1") {
+      expect(liveBackend, `Expected live backend at ${API_URL}`).toBe(true);
+    }
+    if (!liveBackend) {
+      return { liveBackend: false, token: null, projectId: null };
+    }
+
+    const email = `e2e-theme-review-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
+    const password = "TestPassword!2026";
+    let token: string | null = null;
     const regRes = await request.post(`${API_URL}/api/auth/register`, {
       data: { name: "E2E Theme Review", email, password },
     });
     if (regRes.ok()) {
       token = ((await regRes.json()) as { access_token: string }).access_token;
+    } else {
+      const loginRes = await request.post(`${API_URL}/api/auth/login`, {
+        data: { email, password },
+      });
+      if (loginRes.ok()) {
+        token = ((await loginRes.json()) as { access_token: string }).access_token;
+      }
     }
-  }
-  if (!token) {
-    throw new Error("Could not authenticate E2E theme review user against live backend");
-  }
+    if (!token) {
+      throw new Error("Could not authenticate E2E theme review user against live backend");
+    }
 
-  const headers = { Authorization: `Bearer ${token}` };
-  const projRes = await request.post(`${API_URL}/api/projects`, {
-    headers,
-    data: {
-      name: `Theme Review Project ${Date.now()}`,
-      project_type: "building",
-      units: "metric",
-      location_name: "Bengaluru",
-      center_lat: 12.9716,
-      center_lng: 77.5946,
-    },
-  });
-  expect(projRes.status()).toBe(201);
-  const project = (await projRes.json()) as { id: number };
-  await request.post(`${API_URL}/api/projects/${project.id}/scenarios`, {
-    headers,
-    data: { name: "Baseline Scenario", input_parameters_json: {} },
+    const headers = { Authorization: `Bearer ${token}` };
+    const projRes = await request.post(`${API_URL}/api/projects`, {
+      headers,
+      data: {
+        name: `Theme Review Project ${Date.now()}`,
+        project_type: "building",
+        units: "metric",
+        location_name: "Bengaluru",
+        center_lat: 12.9716,
+        center_lng: 77.5946,
+      },
+    });
+    expect(projRes.status(), await projRes.text()).toBe(201);
+    const project = (await projRes.json()) as { id: number };
+    await request.post(`${API_URL}/api/projects/${project.id}/scenarios`, {
+      headers,
+      data: { name: "Baseline Scenario", input_parameters_json: {} },
+    });
+
+    return { liveBackend: true, token, projectId: project.id };
+  })().catch((err) => {
+    cachedThemeProjectPromise = null;
+    throw err;
   });
 
-  return { liveBackend: true, token, projectId: project.id };
+  return cachedThemeProjectPromise;
 }
 
 for (const colorScheme of ["light", "dark"] as const) {

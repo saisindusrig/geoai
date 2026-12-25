@@ -13,6 +13,7 @@ interface SectionXrayPopoverProps {
   boundsX: [number, number];
   boundsZ: [number, number];
   onPreviewClipChange?: (clip: AnalysisClip | null) => void;
+  inline?: boolean;
 }
 
 const XRAY_OPTIONS: Array<{ id: XrayMode; label: string; title: string; icon: typeof Box }> = [
@@ -46,6 +47,7 @@ export default function SectionXrayPopover({
   boundsX,
   boundsZ,
   onPreviewClipChange,
+  inline = false,
 }: SectionXrayPopoverProps) {
   const xrayMode = useProjectStore((s) => s.xrayMode);
   const setXrayMode = useProjectStore((s) => s.setXrayMode);
@@ -221,7 +223,7 @@ export default function SectionXrayPopover({
       aria-label="Section & X-Ray controls"
       className={cn(
         "workspace-viewport-panel pointer-events-auto w-[296px] overflow-hidden rounded-xl border border-border bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:bg-[#25272B]/95",
-        !dockCardSlot && (opensUp ? "absolute bottom-full left-0 z-50 mb-2" : "absolute top-full left-0 z-50 mt-2"),
+        !dockCardSlot && (opensUp ? "absolute bottom-full left-0 z-50 mb-2" : slot ? "absolute top-full left-0 z-50 mt-2" : "absolute top-full right-0 z-50 mt-2"),
       )}
     >
       <div className="workspace-viewport-panel-title mb-2 flex items-center justify-between gap-2 border-b border-border pb-1.5">
@@ -565,5 +567,5 @@ export default function SectionXrayPopover({
       {card && (dockCardSlot ? createPortal(card, dockCardSlot) : card)}
     </div>
   );
-  return slot ? createPortal(content, slot) : <div className="pointer-events-auto absolute top-3 right-28 z-30">{content}</div>;
+  return slot ? createPortal(content, slot) : inline ? <div className="pointer-events-auto relative flex items-center">{content}</div> : <div className="pointer-events-auto absolute top-3 right-44 z-30">{content}</div>;
 }

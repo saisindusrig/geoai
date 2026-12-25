@@ -1025,6 +1025,7 @@ def enforce_pre_save_bim_qa(
         require_math_to_bim_gates=require_math_to_bim_gates,
         exempt_cad_mesh=exempt_cad_mesh,
         exempt_conceptual_platform=exempt_conceptual_platform,
+        exempt_legacy_component_ids=exempt_legacy_component_ids,
     )
     if not report["passed"]:
         raise BimQaGateError(report)

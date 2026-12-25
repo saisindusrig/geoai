@@ -1236,10 +1236,16 @@ export default function CesiumView({
     let pickCandidates: import("cesium").Entity[] | null = null;
     const removePickInvalidation = ds.entities.collectionChanged.addEventListener(() => { pickCandidates = null; });
     const removePickPoints = viewer.scene.postRender.addEventListener(() => {
-      const points: Record<string, {x:number;y:number}> = {};
       // Edge entities have no position. Cache only projected component anchors.
       const candidates: import("cesium").Entity[] = pickCandidates ?? ds.entities.values.filter((entity: import("cesium").Entity) => Boolean(entity.position && entity.properties?.editableComponentId));
       pickCandidates = candidates;
+      if (candidates.length === 0) {
+        if (viewer.canvas.dataset.componentPickPoints !== "{}") {
+          viewer.canvas.dataset.componentPickPoints = "{}";
+        }
+        return;
+      }
+      const points: Record<string, {x:number;y:number}> = {};
       for (const entity of candidates) {
         const id = entity.properties?.getValue(viewer.clock.currentTime)?.editableComponentId;
         const position = entity.position?.getValue(viewer.clock.currentTime);
@@ -1304,6 +1310,7 @@ export default function CesiumView({
         const preview = buildSandboxMapPrimitives(Cesium, ds.entities, visualDocument, selectedComponentIdsRef.current, ground, effectiveClip, false, {...foundationAppearance,...JSON.parse(structuralOpacityKey),...(primitiveProposal?.candidate?{[primitiveProposal.candidate.id]:.55}:{}),...Object.fromEntries((specialistProposal?.added_component_ids??[]).map(id=>[id,.55]))}, xrayMode, simMode === "4d" ? constructionPhaseIndex : null);
         pickMetadataRef.current = preview.pickMetadataMap;
         sandboxPickIndexRef.current = preview.pickIndex;
+        viewer.canvas.dataset.largeScene = (preview.pickIndex?.count ?? 0) > 2000 ? "true" : "false";
         for(const entity of ds.entities.values)if(entity.id.startsWith('platform-dimension:')||entity.id.startsWith('selected-label:'))entity.show=dimensionsVisibleRef.current&&!connectionInspectionRef.current;
         for(const entity of ds.entities.values)if(entity.id.startsWith('editable:')&&entity.label)entity.label.show=new Cesium.ConstantProperty(foundationInspectionRef.current===false);
         sandboxCollection = preview.collection;
@@ -1579,6 +1586,7 @@ export default function CesiumView({
       sandboxPickIndexRef.current = null;
       sandboxCollectionRef.current = null;
       sandboxRenderedDocRef.current = null;
+      if (!viewer.isDestroyed?.()) delete viewer.canvas.dataset.largeScene;
       if (localSandbox && !viewer.isDestroyed?.()) delete viewer.scene.canvas.dataset.sandboxReady;
       if (sandboxCollection && !viewer.isDestroyed?.()) viewer.scene.primitives.remove(sandboxCollection);
     };
@@ -2115,8 +2123,15 @@ export default function CesiumView({
         viewer.scene.fog.density = 0.00015;
         viewer.scene.screenSpaceCameraController.maximumZoomDistance = 19_500_000;
         viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#1e293b");
+        let lastTileRenderMs = 0;
         viewer.scene.globe.tileLoadProgressEvent.addEventListener(() => {
-          if (!viewer.isDestroyed()) viewer.scene.requestRender();
+          if (viewer.isDestroyed()) return;
+          if (viewer.canvas.dataset.largeScene === "true") {
+            const nowMs = performance.now();
+            if (nowMs - lastTileRenderMs < 150) return;
+            lastTileRenderMs = nowMs;
+          }
+          viewer.scene.requestRender();
         });
         // Selection is owned by the workspace; Cesium's default click selection
         // otherwise competes with drawing and noneditable-context filtering.
@@ -3853,6 +3868,12 @@ export default function CesiumView({
 
     const effectiveQuality = resolveEffectiveQuality(graphicsQuality, hardwareRef.current);
     const isLow = effectiveQuality === "performance";
+    const isLargeScene = (sandboxPickIndexRef.current?.count ?? 0) > 2000;
+    const prevLargeScene = viewer.canvas.dataset.largeScene === "true";
+    viewer.canvas.dataset.largeScene = isLargeScene ? "true" : "false";
+    if (isLargeScene || prevLargeScene !== isLargeScene) {
+      graphicsRef.current?.update();
+    }
 
     // 1. Screen-Space Ambient Occlusion (SSAO)
     const ao = viewer.scene.postProcessStages?.ambientOcclusion;
@@ -3860,7 +3881,7 @@ export default function CesiumView({
       ao && Cesium.PostProcessStageLibrary?.isAmbientOcclusionSupported?.(viewer.scene),
     );
     if (ao) {
-      if (!isLow && ssaoEnabled && aoSupported) {
+      if (!isLow && !isLargeScene && ssaoEnabled && aoSupported) {
         ao.enabled = true;
         if (ao.uniforms) {
           ao.uniforms.intensity = 2.4;
@@ -3873,6 +3894,12 @@ export default function CesiumView({
         ao.enabled = false;
       }
       viewer.canvas.dataset.ssaoEnabled = String(Boolean(ao.enabled));
+    }
+
+    if (isLargeScene) {
+      viewer.shadows = false;
+      if (viewer.scene.postProcessStages?.fxaa) viewer.scene.postProcessStages.fxaa.enabled = false;
+      viewer.resolutionScale = Math.min(viewer.resolutionScale, 1.0);
     }
 
     // 2. Image-Based Lighting (IBL) sky-dome + warm ground-bounce on loaded Models
@@ -3900,7 +3927,9 @@ export default function CesiumView({
     // 3. World Map Terrain & Photorealistic 3D Tileset LOD (synchronized with ViewportLodSlice renderResolution)
     const lod = terrainLodSettings(graphicsQuality, hardwareRef.current);
     const resolutionSse = CESIUM_SSE_BY_RESOLUTION[renderResolution] ?? lod.globeMaxScreenSpaceError;
-    const effectiveGlobeSse = Math.max(lod.globeMaxScreenSpaceError, resolutionSse);
+    const effectiveGlobeSse = isLargeScene
+      ? Math.max(lod.globeMaxScreenSpaceError, resolutionSse, 4.0)
+      : Math.max(lod.globeMaxScreenSpaceError, resolutionSse);
     const effectiveTilesSse = Math.max(lod.tilesetMaxScreenSpaceError, resolutionSse);
     if (viewer.scene.globe) {
       viewer.scene.globe.maximumScreenSpaceError = effectiveGlobeSse;
@@ -3913,7 +3942,7 @@ export default function CesiumView({
     });
 
     viewer.scene.requestRender();
-  }, [loaded, graphicsQuality, hardwareProfile, ssaoEnabled, realityCapture.enabled, renderResolution]);
+  }, [loaded, graphicsQuality, hardwareProfile, ssaoEnabled, realityCapture.enabled, renderResolution, sandboxBuildEpoch]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -5682,7 +5711,7 @@ export default function CesiumView({
     </section>
   ) : null;
   const graphicsControl = graphicsEditor && loaded ? (
-    <div className={dockRightContainer ? "flex shrink-0 items-center text-xs" : "workspace-graphics-float pointer-events-auto absolute right-11 top-3 z-30 flex items-center text-xs"}>
+    <div className={dockRightContainer ? "flex shrink-0 items-center text-xs" : "pointer-events-auto flex shrink-0 items-center text-xs"}>
       <div className="relative">
         <button
           type="button"
@@ -5703,7 +5732,20 @@ export default function CesiumView({
   ) : null;
   return <>
     {editor && <SupervisedPrimitiveControls editor={editor} />}
-    {graphicsControl && (dockRightContainer ? createPortal(graphicsControl, dockRightContainer) : graphicsControl)}
+    {graphicsControl && dockRightContainer ? createPortal(graphicsControl, dockRightContainer) : null}
+    {!dockRightContainer && loaded && (
+      <div
+        className={`workspace-graphics-float pointer-events-none absolute top-3 z-30 flex items-center gap-1.5 text-xs ${localSandbox ? "right-12" : "right-3"}`}
+      >
+        <SectionXrayPopover
+          boundsX={editableModel ? editableBounds.x : [-20, 20]}
+          boundsZ={editableModel ? editableBounds.z : [-20, 20]}
+          onPreviewClipChange={setPreviewClip}
+          inline
+        />
+        {graphicsControl}
+      </div>
+    )}
     <div className="workspace-viewport-notices pointer-events-none absolute z-40 flex flex-col items-end gap-2">
       {graphicsEditor && graphicsContext !== "ready" && <div role="status">
         <span>{graphicsContext === "lost" ? "Graphics context lost. Waiting for browser recovery." : "Restoring the 3D view…"}</span>
@@ -5770,7 +5812,7 @@ export default function CesiumView({
       const navSlot = typeof document !== "undefined" ? document.getElementById("workspace-mouse-nav-slot") : null;
       const controls = <WorkspaceMouseControls viewer={viewerRef.current} C={cesiumRef.current} editor={editor} modelView={modelView} underground={undergroundView} entities={() => dataSourcesRef.current.get("editable-model")?.entities.values ?? []} bounds={() => sandboxBounds.current} fit={fitProject} onSitePick={point=>sitePickRef.current?.({position:point})} helpContainer={dockRightContainer} />;
       return navSlot ? createPortal(controls, navSlot) : <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-40 flex items-center">{controls}</div>;
-    })()}{loaded && (
+    })()}{loaded && dockRightContainer && (
       <SectionXrayPopover
         boundsX={editableModel ? editableBounds.x : [-20, 20]}
         boundsZ={editableModel ? editableBounds.z : [-20, 20]}

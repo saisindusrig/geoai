@@ -621,6 +621,10 @@ body:not(:has(.landing-page)) .geo-home ::selection,
   bottom: max(24px, env(safe-area-inset-bottom));
 }
 
+.geo-model-dock[hidden] {
+  display: none !important;
+}
+
 .geo-system-pills button {
   padding: 6px 13px;
   border: 0;
